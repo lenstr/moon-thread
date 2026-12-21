@@ -50,3 +50,24 @@ harp_rings_once_per_crossing :: proc(t: ^testing.T) {
 	play_harp(&g)
 	testing.expect(t, g.events == {.Sixth})
 }
+
+@(test)
+crystal_stays_lit_after_returning_to_the_shell :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Swim
+	g.player = chart.cavern + V3{0, 7, 0}
+	expedition := g.book
+	hidden_response(&g)
+	testing.expect(t, g.book == expedition)
+	g.player = chart.cavern
+	testing.expect(t, prompt(&g) == 147)
+	spell_near_site(&g)
+	testing.expect(t, g.crystal && g.banner == 148 && lights(&g) == 0)
+	g.events = {}
+	hidden_response(&g)
+	testing.expect(t, g.events == {})
+	reset_dive(&g, g.book)
+	frame: Frame
+	populate_frame(&frame, &g, 1280, 720, 0, true)
+	testing.expect(t, g.crystal && frame.gifts.z == 1)
+}

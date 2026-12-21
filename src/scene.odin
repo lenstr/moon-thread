@@ -346,6 +346,9 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 			quad(b, 28, chart.harp, f32(i), f32(j))
 		}
 	}
+	for i in 0 ..< 256 {
+		quad(b, 29, chart.cavern, 0, f32(i))
+	}
 	for p, i in chart.passages {
 		for j in 0 ..< 270 {
 			quad(b, 25, p, f32(i), f32(j))

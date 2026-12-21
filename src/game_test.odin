@@ -508,6 +508,31 @@ bells_have_distinct_pitches :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+charged_current_and_dash :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	g := wakeup()
+	g.phase = .Swim
+	for p in chart.vents {
+		g.player = p
+		testing.expect(t, water_current(&g, {}).y > 8)
+		testing.expect(t, water_current(&g, {0, -1, 0}).y < .01)
+	}
+	// The mounted, upgraded dash is the fastest possible approach.
+	// Head into one of the stone sides of the geode from its centre.
+	g.player = chart.cavern
+	g.manta_bond = true
+	g.riding = true
+	g.deep_song = true
+	for i in 0 ..< 46 {
+		step(&g, {move = {1, 0, 0}, fast = true, dash = i == 0}, false)
+		testing.expect(t, !blocked(g.player))
+	}
+	testing.expect(t, g.player.x > chart.cavern.x + 1 && g.player.x < chart.cavern.x + 9)
+}
+
 // Exercise the actual interaction for each visit. The end-to-end replays
 // separately check swimming between these scenes on the authored terrain.
 complete_encounter :: proc(g: ^Game, site: Site) {

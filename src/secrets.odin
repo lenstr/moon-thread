@@ -32,6 +32,12 @@ nearby_giant :: proc(g: ^Game) -> int {
 }
 
 hidden_response :: proc(g: ^Game) {
+	if !g.crystal && la.length(g.player - chart.cavern) < 5.8 {
+		g.crystal = true
+		g.events += {.Root, .Fifth}
+		notify(g, 148, 193)
+		return
+	}
 	if gate, d := nearest(g.player, chart.passages[:]); d < 5.5 {
 		if g.passage_tick > 0 && g.tick - g.passage_tick < 92 {
 			return

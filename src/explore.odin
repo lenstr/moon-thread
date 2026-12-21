@@ -508,6 +508,9 @@ prompt :: proc(g: ^Game) -> int {
 	if !g.manta_bond && la.length(g.player - chart.manta) < 8.5 {
 		return 143
 	}
+	if !g.crystal && la.length(g.player - chart.cavern) < 5.8 {
+		return 147
+	}
 	if _, distance := nearest(g.player, chart.passages[:]); distance < 5.5 {
 		return 56
 	}

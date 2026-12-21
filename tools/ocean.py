@@ -725,6 +725,49 @@ def singing_harp():
                 )
 
 
+def crystal_cave():
+    """A swim-through geode with two open ends and a narrow skylight."""
+    x, y, z = CHART["cavern"]
+    for row in range(-5, 6):
+        cz = z + 3.12 * row
+        for sign in (-1, 1):
+            wall_x = x + sign * uniform(8.7, 9.5)
+            column(wall_x, y + 6, cz, 3.62)
+            for j in range(6):
+                spread = uniform(-1.93, 1.93)
+                bottom = (wall_x - sign * 2.45, uniform(y - 6, y + 3), cz + spread)
+                tip = add(
+                    bottom, (-sign * uniform(1.33, 2.91), uniform(0.3, 3.7), 0.41)
+                )
+                hue = rng.choice([ICE, LAGOON, LILAC])
+                tube(
+                    [bottom, mix(bottom, tip, 0.74), tip],
+                    [0.78, 0.56, 0.012],
+                    hue,
+                    PEARL,
+                    6,
+                )
+                bulb(tip, (0.12, 0.16, 0.12), hue, LIGHT, 6, emission=3.4)
+            if row:
+                b = (x + sign * 3.41, y + 7, cz)
+                rock(b, (6.28, 3.33, 3.42), SLATE, 13)
+                q = add(b, (sign * 1.5, 2.55, 0))
+                lotus(q, uniform(1.97, 4.37), LILAC)
+            if abs(row) == 5:
+                r.coral((wall_x, y + 5.15, cz), 8.8, ICE, 1.3, 4)
+        if abs(row) in (3, 5):
+            ring((x, y - 2, cz), 6.69, 0.26, GILT, (0, 0, 1), GOLD, 64)
+            ring((x, y - 2, cz), 6.25, 0.068, ICE, (0, 0, 1), LIGHT, 64)
+    column(x, y - 2.4, z, 1.92)
+    lotus((x, y - 2.47, z), 2.48, LILAC)
+    jewel = (x, y, z)
+    for sign in (-1, 1):
+        tip = add(jewel, (0, sign * 1.45, 0))
+        tube([jewel, tip], [0.69, 0.014], ICE, LIGHT, 6, emission=4.6)
+    for i in range(3):
+        ring(jewel, 1.64 + i * 0.13, 0.049, GILT, (sin(i * 2.09), 1, cos(i * 2.09)))
+
+
 def main():
     for part in (
         r.lagoon,
@@ -739,6 +782,7 @@ def main():
         wild_reef,
         lantern_wood,
         singing_harp,
+        crystal_cave,
     ):
         part()
         print(part.__name__, mesh.count, len(mesh.indices) // 3)
