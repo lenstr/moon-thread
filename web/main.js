@@ -86,8 +86,10 @@ function savePicture() {
     });
 }
 
-// Estimate the browser's animation cadence from a short run of callbacks.
-// Ignore missed callbacks when selecting the interpolation rate.
+// Estimate the animation rate available to this tab, including ProMotion.
+// Use the mean around the first quartile to reject missed refreshes without
+// biasing the estimate toward the shortest callbacks. Small fluctuations
+// must not clear the F4 history or toggle motion interpolation.
 const intervals = new Float64Array(48);
 let count = 0;
 let period = 0;
@@ -97,12 +99,31 @@ function cadence(elapsed) {
         return;
     }
     intervals[count++] = elapsed;
-    if (count === intervals.length) {
-        intervals.sort();
-        const hz = Math.round(1000 / intervals[12]);
-        period = hz > 0 ? 1000 / hz : 0;
-        count = 0;
+    if (count < intervals.length) {
+        return;
     }
+    count = 0;
+    intervals.sort();
+    const base = intervals[intervals.length / 4];
+    let sum = 0;
+    let samples = 0;
+    for (const interval of intervals) {
+        if (Math.abs(interval - base) < base * .25) {
+            sum += interval;
+            samples++;
+        }
+    }
+    const estimate = sum / samples;
+    if (Math.abs(estimate - period) < period * .05) {
+        return;
+    }
+    let hz = Math.round(1000 / estimate);
+    if (Math.abs(hz - 60) <= 1) {
+        hz = 60;
+    } else if (Math.abs(hz - 120) <= 2) {
+        hz = 120;
+    }
+    period = 1000 / hz;
 }
 
 function stopFrames() {
@@ -150,7 +171,9 @@ function frame(time) {
             savePicture();
         }
         const atlas = Boolean(game.moon_map_open());
-        canvas.classList.toggle("atlas", atlas);
+        if (canvas.classList.contains("atlas") !== atlas) {
+            canvas.classList.toggle("atlas", atlas);
+        }
         lastFrame = atlas ? 0 : time;
         if (!atlas) {
             redraw();
@@ -190,7 +213,9 @@ function start() {
         return;
     }
     phase = "playing";
-    resumeAudio();
+    if (!document.hidden) {
+        resumeAudio();
+    }
     menu.hidden = true;
     canvas.focus({ preventScroll: true });
     redraw();
@@ -279,7 +304,7 @@ async function setup() {
         } else if (phase === "paused" && event.code === "Escape") {
             event.preventDefault();
             start();
-        } else if (phase === "title" && event.code === "Enter" && event.target === document.body) {
+        } else if (phase === "title" && event.key === "Enter" && event.target === document.body) {
             event.preventDefault();
             start();
         }

@@ -112,7 +112,8 @@ Browser_State :: struct {
 	debug, dash, sonar: int,
 	zoom, yaw, pitch: f32,
 	width, height: u32,
-	submitted, frame_arena_peak, gpu_samples: int,
+	submitted, frame_arena_peak, gpu_samples, intervals: int,
+	period_ms: f64,
 	gpu_ms: gpu.Timings,
 	frames: Frame_Summary,
 }
@@ -140,6 +141,7 @@ moon_state :: proc "c" () -> cstring {
 		width = r.width, height = r.height, submitted = r.submitted,
 		frame_arena_peak = web.scratch.arena.peak_used,
 		gpu_samples = m.gpu_samples, gpu_ms = m.timings, frames = m.summary,
+		intervals = m.count, period_ms = f64(m.period) * 1.0e-6,
 	}
 	return browser_json(snapshot)
 }

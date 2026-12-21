@@ -69,7 +69,8 @@ draw_cadence :: proc(p: ^gpu.Overlay, m: ^Performance, window: bool) {
 	end := gpu.panel_text(p, PANEL_PAD, 73, 37, PANEL_MINT, fps)
 	gpu.panel_text(p, end + 7, 72, 15, PANEL_MINT, "FPS")
 	if period > 0 {
-		hz := fmt.bprintf(buf[:], "%.2f Гц", 1000 / period)
+		rate_format :: "rAF %.0f Гц" when ODIN_OS == .JS else "%.2f Гц"
+		hz := fmt.bprintf(buf[:], rate_format, 1000 / period)
 		gpu.panel_text(p, PANEL_RIGHT, 55, 16, PANEL_INK, hz, .Right)
 		budget := fmt.bprintf(buf[:], "Бюджет %.2f мс", period)
 		gpu.panel_text(p, PANEL_RIGHT, 74, 13, PANEL_GOLD, budget, .Right)
