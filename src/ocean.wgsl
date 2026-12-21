@@ -752,46 +752,63 @@ fn shade_jelly(v: Surface, view: vec3f, dist: f32, n: vec3f, albedo: vec3f) -> v
     return finish_material(p, view, dist, n, albedo, lit, alpha, false);
 }
 
-fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
+struct MaterialDetail {
+    color: vec3f,
+    perturb: vec3f,
+}
+
+// WebGPU requires the whole fragment quad to reach every derivative.
+// Take the gradients before the sky, sprites and cutaway foliage branch.
+// Only textured materials need a texture fetch.
+fn material_detail(v: Surface) -> MaterialDetail {
+    let material = round(v.data.x);
+    let dx = dpdx(v.p);
+    let dy = dpdy(v.p);
+    let du = dpdx(v.uv);
+    let dv = dpdy(v.uv);
+    var color = vec3f(1.);
+    var grain = 0.;
+    if (material == 4) {
+        let yarn = textureSampleGrad(knit, linear_filter, v.uv, du, dv).rgb;
+        grain = yarn.g;
+        color = pow(yarn, vec3f(1.45)) * weave(u32(f.atlas.w));
+    } else if (material == 8) {
+        let proj = v.p * .32;
+        let n = normalize(v.n);
+        var weights = n * n;
+        weights *= weights;
+        weights /= max(.001, dot(weights, vec3f(1)));
+        let a = textureSampleGrad(basalt, linear_filter, proj.zy, dx.zy * .32, dy.zy * .32).rgb;
+        let b = textureSampleGrad(basalt, linear_filter, proj.xz, dx.xz * .32, dy.xz * .32).rgb;
+        let c = textureSampleGrad(basalt, linear_filter, proj.xy, dx.xy * .32, dy.xy * .32).rgb;
+        let stone = a * weights.x + b * weights.y + c * weights.z;
+        grain = stone.g;
+        color = pow(stone, vec3f(1.3)) * vec3f(.44, .55, .64);
+    } else if (material == 9) {
+        let beach = textureSampleGrad(sand, linear_filter, v.p.xz * .38, dx.xz * .38, dy.xz * .38).rgb;
+        grain = beach.g;
+        color = beach;
+    }
+    let h = vec2f(dpdx(grain), dpdy(grain));
+    let perturb = normalize(dx + vec3f(.0000001)) * h.x + normalize(dy + vec3f(.0000001)) * h.y;
+    return MaterialDetail(color, perturb);
+}
+
+fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let id = round(v.data.w);
     let material = round(v.data.x);
     let p = v.p;
     let t = f.eye_time.w;
-    var albedo = pow(max(v.tint.rgb,vec3f(0)),vec3f(2.2));
+    let albedo = pow(max(v.tint.rgb, vec3f(0)), vec3f(2.2)) * detail.color;
     var n = normalize(v.n);
-    let dx = dpdx(p);
-    let dy = dpdy(p);
-    if (dot(n,view)<0.) {
+    if (dot(n, view) < 0.) {
         n = -n;
     }
     if (material == 6) {
         return shade_jelly(v, view, dist, normalize(n), albedo);
     }
-    var grain = 0.;
-    if (material == 4) {
-        let yarn = textureSample(knit,linear_filter,v.uv).rgb;
-        grain = yarn.g;
-        albedo *= pow(yarn, vec3f(1.45)) * weave(u32(f.atlas.w));
-    } else if (material == 8) {
-        let proj = p*.32;
-        var weights = n*n;
-        weights *= weights;
-        weights /= max(.001, dot(weights,vec3f(1)));
-        let a = textureSample(basalt,linear_filter,proj.zy).rgb;
-        let b = textureSample(basalt,linear_filter,proj.xz).rgb;
-        let c = textureSample(basalt,linear_filter,proj.xy).rgb;
-        let stone = a * weights.x + b * weights.y + c * weights.z;
-        grain = stone.g;
-        albedo *= pow(stone, vec3f(1.3)) * vec3f(.44,.55,.64);
-    } else if (material == 9) {
-        let beach = textureSample(sand,linear_filter,p.xz*.38).rgb;
-        albedo *= beach;
-        grain = beach.g;
-    }
-    let h = vec2f(dpdx(grain), dpdy(grain));
     let strength = select(1.1, 2.4, material == 4);
-    let perturb = normalize(dx + vec3f(.0000001)) * h.x + normalize(dy + vec3f(.0000001)) * h.y;
-    n = normalize(n - perturb * strength);
+    n = normalize(n - detail.perturb * strength);
 
     let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA;
     let shadow = visibility(p,n);
@@ -913,6 +930,7 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
 
 @fragment
 fn fs_main(v: Surface) -> @location(0) vec4f {
+    let detail = material_detail(v);
     if (v.data.x==20) {
         return vec4f(pow(v.tint.rgb, vec3f(2.2)),v.tint.a);
     }
@@ -940,13 +958,14 @@ fn fs_main(v: Surface) -> @location(0) vec4f {
     if (v.data.x>=12) {
         return plankton(v,d);
     }
-    return shade(v,normalize(f.eye_time.xyz-v.p),d);
+    return shade(v, normalize(f.eye_time.xyz - v.p), d, detail);
 }
 
 // Only the closest cells need a fragment kill. Keep the opaque terrain,
 // actors and schools eligible for early depth rejection.
 @fragment
 fn fs_nearby(v: Surface) -> @location(0) vec4f {
+    let detail = material_detail(v);
     let d = distance(f.eye_time.xyz,v.p);
     // Part the nearest leaves and hanging petals along the shoulder camera.
     if (v.data.x == 10. || v.data.w > FISH) {
@@ -959,5 +978,5 @@ fn fs_nearby(v: Surface) -> @location(0) vec4f {
             discard;
         }
     }
-    return shade(v,normalize(f.eye_time.xyz-v.p),d);
+    return shade(v, normalize(f.eye_time.xyz - v.p), d, detail);
 }
