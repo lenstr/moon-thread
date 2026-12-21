@@ -21,6 +21,7 @@ Browser :: struct {
 	renderer: gpu.Renderer,
 	scratch: Scratch,
 	using session: Session,
+	archive: Browser_Archive,
 	keys: [len(Key)]bool,
 	was_on_map: bool,
 }
@@ -29,7 +30,7 @@ web: Browser
 
 main :: proc() {
 	mem.arena_init(&web.scratch.arena, web.scratch.bytes[:])
-	web.game = wakeup()
+	restore_discoveries()
 	web.options.hud = true
 	web.restore_demo = true
 }
@@ -107,7 +108,7 @@ Browser_State :: struct {
 	stitches, lights, pearls, strings, passages, dyes, color: int,
 	manta, riding, crystal: bool,
 	selection, pin: int,
-	map_open, replay, hud, stats, deep, wander: bool,
+	map_open, replay, hud, stats, deep, wander, writable: bool,
 	debug, dash, sonar: int,
 	zoom, yaw, pitch: f32,
 	width, height: u32,
@@ -133,6 +134,7 @@ moon_state :: proc "c" () -> cstring {
 		selection = g.selection, pin = g.pin, map_open = g.map_open,
 		replay = web.options.replay, hud = web.options.hud, stats = web.options.stats,
 		deep = g.demo.deep, wander = g.demo.wander, debug = web.options.debug,
+		writable = web.archive.writable,
 		dash = g.dash, sonar = g.sonar,
 		zoom = g.radius, yaw = g.yaw, pitch = g.pitch,
 		width = r.width, height = r.height, submitted = r.submitted,

@@ -1,3 +1,5 @@
+import { journal } from "./journal.js";
+
 // Adapt the pinned Odin WebGPU bindings at the browser boundary. The C API
 // uses UINT32_MAX for a missing timestamp. WebGPU expects the member omitted.
 class BrowserGPU extends odin.WebGPUInterface {
@@ -27,12 +29,13 @@ async function openDevice() {
     return adapter.requestDevice({ label: "Лунная нить", requiredFeatures: features });
 }
 
-async function instantiate() {
+async function instantiate(checking) {
     const memory = new odin.WasmMemoryInterface();
     const gpu = new BrowserGPU(memory);
     const imports = {
         ...odin.setupDefaultImports(memory),
         wgpu: gpu.getInterface(),
+        storage: journal(memory, checking),
         browser: { now_ms: () => performance.now() },
     };
     const { instance } = await WebAssembly.instantiateStreaming(fetch("game.wasm"), imports);
@@ -161,10 +164,10 @@ export function readString(game, pointer) {
     return new TextDecoder().decode(bytes.subarray(0, end));
 }
 
-export async function loadEngine(width, height, progress, fail) {
+export async function loadEngine(width, height, progress, fail, checking) {
     const [device, { game, gpu }, manifest] = await Promise.all([
         openDevice(),
-        instantiate(),
+        instantiate(checking),
         fetch("assets.json", { cache: "no-cache" }).then((response) => response.json()),
     ]);
     device.addEventListener("uncapturederror", (event) => fail(event.error));

@@ -36,6 +36,9 @@ moon_key :: proc "c" (code: int, down, shift, alt: bool) -> int {
 		return int(Host_Action.None)
 	}
 	action := press_key(&web.session, Key(code), shift, alt)
+	if Key(code) == .T {
+		persist_discoveries()
+	}
 	if action == .Statistics {
 		reset_metrics(&web.scratch.metrics, &web.renderer, web.scratch.metrics.period)
 	}
@@ -86,6 +89,7 @@ moon_update :: proc "c" (elapsed_ms, period_ms: f64) -> u32 {
 		&web.session, raw_data(web.keys[:]), elapsed_ms * .001, smooth, web.was_on_map,
 		m if web.options.stats else nil,
 	)
+	persist_discoveries()
 	web.was_on_map = web.game.map_open
 	events := web.game.events
 	web.game.events = {}

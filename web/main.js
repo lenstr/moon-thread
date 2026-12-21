@@ -284,7 +284,7 @@ async function setup() {
             start();
         }
     });
-    engine = await loadEngine(width, height, updateLoading, fail);
+    engine = await loadEngine(width, height, updateLoading, fail, checking);
     try {
         sound = await loadSounds(engine.game, engine.assets, checking);
     } catch (error) {
