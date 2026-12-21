@@ -1,0 +1,52 @@
+package main
+
+import "core:math"
+import la "core:math/linalg"
+
+// Keep two reusable buffers outside the authoritative simulation. Discrete
+// events and the journal always come from the most recent completed tick.
+Motion :: struct {
+	previous: Game,
+	view:     Game,
+	valid:    bool,
+}
+
+sample_motion :: proc(m: ^Motion, g: ^Game, fraction: f32) -> (view: ^Game, offset: f32) {
+	a := &m.previous
+	if !m.valid || a.tick + 1 != g.tick || g.map_open || fraction >= 1 {
+		return g, 0
+	}
+	// A passage changes the entire view instantly, including the camera.
+	if la.length(g.player - a.player) > 2 {
+		return g, 0
+	}
+	b := &m.view
+	b^ = g^
+	b.player = math.lerp(a.player, g.player, fraction)
+	b.velocity = math.lerp(a.velocity, g.velocity, fraction)
+	b.heading = math.lerp(a.heading, g.heading, fraction)
+	b.yaw = math.lerp(a.yaw, g.yaw, fraction)
+	b.pitch = math.lerp(a.pitch, g.pitch, fraction)
+	b.radius = math.lerp(a.radius, g.radius, fraction)
+	b.mount = math.lerp(a.mount, g.mount, fraction)
+	b.child_pos = math.lerp(a.child_pos, g.child_pos, fraction)
+	b.child_yaw = math.lerp(a.child_yaw, g.child_yaw, fraction)
+	if g.pulse < a.pulse {
+		b.pulse = math.lerp(a.pulse, g.pulse, fraction)
+	}
+	for &fish, i in b.school.fish {
+		group := i / SCHOOL_SIZE
+		if a.school.tile[group] != g.school.tile[group] {
+			// A recycled school must never cross the screen between tiles.
+			continue
+		}
+		old := a.school.fish[i]
+		fish.position = math.lerp(old.position, fish.position, fraction)
+		fish.velocity = math.lerp(old.velocity, fish.velocity, fraction)
+		if fish.phase < old.phase {
+			fish.phase += 2 * math.PI
+		}
+		fish.phase = math.lerp(old.phase, fish.phase, fraction)
+	}
+	return b, fraction - 1
+}

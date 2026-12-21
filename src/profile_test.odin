@@ -43,9 +43,10 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 	// All rates traverse the same five seconds of simulation. An uncapped
 	// run advances one tick per draw, just like the normal --bench mode.
 	TICKS :: 300
-	rate := fps if fps > 0 else 60
-	frames := TICKS * rate / 60
+	rate := fps if fps > 0 else TICK_HZ
+	frames := TICKS * rate / TICK_HZ
 	simulation, prepare, submit, draw_wall: u64
+	motion: Motion
 	fmt.eprintln("Starting", route.name, r.width, r.height, "cap", fps)
 	process_start := cpu_ns(.PROCESS_CPUTIME_ID)
 	start := sdl.GetTicksNS()
@@ -57,13 +58,19 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 			}
 		}
 		before_step := cpu_ns(.THREAD_CPUTIME_ID)
-		target := route.start + (i + 1) * 60 / rate
+		target := route.start + (i + 1) * TICK_HZ / rate
 		for g.tick < target {
+			if rate > TICK_HZ {
+				motion.previous = g
+				motion.valid = true
+			}
 			step(&g, {}, true)
 		}
 		before_frame := cpu_ns(.THREAD_CPUTIME_ID)
 		frame: Frame
-		populate_frame(&frame, &g, r.width, r.height, 0, true)
+		fraction := f32((i + 1) * TICK_HZ % rate) / f32(rate)
+		view, offset := sample_motion(&motion, &g, fraction)
+		populate_frame(&frame, view, r.width, r.height, 0, true, offset)
 		gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
 		before_draw := cpu_ns(.THREAD_CPUTIME_ID)
 		wall := sdl.GetTicksNS()

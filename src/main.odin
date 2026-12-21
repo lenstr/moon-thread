@@ -110,14 +110,17 @@ Scratch :: struct {
 	bytes: [64 * 1024]u8,
 }
 
-render :: proc(r: ^gpu.Renderer, g: ^Game, opt: Options, scratch: ^Scratch, capture: cstring = nil) -> bool {
+render :: proc(
+	r: ^gpu.Renderer, g: ^Game, opt: Options, scratch: ^Scratch,
+	capture: cstring = nil, offset: f32 = 0,
+) -> bool {
 	context.temp_allocator = mem.arena_allocator(&scratch.arena)
 	defer free_all(context.temp_allocator)
 	context.allocator = mem.panic_allocator()
 	frame := new(Frame, context.temp_allocator)
-	populate_frame(frame, g, r.width, r.height, opt.debug, opt.hud)
+	populate_frame(frame, g, r.width, r.height, opt.debug, opt.hud, offset)
 	if opt.inspect {
-		make_camera(frame, opt.eye, opt.target, r.width, r.height, 0.90, f32(g.tick) * TICK)
+		make_camera(frame, opt.eye, opt.target, r.width, r.height, 0.90, frame.eye_time.w)
 		frame.light_clip = shadow_camera(opt.target)
 	}
 	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
@@ -284,7 +287,8 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			elapsed, f64(r.presented) / max(elapsed, 1e-9),
 		)
 	}
-	lag: f64
+	lag_ticks: f64
+	motion: Motion
 	input: Input
 	grab := false
 	fullscreen := false
@@ -331,6 +335,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				}
 				#partial switch event.key.scancode {
 				case .TAB:
+					motion.valid = false
 					if opt.replay && persistent {
 						g = manual
 						opt.replay = false
@@ -354,6 +359,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				case .V:
 					input.ride = true
 				case .R:
+					motion.valid = false
 					if opt.replay && persistent {
 						g = manual
 					}
@@ -375,6 +381,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				case .F2:
 					save = opt.snapshot
 				case .F3, .P:
+					motion.valid = false
 					opt.replay = !opt.replay
 					if opt.replay {
 						manual = g
@@ -397,6 +404,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 		                input.look != {} || input.zoom != 0
 		if manual_input {
 			if opt.replay && persistent {
+				motion.valid = false
 				g = manual
 			}
 			opt.replay = false
@@ -404,12 +412,20 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 		now := sdl.GetTicksNS()
 		refresh_display(&clock, r.window, now, opt.trace)
 		schedule_frame(&clock, now)
-		lag += min(0.1, f64(now - last) * 1e-9)
+		lag_ticks += min(0.1, f64(now - last) * 1e-9) * TICK_HZ
 		last = now
 		if g.map_open {
-			lag = 0
+			lag_ticks = 0
 		}
-		for lag >= f64(TICK) {
+		smooth := clock.period > 0 && clock.period * TICK_HZ < sdl.NS_PER_SECOND
+		if !smooth || g.map_open {
+			motion.valid = false
+		}
+		for lag_ticks >= 1 {
+			if smooth && lag_ticks < 2 {
+				motion.previous = g
+				motion.valid = true
+			}
 			step(&g, input, opt.replay)
 			ticks += 1
 			input.action = false
@@ -417,7 +433,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			input.ride = false
 			input.look = {}
 			input.zoom = 0
-			lag -= f64(TICK)
+			lag_ticks -= 1
 		}
 		if !opt.replay && archive.writable && archive.saved != g.book {
 			if !save_journal(&archive, g.book) {
@@ -431,7 +447,8 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 		if i == opt.window_frames {
 			save = opt.shot
 		}
-		if !render(r, &g, opt, scratch, save) {
+		view, offset := sample_motion(&motion, &g, f32(lag_ticks))
+		if !render(r, view, opt, scratch, save, offset) {
 			return false
 		}
 		if i == opt.window_frames {

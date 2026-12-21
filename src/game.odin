@@ -12,7 +12,8 @@ ease :: proc(value: f32) -> f32 {
 	return t * t * (3 - 2 * t)
 }
 
-TICK :: f32(1.0 / 60.0)
+TICK_HZ :: 60
+TICK :: f32(1.0 / TICK_HZ)
 STITCHES :: 3
 JELLIES :: 18
 BEACON :: V3{3, 5, -36}

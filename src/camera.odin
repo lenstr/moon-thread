@@ -114,7 +114,7 @@ line_of_sight :: proc(origin, desired: V3, clearance: f32) -> V3 {
 }
 
 follow_camera :: proc(
-	f: ^Frame, g: ^Game, side, back: V3, swim, finale: f32, width, height: u32,
+	f: ^Frame, g: ^Game, side, back: V3, swim, finale: f32, width, height: u32, time: f32,
 ) {
 	scale := .88 + .92 * swim + .19 * finale + .76 * ease(g.mount)
 	distance := min(g.radius * scale, 13.5)
@@ -136,5 +136,5 @@ follow_camera :: proc(
 		// direction and put the eye in the clear water ahead of the wall.
 		aim = eye - facing
 	}
-	make_camera(f, eye, aim, width, height, 0.89 + 0.22 * swim, f32(g.tick) * TICK)
+	make_camera(f, eye, aim, width, height, 0.89 + 0.22 * swim, time)
 }

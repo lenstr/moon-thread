@@ -68,8 +68,10 @@ make_camera :: proc(f: ^Frame, eye, target: V3, width, height: u32, fov: f32, ti
 	f.world_clip = projection * la.matrix4_look_at_f32(eye, target, {0, 1, 0})
 }
 
-populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: bool) {
-	t := f32(g.tick) * TICK
+populate_frame :: proc(
+	f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: bool, offset: f32 = 0,
+) {
+	t := (f32(g.tick) + offset) * TICK
 	waking := g.phase == .Waking || g.phase == .Answer
 	sway := 0.048 * math.sin(t * 1.65)
 	p := g.player + V3{0, sway, 0}
@@ -77,9 +79,9 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 	a := g.yaw
 	side := V3{math.cos(a), 0, -math.sin(a)}
 	back := V3{math.sin(a), 0, math.cos(a)}
-	swim := ease(f32(g.tick - g.swim_tick) / 80) if !waking else f32(0)
-	finale := ease(f32(g.tick - g.home_tick) / 152) if g.phase == .Home else f32(0)
-	follow_camera(f, g, side, back, swim, finale, width, height)
+	swim := ease((f32(g.tick - g.swim_tick) + offset) / 80) if !waking else f32(0)
+	finale := ease((f32(g.tick - g.home_tick) + offset) / 152) if g.phase == .Home else f32(0)
+	follow_camera(f, g, side, back, swim, finale, width, height, t)
 	f.light_clip = shadow_camera(p)
 	f.model[0] = la.matrix4_translate_f32({})
 	// A wide loop over the valley, well above the smaller fish.
@@ -94,7 +96,7 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
 	place_manta(f, g, p, t)
 	f.model[STAFF] = f.model[HERO]
-	pickup := ease(f32(g.tick - g.pickup_tick) / 38) if g.pickup_tick > 0 else f32(0)
+	pickup := ease((f32(g.tick - g.pickup_tick) + offset) / 38) if g.pickup_tick > 0 else f32(0)
 	if pickup < 1 {
 		hand := (f.model[HERO] * V4{STAR.x, STAR.y, STAR.z, 1}).xyz
 		pos := WAND + (hand - WAND) * pickup
