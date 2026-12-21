@@ -686,6 +686,59 @@ fn ocean(color: vec3f, dir: vec3f, d: f32) -> vec3f {
     return mix(color * trans + veil * (1. - trans), deep_color(dir), smoothstep(126., 219., d));
 }
 
+fn finish_material(
+    p: vec3f, view: vec3f, dist: f32, n: vec3f, albedo: vec3f,
+    light: vec3f, alpha: f32, hero: bool,
+) -> vec4f {
+    var lit = light;
+    let night = smoothstep(6., 58., -p.y);
+    if (!hero && dist > 17.) {
+        lit += .16 * albedo * (1. - night) * smoothstep(17., 44., dist);
+    }
+    let ring = abs(distance(f.pulse.xyz, p) - 7. * (1. - f.pulse.w));
+    lit += vec3f(6., 2.55, .65) * exp(-ring * 18.) * f.pulse.w;
+    if (f.state.x == 1) {
+        return vec4f(n * .5 + .5, alpha);
+    }
+    if (f.state.x == 2) {
+        return vec4f(albedo, alpha);
+    }
+    if (f.state.x == 3) {
+        return vec4f(vec3f(visibility(p, n)), alpha);
+    }
+    return vec4f(ocean(lit, -view, dist), alpha);
+}
+
+// The glowing jelly replaces all direct lighting. Shade its overlapping
+// layers before evaluating the opaque material and its sunlight filter.
+fn shade_jelly(v: Surface, view: vec3f, dist: f32, n: vec3f, albedo: vec3f) -> vec4f {
+    let p = v.p;
+    let t = f.eye_time.w;
+    let id = round(v.data.w);
+    let rim = pow(1. - clamp(dot(n, view), 0., 1.), 3.);
+    let pulse = .5 + .5 * sin(id + t * 2.1);
+    let glow = v.data.z * (.58 + .36 * pulse);
+    let jelly = vec3f(1.28, .51, 1.26);
+    var lit = albedo * (glow * jelly + rim * 1.35 + .10) + vec3f(.47, .33, 1.1) * rim;
+    if (id >= 4 && id < 7 && f.linked[u32(id) - 4u] > 0.) {
+        lit = mix(lit, vec3f(2.1, .64, .19) * glow, .34);
+    }
+    if (id >= 18 && id < WHALE) {
+        let strand = weave(u32(id) - 17u);
+        let sheen = dot(albedo, vec3f(.43, .29, .28));
+        lit = strand * (sheen * glow * 1.28 + rim) + .13 * lit;
+    }
+    let vein = .5 + .5 * pow(clamp(1. - abs(sin(29. * v.uv.x + 5. * v.uv.y)), 0., 1.), 4.);
+    lit += vec3f(.51, .21, .23) * vein * glow * .32;
+    var alpha = min(.91, v.tint.a * .82 + .25 * rim) * smoothstep(.55, 2.6, dist);
+    let camera_arm = f.hero.xyz - f.eye_time.xyz;
+    let s = dot(p - f.eye_time.xyz, camera_arm) / max(.01, dot(camera_arm, camera_arm));
+    let lateral = length(p - f.eye_time.xyz - camera_arm * s);
+    let window = smoothstep(.33, .95, s) + smoothstep(1.18, 3.5, lateral);
+    alpha *= mix(.034, 1., min(1., window));
+    return finish_material(p, view, dist, n, albedo, lit, alpha, false);
+}
+
 fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     let id = round(v.data.w);
     let material = round(v.data.x);
@@ -697,6 +750,9 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     let dy = dpdy(p);
     if (dot(n,view)<0.) {
         n = -n;
+    }
+    if (material == 6) {
+        return shade_jelly(v, view, dist, normalize(n), albedo);
     }
     var grain = 0.;
     if (material == 4) {
@@ -759,7 +815,7 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     let gloss = max(0., dot(reflect(-key,n),view));
     let gleam = pow(max(0., dot(reflect(-SUN,n),view)),68.);
     var lit = albedo * irradiance;
-    var alpha = v.tint.a;
+    let alpha = v.tint.a;
     lit += vec3f(.068,.225,.69) * rim * (.16 + 1.45 * light * shadow);
     if (hero) {
         lit += vec3f(.88,.39,.39) * rim * (.12 + 1.45 * face);
@@ -815,28 +871,6 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
         lit += vec3f(.65,.94,1.) * (pow(gloss, 65.) + .46 * studio) + .09*rim;
         lit += albedo * vec3f(.12,.58,.54) * (.63 - .38*n.y);
     }
-    if (material == 6) {
-        let pulse = .5 + .5*sin(id+t*2.1);
-        let glow = v.data.z * (.58+.36*pulse);
-        let jelly = vec3f(1.28, .51, 1.26);
-        lit = albedo * (glow * jelly + rim * 1.35 + .10) + vec3f(.47,.33,1.1) * rim;
-        if (id >= 4 && id < 7 && f.linked[u32(id)-4u] > 0.) {
-            lit = mix(lit, vec3f(2.1,.64,.19)*glow, .34);
-        }
-        if (id >= 18 && id < WHALE) {
-            let strand = weave(u32(id) - 17u);
-            let sheen = dot(albedo, vec3f(.43,.29,.28));
-            lit = strand * (sheen * glow * 1.28 + rim) + .13 * lit;
-        }
-        let vein = .5 + .5 * pow(clamp(1. - abs(sin(29. * v.uv.x + 5. * v.uv.y)), 0., 1.), 4.);
-        lit += vec3f(.51,.21,.23) * vein * glow * .32;
-        alpha = min(.91, alpha*.82 + .25*rim) * smoothstep(.55, 2.6, dist);
-        let camera_arm = f.hero.xyz - f.eye_time.xyz;
-        let s = dot(p - f.eye_time.xyz, camera_arm) / max(.01, dot(camera_arm, camera_arm));
-        let lateral = length(p - f.eye_time.xyz - camera_arm * s);
-        let window = smoothstep(.33, .95, s) + smoothstep(1.18, 3.5, lateral);
-        alpha *= mix(.034, 1., min(1., window));
-    }
     if (material == 9) {
         lit *= .73;
         let under = p.xz - f.hero.xz;
@@ -861,21 +895,7 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
         let eyelid = smoothstep(.50, .92, blink(t));
         lit = mix(lit, vec3f(.06, .018, .05), eyelid);
     }
-    if (!hero && dist > 17.) {
-        lit += .16 * albedo * (1. - night) * smoothstep(17.,44.,dist);
-    }
-    let ring = abs(distance(f.pulse.xyz,p) - 7.*(1.-f.pulse.w));
-    lit += vec3f(6.,2.55,.65) * exp(-ring*18.)*f.pulse.w;
-    if (f.state.x == 1) {
-        return vec4f(n * .5 + .5, alpha);
-    }
-    if (f.state.x == 2) {
-        return vec4f(albedo, alpha);
-    }
-    if (f.state.x == 3) {
-        return vec4f(vec3f(shadow), alpha);
-    }
-    return vec4f(ocean(lit,-view,dist),alpha);
+    return finish_material(p, view, dist, n, albedo, lit, alpha, hero);
 }
 
 @fragment
