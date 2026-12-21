@@ -32,6 +32,27 @@ nearby_giant :: proc(g: ^Game) -> int {
 }
 
 hidden_response :: proc(g: ^Game) {
+	if gate, d := nearest(g.player, chart.passages[:]); d < 5.5 {
+		if g.passage_tick > 0 && g.tick - g.passage_tick < 92 {
+			return
+		}
+		g.shortcuts[gate / 2] = true
+		target := chart.passages[gate ~ 1]
+		dir := la.normalize(SEA_CENTER - target.xz)
+		g.player = target + V3{dir.x, 0, dir.y} * 2.85
+		g.velocity = {}
+		g.dash = 0
+		g.yaw = math.atan2(-dir.x, -dir.y)
+		g.pitch = .18
+		g.heading = g.yaw
+		g.passage_tick = g.tick
+		if g.escorting {
+			g.child_pos = g.player + V3{0, 0.6, 2}
+		}
+		pulse(g)
+		notify(g, 140, 150)
+		return
+	}
 	t := f32(g.tick) * TICK
 	switch nearby_giant(g) {
 	case 57:

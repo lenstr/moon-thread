@@ -501,6 +501,9 @@ prompt :: proc(g: ^Game) -> int {
 	if g.tick < g.until_tick && (g.banner >= 40 || g.banner == 9) {
 		return g.banner
 	}
+	if _, distance := nearest(g.player, chart.passages[:]); distance < 5.5 {
+		return 56
+	}
 	if id := nearby_giant(g); id != 0 && (g.song_tick == 0 || g.tick - g.song_tick > 310) {
 		return id
 	}

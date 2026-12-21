@@ -385,6 +385,38 @@ journal_round_trip :: proc(t: ^testing.T) {
 }
 
 @(test)
+two_way_passages :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	for entry, i in chart.passages {
+		g := wakeup()
+		g.phase = .Swim
+		approach := la.normalize(SEA_CENTER - entry.xz)
+		g.player = entry + V3{approach.x, 0, approach.y} * 12
+		before := g.player
+		for _ in 0 ..< 90 {
+			if prompt(&g) == 56 {
+				break
+			}
+			tick(&g, {move = {-approach.x, 0, -approach.y}, fast = true})
+		}
+		testing.expectf(t, prompt(&g) == 56, "Passage %d blocked from %v at %v", i, before, g.player)
+		tick(&g, {action = true})
+		exit := chart.passages[i ~ 1]
+		testing.expectf(t, la.length(g.player - exit) < 3, "Did not arrive at %d: %v", i, g.player)
+		testing.expect(t, !blocked(g.player) && g.shortcuts[i / 2] && lights(&g) == 0)
+		tick(&g, {action = true})
+		testing.expect(t, la.length(g.player - exit) < 3)
+		for _ in 0 ..< 160 {
+			tick(&g, {})
+		}
+		tick(&g, {action = true})
+		testing.expectf(t, la.length(g.player - entry) < 3 && !blocked(g.player), "Return from %d at %v", i, g.player)
+	}
+}
+
+@(test)
 songs_of_the_two_giants :: proc(t: ^testing.T) {
 	if !load_test_reef(t) {
 		return
@@ -539,6 +571,31 @@ every_order_of_three_lights :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, orders == 120)
+}
+
+@(test)
+aim_at_a_discovery :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Swim
+	g.whale_song = true
+	g.sonar = SONAR_TICKS
+	point := chart.pearls[4]
+	g.player = point + V3{0, 20, 0}
+	click := MAP_CENTER + (point.xz - SEA_CENTER) * (MAP_RADIUS / SEA_RADIUS)
+	atlas_click(&g, click, {1280, 720})
+	testing.expect(t, g.pin == FREE_PIN && g.marked_depth && destination(&g) == point)
+	explore(&g)
+	testing.expect(t, g.pin == FREE_PIN)
+	g.player = point
+	explore(&g)
+	testing.expect(t, g.pin == 0 && g.pearls[4] && g.pulse == 1)
+	g.sonar = 0
+	tick(&g, {action = true})
+	testing.expect(t, g.sonar == SONAR_TICKS)
+	p := chart.passages[1]
+	g.shortcuts[0] = true
+	atlas_click(&g, MAP_CENTER + (p.xz - SEA_CENTER) * (MAP_RADIUS / SEA_RADIUS), {1280, 720})
+	testing.expect(t, g.marked_depth && destination(&g) == p)
 }
 
 @(test)

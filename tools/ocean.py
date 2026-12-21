@@ -417,6 +417,36 @@ def skybridge(center, radius, count, phase):
             lotus(p, 2.68, LAGOON)
 
 
+def passages():
+    """Two pairs of star windows. Gold shuttles point at the matching current."""
+    for i, p in enumerate(CHART["passages"]):
+        tint = LAGOON if i < 2 else LILAC
+        normal = unit((-p[0], 0, -72 - p[2]))
+        lateral = cross(UP, normal)
+        for k in range(2):
+            radius = 4.7 + k * 0.9
+            ring(p, radius, 0.19, PATINA, normal, STONE, 96)
+            ring(p, radius - 0.2, 0.067, tint, normal, LIGHT, 96)
+            ring(p, radius + 0.19, 0.07, GILT, normal, GOLD, 96)
+        for j in range(16):
+            a = tau * j / 16
+            heading = add(mul(lateral, cos(a)), (0, sin(a), 0))
+            tip = 6.25 if j % 4 else 8.53
+            axis = add(p, mul(heading, tip))
+            tube([add(p, mul(heading, 4.6)), axis], [0.26, 0.018], GILT, GOLD, 9)
+            bulb(axis, (0.15, 0.15, 0.15), tint, LIGHT, 8, emission=4)
+            points = []
+            for v in range(15):
+                b = a + tau * (v / 14) / 16
+                d = 4.24 - 0.71 * sin(pi * v / 14)
+                points.append(add(p, add(mul(lateral, d * cos(b)), (0, d * sin(b), 0))))
+            tube(points, [0.086] * len(points), SUN, GOLD, 6)
+        for side in (-1, 1):
+            foot = add(p, add(mul(lateral, 4.87 * side), (0, -4.85, 0)))
+            column(*foot, 1.94)
+            r.tower(*foot, 1.34)
+
+
 def landmarks():
     skybridge((3, 5, -218), 17, 10, 0.2)
     skybridge((128, -1, -56), 17, 8, 0.62)
@@ -579,6 +609,7 @@ def main():
         spiral,
         thermal_garden,
         landmarks,
+        passages,
         shelters,
         wild_reef,
     ):
