@@ -641,7 +641,9 @@ def performance_atlas() -> None:
             )
         )
     with (ASSETS / "performance.atlas").open("wb") as stream:
-        stream.write(struct.pack("<4s4I", b"MTA1", *atlas_image.size, em, len(alphabet)))
+        stream.write(
+            struct.pack("<4s4I", b"MTA1", *atlas_image.size, em, len(alphabet))
+        )
         stream.write(glyphs)
         for scale in (1, 2, 4):
             size = atlas_image.width // scale, atlas_image.height // scale

@@ -36,7 +36,9 @@ def gpu_watts(start: float) -> list[float]:
         if 1.5 <= stamp - start <= 4.5:
             readings.append(float(sample["gpu_power"]))
     if len(readings) < 8:
-        raise RuntimeError(f"Only {len(readings)} samples within the measurement window")
+        raise RuntimeError(
+            f"Only {len(readings)} samples within the measurement window"
+        )
     return readings
 
 

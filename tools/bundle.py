@@ -157,6 +157,20 @@ def verify_app(app: Path, binary: Path) -> None:
             ):
                 raise RuntimeError(f"Different bundled gameplay or image at {label}")
             print(f"Verified bundle at {label}, tick {tick}")
+            if label == "hud":
+                # Only a window or --stats loads the diagnostic font atlas.
+                # Live counters vary, so require a visible change on this tick.
+                panel = work / "performance.png"
+                subprocess.run(
+                    [executable, *options, "--stats", f"--shot={panel}"],
+                    cwd=work,
+                    env=env,
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                )
+                if panel.read_bytes() == packaged.read_bytes():
+                    raise RuntimeError("Missing performance panel in the bundled game")
+                print("Verified the bundled performance panel")
 
 
 def main() -> None:
@@ -166,7 +180,11 @@ def main() -> None:
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("The app bundle requires macOS and the Xcode command line tools.")
-    required = (args.binary, ROOT / "assets/hud.mesh", ROOT / "assets/performance.atlas")
+    required = (
+        args.binary,
+        ROOT / "assets/hud.mesh",
+        ROOT / "assets/performance.atlas",
+    )
     if not all(path.is_file() for path in required):
         parser.error("Run mise run build before packaging.")
     subprocess.run(["lipo", args.binary, "-verify_arch", "arm64"], check=True)
