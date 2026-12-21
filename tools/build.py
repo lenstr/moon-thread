@@ -14,12 +14,17 @@ from prepare import host_target
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["build", "test", "test-gpu", "check"])
+    parser.add_argument(
+        "command", choices=["build", "test", "test-gpu", "check", "profile"]
+    )
     parser.add_argument("--target")
     args = parser.parse_args()
     Path("build").mkdir(exist_ok=True)
     gpu_test = args.command == "test-gpu"
-    action = "test" if gpu_test else args.command
+    profile = args.command == "profile"
+    if profile and platform.system() != "Darwin":
+        parser.error("The Metal profiling suite requires macOS.")
+    action = "test" if gpu_test or profile else args.command
     package = "src/gpu" if gpu_test else "src"
     command = [
         "odin",
@@ -56,6 +61,14 @@ def main() -> None:
             "-define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true",
             "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true",
             "-define:ODIN_TEST_THREADS=1",
+        ]
+    if profile:
+        # A separate polling test runner would inflate process CPU time.
+        command += [
+            "-define:MOON_PROFILE=true",
+            "-define:ODIN_TEST_INLINE=true",
+            "-define:ODIN_TEST_NAMES=main.profile_replays",
+            "-out:build/profile",
         ]
     if platform.system() == "Darwin" and not args.target:
         libs = subprocess.check_output(

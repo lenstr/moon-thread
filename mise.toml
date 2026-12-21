@@ -32,6 +32,10 @@ run = "build/moon"
 depends = ["setup"]
 run = "uv run --script tools/build.py test-gpu"
 
+[tasks.profile]
+depends = ["setup", "assets"]
+run = "uv run --script tools/build.py profile"
+
 [tasks.verify]
 depends = ["build", "test", "test-gpu"]
 run = "uv run --script tools/verify.py"
