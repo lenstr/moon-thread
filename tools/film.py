@@ -16,9 +16,12 @@ MOON = Path("build") / ("moon.exe" if sys.platform == "win32" else "moon")
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hud", action="store_true")
-    parser.add_argument("--frames", type=int, default=1488)
+    parser.add_argument("--deep", action="store_true")
+    parser.add_argument("--frames", type=int)
     parser.add_argument("--output", type=Path, default=Path("build/moon-thread.mp4"))
     args = parser.parse_args()
+    if args.frames is None:
+        args.frames = 5460 if args.deep else 3900
     if not 60 <= args.frames <= 100000:
         parser.error("Choose between 60 and 100000 frames")
     game = [
@@ -29,6 +32,8 @@ def main() -> None:
         "--height=1080",
         f"--record={args.frames}",
     ]
+    if args.deep:
+        game.append("--deep")
     if not args.hud:
         game.append("--no-hud")
     common = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]

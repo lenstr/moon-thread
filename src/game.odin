@@ -18,8 +18,6 @@ JELLIES :: 18
 BEACON :: V3{3, 5, -36}
 WAND :: V3{0.51, 0.63, 0.84}
 STAR :: V3{0.665, 0.03, -0.36}
-MOONS := [STITCHES]V3{{-1.6, 2.6, -10}, {2, 1, -18}, {-1.3, 4, -26}}
-
 Phase :: enum {
 	Waking,
 	Answer,
@@ -32,7 +30,7 @@ Input :: struct {
 	move: V3,
 	look: [2]f32,
 	zoom: f32,
-	action, fast: bool,
+	action, fast, dash, ride: bool,
 }
 
 Sound :: enum {
@@ -49,13 +47,14 @@ Game :: struct {
 	heading:     f32,
 	yaw, pitch:  f32,
 	radius:      f32,
+	spell_ready: int,
 	pulse:       f32,
 	pulse_start: V3,
 	swim_tick:   int,
 	home_tick:   int,
 	pickup_tick: int,
-	linked:      [STITCHES]bool,
-	count:       int,
+	using voyage: Expedition,
+	demo: Demo,
 	voice_tick:  int,
 	repeat_tick: int,
 	events:      Events,
@@ -69,6 +68,7 @@ wakeup :: proc() -> Game {
 		radius = 3.8,
 		pitch = 0.115,
 		repeat_tick = 40,
+		voyage = {child_pos = chart.child, selection = BEACON_PIN},
 	}
 	seed_school(&g.school)
 	return g
@@ -76,7 +76,7 @@ wakeup :: proc() -> Game {
 
 jelly_pos :: proc(i: int, t: f32) -> V3 {
 	if i < STITCHES {
-		return MOONS[i] + V3{0.32 * math.sin(t * 0.42 + f32(i)), 0.31 * math.sin(t * 1.4 + f32(i)), 0}
+		return chart.moons[i] + V3{0.32 * math.sin(t * 0.42 + f32(i)), 0.31 * math.sin(t * 1.4 + f32(i)), 0}
 	}
 	k := f32(i)
 	side: f32 = 1 if i % 2 == 0 else -1
@@ -93,24 +93,6 @@ jelly_pos :: proc(i: int, t: f32) -> V3 {
 	}
 }
 
-destination :: proc(g: ^Game) -> V3 {
-	if g.phase == .Waking || g.phase == .Answer {
-		return WAND
-	}
-	best := BEACON
-	closest: f32 = 1e6
-	for linked, i in g.linked {
-		if !linked {
-			p := jelly_pos(i, f32(g.tick) * TICK)
-			d := la.length(p - g.player)
-			if d < closest {
-				best, closest = p, d
-			}
-		}
-	}
-	return best
-}
-
 pulse :: proc(g: ^Game) {
 	g.pulse = 1
 	g.pulse_start = g.player
@@ -118,10 +100,10 @@ pulse :: proc(g: ^Game) {
 }
 
 cast_spell :: proc(g: ^Game) {
-	if g.pulse > 0.76 {
+	// Automatic pickup flashes must not put manual interactions on cooldown.
+	if g.tick < g.spell_ready {
 		return
 	}
-	t := f32(g.tick) * TICK
 	switch g.phase {
 	case .Waking:
 		if la.length(WAND - g.player) < 1.95 {
@@ -130,33 +112,22 @@ cast_spell :: proc(g: ^Game) {
 		}
 		return
 	case .Answer:
+		g.spell_ready = g.tick + 18
 		pulse(g)
 		g.swim_tick = g.tick
 		g.phase = .Swim
-		g.voice_tick = g.tick + 53
-		g.repeat_tick = g.tick + 255
-	case .Swim:
-		p := destination(g)
-		pulse(g)
-		for acquired, i in g.linked {
-			if !acquired && jelly_pos(i, t) == p && la.length(p - g.player) < 3.2 {
-				g.linked[i] = true
-				g.count += 1
-				if g.count == STITCHES {
-					g.phase = .Beacon
-				}
-				break
-			}
-		}
-	case .Beacon:
-		pulse(g)
-		if la.length(g.player - BEACON) < 4.8 {
+		if g.beacon_lit {
 			g.phase = .Home
 			g.home_tick = g.tick
-			g.repeat_tick = g.tick + 55
+		} else if lights(g) >= LIGHTS_NEEDED {
+			g.phase = .Beacon
 		}
-	case .Home:
+		g.voice_tick = g.tick + 53
+		g.repeat_tick = g.tick + 255
+	case .Swim, .Beacon, .Home:
+		g.spell_ready = g.tick + 18
 		pulse(g)
+		spell_near_site(g)
 	}
 }
 
@@ -203,9 +174,14 @@ tick :: proc(g: ^Game, input: Input) {
 	move := V3{c, 0, -s} * input.move.x + V3{s, 0, c} * input.move.z
 	move.y = input.move.y
 	move /= max(1, la.length(move))
-	speed: f32 = 6.8 if input.fast else 3.5
-	g.velocity += (edge_current(g.player, move * speed) - g.velocity) * 0.11
-	advance(g, TICK)
+	target_speed := edge_current(g.player, swim_velocity(g, input, move))
+	response := f32(0.61) if g.dash > 0 else f32(0.14)
+	g.velocity += (target_speed - g.velocity) * response
+	// Smaller steps keep a dash from tunnelling through the 25 cm collision cells.
+	steps := max(1, int(math.ceil(la.length(g.velocity) * TICK / 0.175)))
+	for _ in 0 ..< steps {
+		advance(g, TICK / f32(steps))
+	}
 	if (g.phase == .Waking || g.phase == .Answer) && la.length(g.player - WAND) > 3.2 {
 		g.phase = .Answer
 		g.pickup_tick = max(1, g.tick)
@@ -218,57 +194,12 @@ tick :: proc(g: ^Game, input: Input) {
 	if input.action {
 		cast_spell(g)
 	}
-	if la.length(move.xz) > 0.05 || (g.phase == .Swim && g.count == 0 && g.pulse > 0.2) {
+	explore(g)
+	if la.length(move.xz) > 0.05 || (g.phase == .Swim && g.tick - g.swim_tick < 96) {
 		goal: f32 = math.atan2(-move.x, -move.z) if la.length(move.xz) > 0.05 else 0
 		d := goal - g.heading
 		g.heading += math.atan2(math.sin(d), math.cos(d)) * 0.12
 	}
-}
-
-// Replay uses the very same movement, pickup and spell rules as live input.
-pilot :: proc(g: ^Game) -> Input {
-	delta := destination(g) - g.player
-	if g.phase == .Waking || g.phase == .Answer {
-		return Input{action = g.tick == 206}
-	}
-	if g.phase == .Home {
-		return {}
-	}
-	// Pause after the first stitch to let the player see the whale.
-	now := f32(g.tick)
-	glance := ease((now - 466) / 85) - ease((now - 641) / 90)
-	stop := ease((now - 472) / 32) - ease((now - 630) / 32)
-	pitch := 0.115 - 0.39 * glance
-	look := [2]f32{0, pitch - g.pitch}
-	d := la.length(delta)
-	reach: f32 = 4.65 if g.phase == .Beacon else 2.5
-	return Input{
-		move = (delta / max(1.1, d)) * (0.66 * (1 - stop)),
-		look = look,
-		action = d < reach,
-	}
-}
-
-prompt :: proc(g: ^Game) -> int {
-	switch g.phase {
-	case .Waking:
-		return 1
-	case .Answer:
-		return 2
-	case .Swim:
-		if la.length(destination(g) - g.player) < 3.2 {
-			return 6
-		}
-		return 3 + g.count
-	case .Beacon:
-		if la.length(BEACON - g.player) < 4.8 {
-			return 8
-		}
-		return 7
-	case .Home:
-		return 9
-	}
-	unreachable()
 }
 
 advance :: proc(g: ^Game, dt: f32) {

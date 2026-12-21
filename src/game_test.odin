@@ -39,29 +39,57 @@ keyboard_directions :: proc(t: ^testing.T) {
 	testing.expect(t, held(.W, .DOWN, .A, .RIGHT) == V3{})
 }
 
+// Always use the authored collision geometry for the two reference journeys.
+// The built-in CPU test runner uses a single thread.
+load_test_reef :: proc(t: ^testing.T) -> bool {
+	if terrain.used != 0 {
+		return true
+	}
+	bytes, err := os.read_entire_file("assets/reef.mesh", context.allocator)
+	if !testing.expect(t, err == nil) {
+		return false
+	}
+	defer delete(bytes)
+	data := bytes
+	reef, ok := read_mesh(&data)
+	if !testing.expect(t, ok) {
+		return false
+	}
+	index_reef(reef)
+	return testing.expect(t, terrain.used > 0 && terrain.used < len(terrain.bits))
+}
+
 @(test)
 replay_to_observatory :: proc(t: ^testing.T) {
-	g := wakeup()
-	heard: [Sound]int
-	visited: [Phase]bool
-	last_count := 0
-	for _ in 0 ..< 1800 {
-		step(&g, {}, true)
-		visited[g.phase] = true
-		for event in g.events {
-			heard[event] += 1
+	if !load_test_reef(t) {
+		return
+	}
+	for route in 0 ..< 2 {
+		g := wakeup()
+		g.demo.deep = route == 1
+		heard: [Sound]int
+		visited: [Phase]bool
+		previous := 0
+		for _ in 0 ..< 5550 {
+			step(&g, {}, true)
+			visited[g.phase] = true
+			for event in g.events {
+				heard[event] += 1
+			}
+			g.events = {}
+			testing.expect(t, lights(&g) >= previous && lights(&g) <= previous + 1)
+			previous = lights(&g)
 		}
-		g.events = {}
-		testing.expect(t, g.count >= last_count && g.count <= last_count + 1)
-		last_count = g.count
+		for value in visited {
+			testing.expect(t, value)
+		}
+		for lit, site in g.lit {
+			testing.expectf(t, lit == (int(site) / 3 == route), "route %d, site %v", route, site)
+		}
+		testing.expect(t, g.phase == .Home && g.beacon_lit && lights(&g) == 3)
+		testing.expect(t, heard[.Whale] >= 1 && heard[.Deep] >= 1)
+		testing.expect(t, heard[.Star] >= 5 && heard[.Call] >= 6 && heard[.Voice] == 1)
 	}
-	for value in visited {
-		testing.expect(t, value)
-	}
-	testing.expect(t, g.phase == .Home && prompt(&g) == 9)
-	testing.expect(t, g.count == STITCHES && g.linked == [STITCHES]bool{true, true, true})
-	testing.expect(t, heard[.Whale] == 1 && heard[.Deep] == 1)
-	testing.expect(t, heard[.Star] == 5 && heard[.Call] == 6 && heard[.Voice] == 1)
 }
 
 @(test)
@@ -87,18 +115,18 @@ no_distant_or_duplicate_pickup :: proc(t: ^testing.T) {
 	g := wakeup()
 	g.phase = .Swim
 	tick(&g, {action = true})
-	testing.expect(t, g.count == 0)
-	g.player = MOONS[0]
+	testing.expect(t, tally(g.linked[:]) == 0)
+	g.player = chart.moons[0]
 	tick(&g, {action = true})
-	testing.expect(t, g.count == 0)
+	testing.expect(t, tally(g.linked[:]) == 0)
 	for _ in 0 ..< 135 {
 		tick(&g, {action = true})
 	}
-	testing.expect(t, g.count == 1 && g.linked[0])
+	testing.expect(t, tally(g.linked[:]) == 1 && g.linked[0])
 	g.player = BEACON
 	g.pulse = 0
 	tick(&g, {action = true})
-	testing.expect(t, g.phase == .Swim && g.count == 1)
+	testing.expect(t, g.phase == .Swim && tally(g.linked[:]) == 1)
 }
 
 @(test)
@@ -111,7 +139,7 @@ bounded_simulation_and_frame_storage :: proc(t: ^testing.T) {
 		step(&g, {move = {1, -1, -1}, fast = true, look = {0.003, -0.02}}, i < 1800)
 		f := new(Frame, context.temp_allocator)
 		populate_frame(f, &g, 1280, 720, 0, true)
-		valid := g.player.y >= floor_y(g.player) && la.length(g.velocity) < 6.81
+		valid := g.player.y >= floor_y(g.player) && la.length(g.velocity) < 27.1
 		valid = valid && f.forward.w > 0 && !math.is_nan(f.world_clip[0, 0])
 		testing.expect(t, valid)
 		free_all(context.temp_allocator)
@@ -179,15 +207,15 @@ school_scatter :: proc(t: ^testing.T) {
 
 @(test)
 free_swim :: proc(t: ^testing.T) {
+	g := wakeup()
 	if !load_test_reef(t) {
 		return
 	}
-	g := wakeup()
 	for _ in 0 ..< 78 {
 		step(&g, {}, false)
 	}
 	step(&g, {action = true}, false)
-	for _ in 0 ..< 240 {
+	for _ in 0 ..< 155 {
 		step(&g, {move = {0, 0, -1}, fast = true}, false)
 	}
 	testing.expect(t, g.player.z < -20)
@@ -199,6 +227,74 @@ free_swim :: proc(t: ^testing.T) {
 		step(&g, {move = {0, 1, 0}}, false)
 	}
 	testing.expect(t, g.player.y > 2)
+}
+
+@(test)
+order_and_wrong_note :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Swim
+	g.player = chart.chimes[1]
+	spell_near_site(&g)
+	testing.expect(t, g.tune == 0 && !g.lit[.Chimes])
+	for i in SONG {
+		g.player = chart.chimes[i]
+		spell_near_site(&g)
+	}
+	testing.expect(t, lights(&g) == 1 && g.lit[.Chimes])
+	g.player = chart.conch
+	for _ in 0 ..< 165 {
+		listen(&g)
+	}
+	for p in chart.gates {
+		g.player = p
+		visit_gates(&g)
+	}
+	testing.expect(t, lights(&g) == 3 && g.phase == .Beacon)
+	g.player = BEACON
+	spell_near_site(&g)
+	testing.expect(t, g.phase == .Home)
+	for p in chart.moons {
+		g.player = p
+		spell_near_site(&g)
+	}
+	testing.expect(t, g.phase == .Home && lights(&g) == 4 && g.beacon_lit)
+}
+
+@(test)
+ocean_boundaries_and_camera :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	g := wakeup()
+	g.phase = .Swim
+	g.tick = 500
+	for i in 0 ..< 72 {
+		a := 2 * math.PI * f32(i) / 72
+		direction := V3{math.sin(a), 0, math.cos(a)}
+		g.player = V3{0, 34, -72} + direction * (SEA_RADIUS + 3)
+		constrain(&g)
+		testing.expect(t, math.abs(la.length(g.player.xz - SEA_CENTER) - SEA_RADIUS) < .001)
+		testing.expect(t, g.player.y == SURFACE_Y - 2)
+		g.player.y = -200
+		constrain(&g)
+		testing.expect(t, g.player.y >= floor_y(g.player) + .86)
+	}
+	frame: Frame
+	occluded, buried, invalid := 0, 0, 0
+	for p in chart.pearls {
+		g.player = p
+		for i in 0 ..< 48 {
+			g.yaw = 2 * math.PI * f32(i) / 16
+			g.pitch = f32((i / 16) - 1) * .85
+			populate_frame(&frame, &g, 1920, 1080, 0, true)
+			eye := frame.eye_time.xyz
+			buried += int(blocked(eye) || eye.y < floor_y(eye))
+			invalid += int(math.is_nan(frame.world_clip[0, 0]))
+			occluded += int(la.length(line_of_sight(p, eye, 0) - eye) > .05)
+		}
+	}
+	testing.expectf(t, invalid == 0 && buried == 0 && occluded == 0,
+	                "Camera at pearls: invalid=%d buried=%d occluded=%d", invalid, buried, occluded)
 }
 
 @(test)
@@ -224,24 +320,69 @@ bells_have_distinct_pitches :: proc(t: ^testing.T) {
 	}
 }
 
-// Always use the authored collision geometry for the two reference journeys.
-// The built-in CPU test runner uses a single thread.
-load_test_reef :: proc(t: ^testing.T) -> bool {
-	if terrain.used != 0 {
-		return true
+// Exercise the actual interaction for each visit. The end-to-end replays
+// separately check swimming between these scenes on the authored terrain.
+complete_encounter :: proc(g: ^Game, site: Site) {
+	switch site {
+	case .Garden:
+		for p in chart.moons {
+			g.player = p
+			spell_near_site(g)
+		}
+	case .Rings:
+		for p in chart.gates {
+			g.player = p
+			visit_gates(g)
+		}
+	case .Turtles:
+		g.player = g.child_pos
+		spell_near_site(g)
+		g.child_pos = chart.mother
+		swim_turtle(g)
+	case .Wreck:
+		g.dash = 1
+		for p in chart.seals {
+			g.player = p
+			explore(g)
+		}
+		g.dash = 0
+	case .Chimes:
+		for i in SONG {
+			g.player = chart.chimes[i]
+			spell_near_site(g)
+		}
+	case .Spiral:
+		g.player = chart.conch
+		for _ in 0 ..< 165 {
+			listen(g)
+		}
 	}
-	bytes, err := os.read_entire_file("assets/reef.mesh", context.allocator)
-	if !testing.expect(t, err == nil) {
-		return false
+}
+
+@(test)
+every_order_of_three_lights :: proc(t: ^testing.T) {
+	orders := 0
+	for a in 0 ..< SITES {
+		for b in 0 ..< SITES {
+			for c in 0 ..< SITES {
+				if a == b || b == c || a == c {
+					continue
+				}
+				g := wakeup()
+				g.phase = .Swim
+				complete_encounter(&g, Site(a))
+				complete_encounter(&g, Site(b))
+				testing.expect(t, lights(&g) == 2 && g.phase == .Swim)
+				complete_encounter(&g, Site(c))
+				testing.expect(t, lights(&g) == 3 && g.phase == .Beacon)
+				g.player = BEACON
+				spell_near_site(&g)
+				testing.expect(t, g.phase == .Home)
+				orders += 1
+			}
+		}
 	}
-	defer delete(bytes)
-	data := bytes
-	reef, ok := read_mesh(&data)
-	if !testing.expect(t, ok) {
-		return false
-	}
-	index_reef(reef)
-	return testing.expect(t, terrain.used > 0 && terrain.used < len(terrain.bits))
+	testing.expect(t, orders == 120)
 }
 
 @(test)

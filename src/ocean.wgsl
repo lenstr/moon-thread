@@ -10,10 +10,21 @@ struct Frame {
     pulse: vec4f,
     state: vec4f,
     linked: vec4f,
-    model: array<mat4x4f, 24>,
+    model: array<mat4x4f, 27>,
     light_clip: mat4x4f,
     school_position: array<vec4f, 384>,
     school_motion: array<vec4f, 384>,
+    marks: array<vec4f, 50>,
+    travel: vec4f,
+    compass: vec4f,
+    atlas: vec4f,
+    discoveries: vec4f,
+    motion: vec4f,
+    secrets: vec4f,
+    echo: vec4f,
+    gifts: vec4f,
+    harp: vec4f,
+    accents: vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -26,12 +37,14 @@ struct Frame {
 @group(0) @binding(8) var shadow_map: texture_depth_2d;
 @group(0) @binding(9) var compare: sampler_comparison;
 @group(0) @binding(10) var<storage, read> swarm: array<vec4f>;
-
 @group(0) @binding(11) var<storage, read> plants: array<vec4f>;
 
 const WHALE = 22.;
 const LEVIATHAN = 23.;
-const FISH = 24.;
+const TURTLE = 24.;
+const HATCHLING = 25.;
+const MANTA = 26.;
+const FISH = 27.;
 
 struct Vertex {
     @location(0) p: vec3f,
@@ -47,6 +60,16 @@ struct Surface {
     @location(2) uv: vec2f,
     @location(3) tint: vec4f,
     @location(4) @interpolate(flat) data: vec4f,
+}
+
+fn weave(color: u32) -> vec3f {
+    switch color {
+        case 1u: { return vec3f(.09, 1.54, .77); }
+        case 2u: { return vec3f(1.58, .77, .078); }
+        case 3u: { return vec3f(.62, .39, 1.82); }
+        case 4u: { return vec3f(.13, .92, 1.91); }
+        default: { return vec3f(1.08, .35, .50); }
+    }
 }
 
 fn blink(time: f32) -> f32 {
@@ -96,7 +119,21 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         let fade = select(1., 1. - smoothstep(13., 19.5, edge), instance >= 192u);
         return pose.xyz + fish_axes(instance) * (p * pose.w * fade);
     }
-    if (id == LEVIATHAN) {
+    if (id == MANTA) {
+        let span = pow(clamp(abs(p.x) / 3.65, 0., 1.), 1.63);
+        let phase = t * (1.85 + .59 * f.gifts.y) - span * 1.75 - .52 * p.z;
+        let fold = select(f.accents.y, f.accents.z, p.x > 0.);
+        p.y += span * (sin(phase) * .81 + 2.19 * fold);
+        p.x *= 1. - .7 * fold;
+        p.x += smoothstep(1.45, 4.65, p.z) * .49 * sin(t * 2.68 - 1.44 * p.z);
+    }
+    if (id == TURTLE || id == HATCHLING) {
+        let phase = select(1.69, 3.04, id == HATCHLING) * t;
+        let fin = max(0., weight);
+        p.y += fin * .37 * sin(phase - 1.24 * fin);
+        p.z += fin * .14 * cos(phase - .75 * fin);
+        p.y += .08 * smoothstep(.72, 1.4, -p.z) * cos(phase * .67);
+    } else if (id == LEVIATHAN) {
         let undulation = sin(t * 1.13 - .46 * p.z);
         p.x += max(weight, 0.) * 1.81 * undulation;
         p.y += max(-weight, 0.) * .88 * sin(t * .81 - .20 * p.z);
@@ -122,7 +159,7 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         }
     }
     if (id == 1) {
-        let kick = smoothstep(.5, 3.2, f.state.w);
+        let kick = smoothstep(.5, 3.2, f.state.w) * (1. - f.gifts.y);
         let leg = smoothstep(.54, .77, -p.y) * (1. - smoothstep(.21, .29, p.z));
         p.z += sign(p.x) * leg * kick * .094 * sin(7.7*t);
         p.x += .048 * sin(t * 2.46) * smoothstep(.48, .85, p.y);
@@ -149,6 +186,16 @@ fn vs_shadow(v: Vertex, @builtin(instance_index) instance: u32) -> @builtin(posi
     return f.light_clip * vec4f(deform(v, instance), 1);
 }
 
+// The last three marks sit over the nautilus, hatchling and mother.
+fn beacon_point(i: u32) -> vec3f {
+    var p = f.marks[i].xyz;
+    p.y += .19 * sin(f.eye_time.w * 1.8 + f32(i));
+    if (i >= 48u) {
+        p.y += select(1.76, 2.92, i == 49u);
+    }
+    return p;
+}
+
 fn sprite(v: Vertex) -> vec3f {
     let kind = v.data.x;
     let seed = v.data.z;
@@ -168,7 +215,8 @@ fn sprite(v: Vertex) -> vec3f {
         p = f.star.xyz + path * (seed * length_ratio) + arch * sin(seed * 3.14159);
         let knot = pow(max(0., cos(seed * 51. - t * 5.0)), 18.);
         size = .023 + .041 * knot;
-        if (f.hero.w < 1.5 || f.hero.w > 3.5) {
+        size *= f.travel.w;
+        if (f.hero.w < 1.5 || length(path) < 1.6) {
             size = 0;
         }
     } else if (kind == 14) {
@@ -190,6 +238,62 @@ fn sprite(v: Vertex) -> vec3f {
         let origin = mix(f.star.xyz, f.pulse.xyz, age);
         p = origin + radius * vec3f(axis.x, height, axis.y) + vec3f(0, age * age, 0);
         size = (.013 + .072 * fract(seed * .3091)) * f.pulse.w;
+    } else if (kind == 17) {
+        let age = fract(seed * .57243 + t * .179);
+        let turn = seed * 2.4 + age * 4.3;
+        let radius = 3.36 * (.32 + .68 * fract(seed * .3427)) * (1. + .21 * sin(age * 8.));
+        p.x += radius * cos(turn);
+        p.z += radius * sin(turn);
+        p.y += (19.4 - p.y) * age;
+        size *= 1. - smoothstep(.81, 1., age);
+    } else if (kind == 22 || kind == 23) {
+        let index = u32(seed);
+        p = beacon_point(index);
+        let d = distance(p, f.eye_time.xyz);
+        let is_turtle = index >= 48u;
+        let is_gate = index >= 36u && index < 41u;
+        let is_pearl = index < 36u;
+        let multiplier = select(1., 1.52, f.travel.x >= 12.);
+        let scan = f.motion.w * smoothstep(0., 1., (1. - f.motion.w) * 7.);
+        let reveal = 1. - smoothstep(17., 43. * multiplier + 57. * scan, d);
+        let available = f.marks[index].w < .5;
+        let show = available && (index != 49u || f.discoveries.z > .5);
+        let spark = select(1., reveal, is_pearl);
+        if (kind == 22) {
+            size = select(1.99, 1.24, is_pearl || is_turtle);
+            size *= (1. + .013 * d + scan * .71) * spark;
+            if (is_gate) {
+                size *= .31;
+            }
+        } else {
+            let strand = v.data.y;
+            let turn = 6.28318 * strand / 49. + .56 * t;
+            let phase = fract(strand * .754877 + t * .28);
+            var radius = select(1.05, .72, is_pearl || is_turtle);
+            size = .034 + .045 * fract(strand * .248);
+            if (is_gate) {
+                let a = max(index - 1u, 36u);
+                let b = min(index + 1u, 40u);
+                let axis = normalize(f.marks[b].xz - f.marks[a].xz);
+                p += 4.03 * vec3f(-axis.y * cos(turn), sin(turn), axis.x * cos(turn));
+                size *= 1.85;
+            } else if (index >= 41u && index < 44u) {
+                let lat = phase * 3.14;
+                p += 1.47 * vec3f(cos(3. * turn) * sin(lat), cos(lat), sin(3. * turn) * sin(lat));
+                size *= 2.2;
+            } else {
+                if (index == 47u) {
+                    radius = mix(5.4, .94, f.compass.z);
+                    size *= 2.;
+                }
+                let twist = turn + 1.6 * phase;
+                p += radius * vec3f(cos(twist), 2.8 * (phase - .35), sin(twist));
+                size *= sin(phase * 3.14159) * (1. + scan * 1.6) * spark;
+            }
+        }
+        if (!show) {
+            size = 0.;
+        }
     } else if (kind == 31) {
         // A handful of curved ribbons of foam along the outer current.
         // Only the arc around the camera needs particles, even at full zoom.
@@ -203,14 +307,150 @@ fn sprite(v: Vertex) -> vec3f {
         p.z += radius * sin(a);
         p.y = f.eye_time.y + (layer - 5.5) * 2.67 + 2.04 * sin(u) + .24 * cos(seed);
         size = .19 * sin(3.14159 * age) * smoothstep(131., 164., length(delta));
+    } else if (kind == 30) {
+        let age = fract(.109 * t + seed * .4353);
+        let r = 5.2 + 2.4 * cos(age * 5.8) + 1.33 * sin(1.74 * seed);
+        let a = seed * 2.4 + t * .61;
+        p = f.model[18u + u32(v.data.y)][3].xyz;
+        p += vec3f(r * cos(a), 19. * age - 12., r * sin(a));
+        size = (.081 + .19 * fract(seed * .7829)) * sin(age * 3.14159);
+    } else if (kind == 27) {
+        let radius = 3.4 + 13.7 * fract(seed * .6180339);
+        let a = seed * 2.4 + t * .14;
+        p += vec3f(radius * cos(a), 1.8 + 8.6 * sin(t * .22 + seed), radius * sin(a));
+        size = .05 + .15 * pow(.5 + .5 * sin(seed + 2.1 * t), 3.);
+    } else if (kind == 28) {
+        let i = u32(v.data.y);
+        let sounding = (u32(f.harp.w) & (1u << i)) != 0u;
+        let resonating = (u32(f.accents.x) & (1u << i)) != 0u;
+        let phase = seed * .177 - t * 1.84;
+        let width = select(.29, 1.21, resonating);
+        p.x += (v.data.y - 2.) * 4. + width * sin(phase);
+        p.z += width * cos(phase);
+        p.y += (fract(seed * .421 + .188 * t) - .5) * 15.;
+        size = select(.05, .16, sounding) + select(0., .12, resonating);
+    } else if (kind == 29) {
+        let a = seed * 2.4 + .44 * t;
+        let orbit = .84 + 2.27 * fract(seed * .6273);
+        p += vec3f(orbit * cos(a), 1.71 * sin(a * 2. + sin(seed)), orbit * sin(a));
+        size = .12 + .04 * sin(t + seed);
+    } else if (kind == 25) {
+        let age = fract(.33 * t + seed * .61803);
+        let turn = seed * 1.49 + 3.2 * age;
+        let ring_radius = 3.8 * (1. - age);
+        let side = normalize(vec3f(-72. - p.z, 0., p.x));
+        p += ring_radius * (side * cos(turn) + vec3f(0., sin(turn), 0.));
+        size = (.07 + .22 * fract(seed * .754)) * sin(age * 3.14);
+    } else if (kind == 26) {
+        let age = 1. - f.echo.w;
+        let a = seed * 2.399963;
+        let ring_radius = 3.8 + age * 18.;
+        p = f.echo.xyz + vec3f(cos(a), .17 * sin(a * 3. + t), sin(a)) * ring_radius;
+        p.y += 1.18 * cos(seed * 4.12) + age * 4.1;
+        size = (.03 + .23 * fract(seed * .754)) * f.echo.w;
+    } else if (kind == 24) {
+        let axis = normalize(f.motion.xyz + vec3f(0.,0.,.00001));
+        let age = fract(seed * .618033 + t * 1.82);
+        let angle = seed * 1.9375 + t * 1.54 - age * 1.63;
+        let radius = (.15 + age * .8) * (1. + .5 * f.travel.z);
+        p = f.hero.xyz - axis * age * min(f.state.w * .35, 7.);
+        p += radius * (cos(angle) * f.right.xyz + sin(angle) * f.up.xyz);
+        size = (.038 + f.travel.z * .116) * sin(age * 3.14) * smoothstep(5., 12., f.state.w);
     } else if (kind == 18) {
         let pose = swarm[u32(seed)];
         let tangent = vec3f(cos(pose.w), .075 * cos(seed + t), sin(pose.w));
         let tail = .12 * sin(seed + t * 9.65);
         size *= .68 + .60 * fract(seed * .754877);
+        size *= select(1., 2.45, seed >= 8192.);
         return pose.xyz + size * (v.uv.x * tangent * 1.82 + f.up.xyz * (v.uv.y * .38 + tail * v.uv.x));
     }
     return p + size * (v.uv.x * f.right.xyz + v.uv.y * f.up.xyz);
+}
+
+// HUD mesh groups below 60 are action captions. Groups starting at 200
+// belong to the atlas. All numbers remain fixed-size glyph slots.
+fn hud_position(v: Vertex) -> vec4f {
+    let code = u32(v.data.y);
+    let chart = f.atlas.x > .5;
+    let hidden = vec4f(0.,0.,2.,1.);
+    if (f.state.z == 0. || (code >= 200u) != chart) {
+        return hidden;
+    }
+    var xy = v.p.xy;
+    var visible = true;
+    let caption = code < 60u || (code >= 140u && code < 200u);
+    if (code > 0u && caption) {
+        visible = code == u32(f.state.z);
+    } else if (code >= 61u && code <= 66u) {
+        visible = code - 60u <= u32(f.state.y);
+    } else if (code == 70u || code == 71u) {
+        visible = code - 70u < u32(f.travel.y);
+    } else if (code >= 80u && code < 130u) {
+        let digit = code % 10u;
+        let slot = (code - 80u) / 10u;
+        let depth = u32(max(0., round(27. - f.hero.y)));
+        let total = u32(f.travel.x);
+        switch slot {
+            case 0u: { visible = total >= 10u && digit == total / 10u; }
+            case 1u: { visible = digit == total % 10u; }
+            case 2u: { visible = depth >= 100u && digit == depth / 100u; }
+            case 3u: { visible = depth >= 10u && digit == (depth / 10u) % 10u; }
+            default: { visible = digit == depth % 10u; }
+        }
+    } else if (code == 131u) {
+        let delta = f.goal.xyz - f.hero.xyz;
+        visible = f.travel.w > .05;
+        let view = vec2f(dot(f.right.xyz, delta), -dot(f.up.xyz, delta));
+        let z = dot(f.forward.xyz, delta);
+        let arrow = normalize(view + vec2f(.001, 0.));
+        let offset = arrow * min(1., length(view) / max(.1, z));
+        xy = vec2f(640., 352.) + offset * vec2f(464., 227.) +
+            vec2f(-arrow.y, arrow.x) * xy.x - arrow * xy.y;
+        visible = visible && length(delta) > 5. && (z < 0. || length(view) > .27 * z);
+    } else if (code > 200u && code <= 207u) {
+        visible = code == 200u + u32(f.atlas.y);
+    } else if (code >= 211u && code <= 217u) {
+        visible = code == 217u || (u32(f.discoveries.y) & (1u << (code - 211u))) != 0u;
+    } else if (code >= 221u && code <= 227u) {
+        visible = select((u32(f.discoveries.x) & (1u << (code - 221u))) != 0u, f.hero.w > 3.5, code == 227u);
+    } else if (code >= 230u && code < 266u) {
+        let pearl = f.marks[code - 230u];
+        let insight = f.secrets.z > .5 && f.motion.w > 0. && distance(pearl.xyz, f.hero.xyz) < 70.;
+        visible = pearl.w > .5 || insight;
+    } else if (code == 272u || code == 273u) {
+        visible = f.secrets[code - 272u] > .5;
+    } else if (code == 274u) {
+        visible = f.gifts.x > .5;
+    } else if (code == 275u) {
+        visible = f.gifts.z > .5;
+    } else if (code == 276u) {
+        visible = f.gifts.w >= 5.;
+    } else if (code == 277u || code == 278u) {
+        visible = f.secrets[code - 275u] > .5;
+    } else if (code == 279u) {
+        visible = f.atlas.z > 0.;
+    } else if (code >= 280u && code < 284u) {
+        visible = (u32(f.atlas.z) & (1u << (code - 280u))) != 0u;
+    } else if (code == 270u || code == 271u) {
+        let position = select(f.hero.xz, f.goal.xz, code == 271u);
+        let center = vec2f(388., 343.) + (position - vec2f(0., -72.)) * (246. / 172.);
+        let yaw = f.compass.x;
+        xy = center + vec2f(xy.x * cos(yaw) + xy.y * sin(yaw), xy.y * cos(yaw) - xy.x * sin(yaw));
+        visible = code == 270u || f.compass.w > 0.;
+    }
+    if (!visible) {
+        return hidden;
+    }
+    let resolution = vec2f(f.right.w, f.up.w);
+    let scale = min(resolution.x / 1280., resolution.y / 720.);
+    var anchor = .5;
+    if (caption) {
+        anchor = 1.;
+    } else if (code < 131u) {
+        anchor = 0.;
+    }
+    let pixel = (xy - vec2f(640., 720. * anchor)) * scale + resolution * vec2f(.5, anchor);
+    return vec4f(pixel / resolution * vec2f(2, -2) + vec2f(-1, 1), 0, 1);
 }
 
 @vertex
@@ -224,12 +464,10 @@ fn vs_main(v: Vertex, @builtin(instance_index) instance: u32) -> Surface {
         return out;
     }
     if (v.data.x == 20) {
-        let resolution = vec2f(f.right.w, f.up.w);
-        let scale = min(resolution.x / 1280., resolution.y / 720.);
-        let pixel = (v.p.xy - vec2f(640, 720)) * scale + resolution * vec2f(.5, 1);
-        out.clip = vec4f(pixel / resolution * vec2f(2, -2) + vec2f(-1, 1), 0, 1);
-        if (f.state.z == 0 || (v.data.y != 0 && v.data.y != f.state.z)) {
-            out.clip.z = 2;
+        out.clip = hud_position(v);
+        let id = u32(v.data.y);
+        if (id >= 230u && id < 266u && f.marks[id - 230u].w < .5) {
+            out.tint = vec4f(.41, 1., .94, v.tint.a);
         }
         return out;
     }
@@ -240,6 +478,10 @@ fn vs_main(v: Vertex, @builtin(instance_index) instance: u32) -> Surface {
         }
         out.p = sprite(v);
     } else {
+        if (v.data.w == MANTA && f.gifts.x > .5 && (f.gifts.y == 0. || distance(f.hero.xyz, f.eye_time.xyz) < 1.65)) {
+            out.clip = vec4f(0, 0, 2, 1);
+            return out;
+        }
         // Hide the swimmer when a wall moves the camera inside her hat.
         if (v.data.w >= 1. && v.data.w <= 2. && distance(f.hero.xyz, f.eye_time.xyz) < .96) {
             out.clip = vec4f(0, 0, 2, 1);
@@ -286,6 +528,60 @@ fn plankton(v: Surface, d: f32) -> vec4f {
         let tint = mix(vec3f(.35,.68,1.), vec3f(1.,.88,.60), wave);
         return vec4f(tint * 2.9, halo * (wave * .92 + .28) * smoothstep(.7, 2.4, d) * exp(-.040*d));
     }
+    if (k == 22 || k == 23) {
+        let index = u32(v.data.z);
+        var tint = vec3f(4.5, 1.81, .29);
+        if (index >= 36u && index < 41u) {
+            tint = vec3f(.22, 3.5, 3.);
+        } else if (index >= 41u && index < 44u) {
+            tint = vec3f(4.6, .16, .43);
+        } else if (index == 44u || index >= 48u) {
+            tint = vec3f(.18, 3.38, 2.96);
+        } else if (index == 45u || index == 47u) {
+            tint = vec3f(3.18, .38, 2.42);
+        }
+        let scan = f.motion.w;
+        let cut = smoothstep(.5, 2.7, d) * (1. - smoothstep(92., 138., d));
+        if (k == 23) {
+            return vec4f(tint * 1.86, (1. - smoothstep(.12, 1., r)) * cut);
+        }
+        let jewel = abs(v.uv.x) * .94 + abs(v.uv.y) * .53;
+        let core = 1. - smoothstep(.103, .14, jewel);
+        let gleam = exp(-92. * abs(v.uv.x * v.uv.y)) * halo;
+        let aura = .36 * halo * (.72 + .28 * wave) + gleam * (.44 + .55 * scan);
+        let halo_ring = exp(-squared((r-.31)*51.)) * (.44 + .4 * wave);
+        return vec4f(tint + vec3f(2.6,2.,1.62) * core, cut * min(1., core + aura + halo_ring));
+    }
+    if (k == 31) {
+        let foam = mix(vec3f(.22, 1.91, 2.16), vec3f(1.38, 2.35, 2.69), wave);
+        let fade = smoothstep(.49, 3.6, d) * (1. - smoothstep(19., 47., d));
+        return vec4f(foam, halo * fade);
+    }
+    if (k == 30) {
+        let color = weave(1u + u32(v.data.y));
+        let fade = smoothstep(.5, 2.6, d) * (1. - smoothstep(77., 110., d));
+        return vec4f(color * 3.2, halo * fade);
+    }
+    if (k == 27 || k == 28 || k == 29) {
+        var glow = vec3f(4.5, 1.46, .22);
+        if (k == 28) {
+            glow = 2.38 + 1.87 * cos(vec3f(0., 2.1, 4.2) + v.data.y * 1.46);
+        }
+        if (k == 29) {
+            glow = select(vec3f(.19, 2.8, 3.5), vec3f(3.12, .43, 3.1), f.gifts.z > .5);
+        }
+        return vec4f(glow, halo * smoothstep(.3, 1.78, d) * (1. - smoothstep(52., 121., d)));
+    }
+    if (k == 25 || k == 26) {
+        let color = select(vec3f(.22, 3.4, 3.27), vec3f(3.21, .71, 3.94), v.data.y > 1.5);
+        let fade = smoothstep(.5, 3., d) * (1. - smoothstep(97.,160., d));
+        return vec4f(color, (halo + .19 * exp(-38. * abs(v.uv.x * v.uv.y))) * fade);
+    }
+    if (k == 24) {
+        let prism = .5 + .5 * cos(v.data.z * .087 + t * 4. + vec3f(0.,2.,4.));
+        let color = select(vec3f(.62,2.1,2.61), prism * 3.6, f.travel.x >= 36.);
+        return vec4f(color, halo * (.3 + .7 * f.travel.z));
+    }
     if (k == 21) {
         let color = mix(vec3f(2.2,.35,.72), vec3f(6.,3.45,.62), wave);
         return vec4f(color, halo * .76 * f.goal.w);
@@ -295,16 +591,19 @@ fn plankton(v: Surface, d: f32) -> vec4f {
         let alpha = (halo + sparkle) * (.35 + .62 * wave) * f.pulse.w;
         return vec4f(5.2, 2.46, .74, min(1., alpha));
     }
-    if (k == 31) {
-        let foam = mix(vec3f(.22, 1.91, 2.16), vec3f(1.38, 2.35, 2.69), wave);
-        let fade = smoothstep(.49, 3.6, d) * (1. - smoothstep(19., 47., d));
-        return vec4f(foam, halo * fade);
+    if (k == 17) {
+        let rim = exp(-squared((r-.78) * 10.));
+        let glint = exp(-squared(distance(v.uv, vec2f(-.37,.51))*5.));
+        let c = vec3f(.21,.56,.98) * (.17 + rim) + vec3f(1.7,1.3,1.9) * glint;
+        let fade = smoothstep(.82,2.1,d) * exp(-.058*d);
+        return vec4f(c, (.085 * halo + .56*rim + glint) * fade);
     }
     if (k == 18) {
         let flicker = .45 + .40 * sin(v.data.z * .37 + t * 3.1);
         let palette = mix(vec3f(.16,.88,1.74), vec3f(1.13,1.,.55), .25 + .22 * cos(floor(v.data.z/1024.)));
         let c = palette * flicker;
-        return vec4f(c, (1. - smoothstep(.46, 1., r)) * smoothstep(1.6, 4.6, d) * .71);
+        let visibility = smoothstep(1.6, 4.6, d) * (1. - smoothstep(39.,92., d));
+        return vec4f(c, (1. - smoothstep(.46, 1., r)) * visibility * .73);
     }
     if (k == 13) {
         return vec4f(4., 1.8, .38, halo * (1.-smoothstep(.68,1.,v.data.z)) * (.56 + .4 * wave));
@@ -403,7 +702,7 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     if (material == 4) {
         let yarn = textureSample(knit,linear_filter,v.uv).rgb;
         grain = yarn.g;
-        albedo *= pow(yarn, vec3f(1.45)) * vec3f(1.08, .35, .50);
+        albedo *= pow(yarn, vec3f(1.45)) * weave(u32(f.atlas.w));
     } else if (material == 8) {
         let proj = p*.32;
         var weights = n*n;
@@ -425,7 +724,7 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     let perturb = normalize(dx + vec3f(.0000001)) * h.x + normalize(dy + vec3f(.0000001)) * h.y;
     n = normalize(n - perturb * strength);
 
-    let hero = id > 0 && id < 4;
+    let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA;
     let shadow = visibility(p,n);
     let light = max(0., dot(n,SUN));
     let rim = pow(1.-clamp(dot(n,view), 0., 1.), 3.);
@@ -434,7 +733,11 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     let mask = caustic(p.xz - p.y * SUN.xz / SUN.y, t * .5);
     let ambient = mix(vec3f(.019,.018,.065), vec3f(.082,.20,.43), n.y*.5+.5);
     let direct = vec3f(.37, .88, 1.76) * shadow * light;
+    let night = smoothstep(6., 58., -p.y);
+    let shallows = smoothstep(-8., 4., p.y);
     var irradiance = ambient + direct * (.69 + mask*2.35);
+    irradiance *= mix(vec3f(1.24,1.08,1.02), vec3f(.14,.08,.23), night);
+    irradiance += vec3f(.12,.17,.22) * (1. - night) * (.42 + .58 * shallows);
     if (hero) {
         let reflected = vec3f(.20, .061, .105) * pow(max(0., -n.y), 2.);
         let fill = vec3f(.124,.087,.13) + ambient * .56 + reflected;
@@ -445,6 +748,11 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     let falloff = (.141 + f.star.w * .34) / (.15 + dot(delta,delta));
     let lamp = vec3f(1.76,.74,.31)*falloff;
     irradiance += lamp * (.085 + max(0.,dot(normalize(delta),n)));
+    if (f.gifts.z > .5) {
+        let deep = smoothstep(0., 25., -f.hero.y);
+        let reach = 1. - smoothstep(.5, 16., length(delta));
+        irradiance += vec3f(.18,.84,1.31) * deep * reach * (.32 + .82 * max(0., dot(normalize(delta), n)));
+    }
     let beacon = vec3f(3.,5.,-36.) - p;
     let warmth = f.goal.w * 25. / (2. + dot(beacon, beacon));
     irradiance += vec3f(1.6,.57,.23) * warmth * (.17 + max(0.,dot(n,normalize(beacon))));
@@ -518,6 +826,11 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
         let vein = .5 + .5 * pow(clamp(1. - abs(sin(29. * v.uv.x + 5. * v.uv.y)), 0., 1.), 4.);
         lit += vec3f(.51,.21,.23) * vein * glow * .32;
         alpha = min(.91, alpha*.82 + .25*rim) * smoothstep(.55, 2.6, dist);
+        let camera_arm = f.hero.xyz - f.eye_time.xyz;
+        let s = dot(p - f.eye_time.xyz, camera_arm) / max(.01, dot(camera_arm, camera_arm));
+        let lateral = length(p - f.eye_time.xyz - camera_arm * s);
+        let window = smoothstep(.33, .95, s) + smoothstep(1.18, 3.5, lateral);
+        alpha *= mix(.034, 1., min(1., window));
     }
     if (material == 9) {
         lit *= .73;
@@ -525,7 +838,7 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
         lit *= 1. - .43*exp(-2.2*dot(under,under));
     }
     if (material==10) {
-        lit += albedo * (.24 + .7*rim);
+        lit += albedo * ((.43 + .79*rim) * (1. - .62 * night));
     }
     if (id == LEVIATHAN && f.state.x == 0.) {
         let fog = 1. - exp(-.019 * max(0., dist - 6.));
@@ -542,6 +855,9 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
     if (id == 1 && v.data.y < 0.) {
         let eyelid = smoothstep(.50, .92, blink(t));
         lit = mix(lit, vec3f(.06, .018, .05), eyelid);
+    }
+    if (!hero && dist > 17.) {
+        lit += .16 * albedo * (1. - night) * smoothstep(17.,44.,dist);
     }
     let ring = abs(distance(f.pulse.xyz,p) - 7.*(1.-f.pulse.w));
     lit += vec3f(6.,2.55,.65) * exp(-ring*18.)*f.pulse.w;

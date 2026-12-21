@@ -13,7 +13,7 @@ Options :: struct {
 	frame, bench, debug: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
-	inspect: bool,
+	inspect, deep, trace: bool,
 	eye, target: V3,
 	window_frames, record: int,
 }
@@ -46,6 +46,10 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 				return
 			}
 			opt.inspect = true
+		case "--deep":
+			opt.replay, opt.deep = true, true
+		case "--trace":
+			opt.trace = true
 		case "--replay":
 			opt.replay = true
 		case "--headless":
@@ -109,6 +113,7 @@ render :: proc(r: ^gpu.Renderer, g: ^Game, opt: Options, scratch: ^Scratch, capt
 		make_camera(frame, opt.eye, opt.target, r.width, r.height, 0.90, f32(g.tick) * TICK)
 		frame.light_clip = shadow_camera(opt.target)
 	}
+	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
 	return gpu.draw(r, frame, size_of(Frame), capture)
 }
 
@@ -132,6 +137,7 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	}
 	defer os.close(file)
 	g := wakeup()
+	g.demo.deep = opt.deep
 	SAMPLES :: 44100 / 60
 	for i in 0 ..< opt.frame + opt.record {
 		step(&g, {}, opt.replay)
@@ -152,8 +158,16 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 
 offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	g := wakeup()
+	g.demo.deep = opt.deep
 	for _ in 0 ..< opt.frame {
+		leg, old := g.demo.leg, g.book
 		step(&g, {}, opt.replay)
+		if opt.trace && (g.tick % 600 == 0 || leg != g.demo.leg || g.book != old) {
+			fmt.eprintf(
+				"%d leg %d (%5.1f, %5.1f, %5.1f) %v lights %d pearls %d\n",
+				g.tick, g.demo.leg, g.player.x, g.player.y, g.player.z, g.phase, lights(&g), tally(g.pearls[:]),
+			)
+		}
 	}
 	if opt.shot != nil || opt.bench == 0 {
 		if !render(r, &g, opt, scratch, opt.shot) {
@@ -185,8 +199,16 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		}
 	}
 	fmt.printf(
-		`%s"tick":%d,"phase":"%v","stitches":%d,"position":[%.3f,%.3f,%.3f],"width":%d,"height":%d,`,
-		"{", g.tick, g.phase, g.count, g.player.x, g.player.y, g.player.z, r.width, r.height,
+		`%s"tick":%d,"phase":"%v","stitches":%d,"lights":%d,"pearls":%d,"leg":%d,"position":[%.3f,%.3f,%.3f],"width":%d,"height":%d,`,
+		"{", g.tick, g.phase, tally(g.linked[:]), lights(&g), tally(g.pearls[:]), g.demo.leg,
+		g.player.x, g.player.y, g.player.z, r.width, r.height,
+	)
+	fmt.printf(
+		`"manta":%t,"riding":%t,"crystal":%t,"strings":%d,"passages":%d,`,
+		g.manta_bond, g.riding, g.crystal, tally(g.strings[:]), tally(g.shortcuts[:]),
+	)
+	fmt.printf(
+		`"dyes":%d,"color":%d,`, tally(g.dyes[:]), g.color,
 	)
 	fmt.printf(
 		`"frame_arena_peak":%d,"frames":%d,"ms_per_frame":%.3f,"profile":%t,`,
@@ -218,6 +240,9 @@ keyboard_movement :: proc(keys: [^]bool) -> V3 {
 interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> bool {
 	opt := settings
 	g := wakeup()
+	g.demo.deep = opt.deep
+	persistent := !opt.replay && opt.window_frames == 0
+	manual := g
 	mixer: Mixer
 	defer stop_sound(&mixer)
 	sound := !opt.silence && start_sound(&mixer)
@@ -237,13 +262,15 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			case .QUIT, .WINDOW_CLOSE_REQUESTED:
 				return true
 			case .MOUSE_MOTION:
-				if grab {
+				if grab && !g.map_open {
 					input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * 0.004
 				}
 			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
 				grab = event.button.down
 			case .MOUSE_WHEEL:
-				input.zoom += event.wheel.y * 0.28
+				if !g.map_open {
+					input.zoom += event.wheel.y * 0.28
+				}
 			case .KEY_DOWN:
 				if event.key.repeat {
 					continue
@@ -253,9 +280,15 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 					return true
 				case .E, .RETURN:
 					input.action = true
+				case .Q:
+					input.dash = true
 				case .R:
+					if opt.replay && persistent {
+						g = manual
+					}
 					opt.replay = false
-					g = wakeup()
+					reset_dive(&g, g.book)
+					notify(&g, 46)
 					input = {}
 					reset_mix(&mixer)
 				case .F:
@@ -273,25 +306,40 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				case .F3, .P:
 					opt.replay = !opt.replay
 					if opt.replay {
+						manual = g
 						g = wakeup()
-						input = {}
-						reset_mix(&mixer)
+						keys := sdl.GetKeyboardState(nil)
+						g.demo.deep = keys[sdl.Scancode.LSHIFT] || keys[sdl.Scancode.RSHIFT]
+					} else {
+						g = manual
 					}
+					input = {}
+					reset_mix(&mixer)
 				}
 			}
 		}
 		keys := sdl.GetKeyboardState(nil)
-		input.move = keyboard_movement(keys)
+		input.move = keyboard_movement(keys) if !g.map_open else V3{}
 		input.fast = keys[sdl.Scancode.LSHIFT] || keys[sdl.Scancode.RSHIFT]
-		if input.move != {} || input.action || input.look != {} || input.zoom != 0 {
+		manual_input := input.move != {} || input.action || input.dash || input.ride ||
+		                input.look != {} || input.zoom != 0
+		if manual_input {
+			if opt.replay && persistent {
+				g = manual
+			}
 			opt.replay = false
 		}
 		now := sdl.GetTicksNS()
 		lag += min(0.1, f64(now - last) * 1e-9)
 		last = now
+		if g.map_open {
+			lag = 0
+		}
 		for lag >= f64(TICK) {
 			step(&g, input, opt.replay)
 			input.action = false
+			input.dash = false
+			input.ride = false
 			input.look = {}
 			input.zoom = 0
 			lag -= f64(TICK)
@@ -364,7 +412,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
-		fmt.eprintln("  [--window-frames=N] [--record=N]")
+		fmt.eprintln("  [--deep] [--trace] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}
 	when ODIN_OS == .Darwin {

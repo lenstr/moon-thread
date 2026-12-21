@@ -72,20 +72,41 @@ def main() -> None:
     check_sound()
     report = {}
     scenes = [
-        ("awakening", 6, "Waking", 0),
-        ("star", 117, "Answer", 0),
-        ("reef", 355, "Swim", 0),
-        ("whale", 600, "Swim", 1),
-        ("school", 870, "Swim", 2),
-        ("leviathan", 1059, "Beacon", 3),
-        ("beacon", 1145, "Beacon", 3),
-        ("home", 1430, "Home", 3),
+        ("awakening", 6, "Waking", 0, 0),
+        ("star", 117, "Answer", 0, 0),
+        ("reef", 377, "Swim", 0, 0),
+        ("whale", 600, "Swim", 1, 0),
+        ("school", 870, "Swim", 2, 0),
+        ("leviathan", 1030, "Swim", 2, 0),
+        ("gates", 1300, "Swim", 3, 1),
+        ("lilies", 2500, "Swim", 3, 2),
+        ("family", 2920, "Swim", 3, 2),
+        ("beacon", 3500, "Beacon", 3, 3),
+        ("home", 3890, "Home", 3, 3),
     ]
-    for name, tick, phase, count in scenes:
+    for name, tick, phase, count, lights in scenes:
         state = shot(name, tick, "--no-hud")
-        if (state["phase"], state["stitches"]) != (phase, count):
+        if (state["phase"], state["stitches"], state["lights"]) != (
+            phase,
+            count,
+            lights,
+        ):
             raise RuntimeError(f"Unexpected state at {name}: {state}")
         report[name] = state
+    for name, tick, lights in (
+        ("spiral", 1290, 0),
+        ("chimes", 2750, 1),
+        ("updraft", 3220, 2),
+        ("caravel", 4260, 2),
+        ("deep-home", 5450, 3),
+    ):
+        state = shot(name, tick, "--deep", "--no-hud")
+        if state["lights"] != lights or state["stitches"] != 0:
+            raise RuntimeError(f"Unexpected state at {name}: {state}")
+        report[name] = state
+    if report["deep-home"]["phase"] != "Home":
+        raise RuntimeError("The second route did not reach the beacon")
+    shot("current", 415, "--camera=-155,11,-72,-170,11,-72", "--no-hud")
     shot("hud", 117)
     shot("repeat", 600, "--no-hud")
     if (OUTPUT / "repeat.png").read_bytes() != (OUTPUT / "whale.png").read_bytes():
@@ -95,8 +116,12 @@ def main() -> None:
     for mode, name in enumerate(("normals", "albedo", "shadows", "depth"), 1):
         shot(name, 117, f"--debug={mode}")
     shot("portrait", 117, "--camera=0.63,1.58,1.91,-0.43,1.51,0", "--no-hud")
-    runs = [run("--width=1920", "--height=1080", "--bench=1500") for _ in range(3)]
-    if not all(item["phase"] == "Home" for item in runs):
+    runs = [run("--width=1920", "--height=1080", "--bench=3900") for _ in range(3)]
+    report["trench"] = run("--width=1920", "--height=1080", "--deep", "--bench=5450")
+    if not all(
+        item["phase"] == "Home" and item["lights"] == 3
+        for item in [*runs, report["trench"]]
+    ):
         raise RuntimeError("The benchmark failed to finish the game")
     median = statistics.median(item["ms_per_frame"] for item in runs)
     report["runs"] = runs

@@ -49,6 +49,7 @@ BERRY = (1.0, 0.21, 0.51)
 LAGOON = (0.15, 0.98, 0.91)
 UP = (0, 1, 0)
 
+
 def column(x, top, z, width, tint=SLATE):
     base = floor_y(x, z) - 1.8
     length = max(0.7, top - base)
@@ -58,6 +59,7 @@ def column(x, top, z, width, tint=SLATE):
         h = length * uniform(0.47, 0.93)
         pos = (x + width * cos(a), base + h / 2, z + width * sin(a))
         rock(pos, (width * 0.48, h * 0.53, width * 0.42), tint, 7, 0.18)
+
 
 def petal(origin, a, length, width, height, color, *, bow=0.28, steps=10):
     """Cupped, ribbed leaves with a scalloped lip and a pale central seam."""
@@ -79,6 +81,7 @@ def petal(origin, a, length, width, height, color, *, bow=0.28, steps=10):
             row.append((p, tint, t**2))
         rows.append(row)
     mesh.patch(rows, FLORA, False)
+
 
 def lotus(origin: Vec, radius: float, color: Vec, large=False):
     for i in range(16 if large else 8):
@@ -103,6 +106,7 @@ def lotus(origin: Vec, radius: float, color: Vec, large=False):
         tube([origin, tip], [radius * 0.022, radius * 0.011], GILT, GOLD)
         bead = radius * 0.045
         bulb(tip, (bead, 2 * bead, bead), SUN, LIGHT, 7, emission=4.5)
+
 
 def shell(origin, radius, angle, color):
     """Two ribbed valves around a secret. The upper one is tipped backwards."""
@@ -132,6 +136,7 @@ def shell(origin, radius, angle, color):
             rows.append(row)
         mesh.patch(rows, PEARL, False)
         tube(border, [radius * 0.028] * len(border), GILT, GOLD)
+
 
 def ringway():
     """The five arches can be entered from either side or from above."""
@@ -172,6 +177,7 @@ def ringway():
                 q = add(q, (0, 0.36 * sin(j * 0.53), 0))
                 bulb(q, (0.067, 0.067, 0.067), ICE, LIGHT, 5, emission=3.0)
 
+
 def coral_crown():
     """Giant flowers above the turtle nursery. A low route runs between them."""
     for x, y, z, size, tint in (
@@ -200,6 +206,7 @@ def coral_crown():
             r.kelp((x, h - 0.24, z), min(10, -h * 0.81), a, rng.choice([PINK, JADE]))
     shell((33, 1.1, -27), 1.98, -0.5, PINK)
     column(33, 1.19, -27, 1.82)
+
 
 def shipwreck():
     """A split caravel with a broken prow, torn square sails and a carved stern."""
@@ -295,6 +302,7 @@ def shipwreck():
         x, z = uniform(63, 101), -127 + rng.choice([-1, 1]) * uniform(5, 13)
         r.kelp((x, floor_y(x, z), z), uniform(4, 12), j, PATINA)
 
+
 def spiral():
     """The giant nautilus marks the end of a pearl trail on the western shelf."""
     origin = add(CHART["conch"], (0, 3.2, -6.4))
@@ -336,6 +344,7 @@ def spiral():
         column(*p, 1.02)
         lotus(p, 1.85, BERRY)
 
+
 def fumarole(x, y, z, width, tint):
     base = floor_y(x, z) - 0.59
     path = [(x, base, z), (x, y - 3.6, z), (x, y - 1.2, z), (x, y, z)]
@@ -357,6 +366,7 @@ def fumarole(x, y, z, width, tint):
             tip=ICE,
         )
         bulb(top, (0.069, 0.18, 0.069), tint, LIGHT, 6, emission=6)
+
 
 def thermal_garden():
     for idx, p in enumerate(CHART["chimes"]):
@@ -389,6 +399,7 @@ def thermal_garden():
         h = floor_y(x, z)
         r.mooncap((x, h - 0.1, z), uniform(2, 6), rng.choice([LILAC, ICE]))
 
+
 def skybridge(center, radius, count, phase):
     for i in range(count):
         a = tau * i / count + phase
@@ -404,6 +415,7 @@ def skybridge(center, radius, count, phase):
             r.tower(*p, 2.47)
         else:
             lotus(p, 2.68, LAGOON)
+
 
 def landmarks():
     skybridge((3, 5, -218), 17, 10, 0.2)
@@ -444,6 +456,7 @@ def landmarks():
                 i,
                 rng.choice([JADE, ICE, PATINA]),
             )
+
 
 def shelters():
     """Each find has a different silhouette. Leave three metres clear around it."""
@@ -488,6 +501,7 @@ def shelters():
             )
             bulb(stem, (0.12, 0.37, 0.12), ICE, LIGHT, 6, emission=4)
         ring((x, y, z), 3.6, 0.08, LAGOON, material=LIGHT)
+
 
 def wild_reef():
     protected = [CHART["child"], CHART["mother"], CHART["conch"]]
@@ -555,6 +569,7 @@ def wild_reef():
         floor = floor_y(x, z)
         r.pinnacle((x, floor - 2, z), uniform(15, 44), uniform(5, 11))
 
+
 def main():
     for part in (
         r.lagoon,
@@ -571,6 +586,7 @@ def main():
         print(part.__name__, mesh.count, len(mesh.indices) // 3)
     mesh.save(ASSETS / "reef.mesh")
     grove.bake(mesh, ASSETS / "grove.mesh")
+
 
 if __name__ == "__main__":
     main()

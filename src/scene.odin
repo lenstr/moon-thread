@@ -12,7 +12,11 @@ RAY :: 3
 JELLY_START :: 4
 WHALE :: JELLY_START + JELLIES
 LEVIATHAN :: WHALE + 1
-OBJECTS :: LEVIATHAN + 1
+TURTLE :: LEVIATHAN + 1
+HATCHLING :: TURTLE + 1
+MANTA :: HATCHLING + 1
+OBJECTS :: MANTA + 1
+MARKS :: PEARLS + GATE_COUNT + 2 * NOTES + 3
 FISH_ID :: OBJECTS
 
 // Frame layout shared with ocean.wgsl. All members start on a vec4 boundary.
@@ -32,6 +36,9 @@ Frame :: struct {
 	light_clip: Mat4,
 	school_position: [FISH]V4,
 	school_motion: [FISH]V4,
+	marks: [MARKS]V4,
+	travel, compass, atlas, discoveries, motion: V4,
+	secrets, echo, gifts, harp, accents: V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -79,16 +86,8 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 	whale_center := whale_position(t)
 	whale_yaw := math.atan2(-10.8 * math.cos(whale_angle), 6.05 * math.sin(whale_angle))
 	f.model[WHALE] = transform(whale_center, whale_yaw, 0.06 * math.cos(t*0.69))
-	// Beyond the viaduct the sea serpent briefly crosses an opening in
-	// the distant ridge. Its return leg stays hidden behind the spires.
-	orbit := (t - 17.65) * .064
-	deep := V3{
-		-36 * math.sin(orbit),
-		10.8 + .6 * math.sin(t * .62),
-		-64 + 19.8 * math.cos(orbit),
-	}
-	drift := math.atan2(36 * math.cos(orbit), 19.8 * math.sin(orbit))
-	f.model[LEVIATHAN] = transform(deep, drift, .061 * math.cos(t * .59))
+	deep, drift, pitch := leviathan_pose(t)
+	f.model[LEVIATHAN] = transform(deep, drift, pitch)
 	tilt := clamp(g.velocity.y * 0.09 - la.length(g.velocity.xz) * 0.115, -0.75, 0.45)
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
 	f.model[STAFF] = f.model[HERO]
@@ -107,13 +106,17 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 	ray := shore + swim * (alongside - shore)
 	ray_yaw := -3.65 * (1 - swim) + g.heading * swim
 	f.model[RAY] = transform(ray, ray_yaw + math.sin(t * 1.9) * 0.17, 0.065 * math.sin(t * 3.2), 1.04)
+	mother := chart.mother + V3{1.8 * math.sin(.32*t), .56 * math.sin(.81*t), .94 * math.sin(.51*t)}
+	f.model[TURTLE] = transform(mother, 2.26 + .43 * math.sin(.32*t), .09 * math.cos(t), 2.35)
+	f.model[HATCHLING] = transform(g.child_pos, g.child_yaw, -.12 + .085 * math.sin(2*t), .85)
 	f.hero = {p.x, p.y, p.z, f32(g.phase)}
 	f.star = f.model[STAFF] * V4{STAR.x, STAR.y, STAR.z, 1}
 	f.star.w = g.pulse
 	next := destination(g)
 	f.goal = {next.x, next.y, next.z, finale}
 	f.pulse = {g.pulse_start.x, g.pulse_start.y, g.pulse_start.z, g.pulse}
-	f.state = {f32(mode), f32(g.count), f32(prompt(g)) if hud && mode == 0 else 0, la.length(g.velocity)}
+	caption := prompt(g) if (hud || g.map_open) && mode == 0 else 0
+	f.state = {f32(mode), f32(lights(g)), f32(caption), la.length(g.velocity)}
 	f.linked = {
 		f32(int(g.linked[0])), f32(int(g.linked[1])), f32(int(g.linked[2])), swim,
 	}
@@ -126,11 +129,71 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 		}
 		f.model[JELLY_START + i] = transform(jelly_pos(i, t), k + t * 0.14, 0.13 * math.cos(k + t), size)
 	}
+	prepare_exploration(f, g)
 	for pos, i in g.school.position {
 		v := g.school.velocity[i]
 		f.school_position[i] = {pos.x, pos.y, pos.z, g.school.scale[i]}
 		f.school_motion[i] = {v.x, v.y, v.z, g.school.phase[i]}
 	}
+}
+
+prepare_exploration :: proc(f: ^Frame, g: ^Game) {
+	for p, i in chart.pearls {
+		f.marks[i] = {p.x, p.y, p.z, f32(int(g.pearls[i]))}
+	}
+	for p, i in chart.gates {
+		f.marks[PEARLS + i] = {p.x, p.y, p.z, f32(int(g.gates[i]))}
+	}
+	offset := PEARLS + GATE_COUNT
+	for p, i in chart.seals {
+		f.marks[offset + i] = {p.x, p.y, p.z, f32(int(g.seals[i]))}
+	}
+	for p, i in chart.chimes {
+		played := g.lit[.Chimes]
+		for j in 0 ..< g.tune {
+			played = played || i == SONG[j]
+		}
+		f.marks[offset + NOTES + i] = {p.x, p.y, p.z, f32(int(played))}
+	}
+	other := [3]V3{chart.conch, g.child_pos, chart.mother}
+	for p, i in other {
+		done := g.lit[.Spiral] if i == 0 else g.lit[.Turtles] || (i == 1 && g.escorting)
+		f.marks[MARKS - 3 + i] = {p.x, p.y, p.z, f32(int(done))}
+	}
+	total := tally(g.pearls[:])
+	charges := int(g.recharge[0] == 0) + int(total >= 3 && g.recharge[1] == 0)
+	hint := ease(f32(g.sonar) / 58)
+	if g.pin != 0 || g.escorting {
+		hint = 1
+	}
+	f.travel = {f32(total), f32(charges), f32(g.dash) / DASH_TICKS, hint}
+	f.compass = {g.yaw, g.lift, f32(g.quiet) / 165, f32(g.pin)}
+	f.atlas = {f32(int(g.map_open)), f32(g.selection), 0, f32(g.color)}
+	for owned, i in g.dyes {
+		if owned {
+			f.atlas.z += f32(int(1) << uint(i))
+		}
+	}
+	f.discoveries = {}
+	for lit, i in g.lit {
+		weight := f32(int(1) << uint(i))
+		if lit {
+			f.discoveries.x += weight
+		}
+		if g.found[i] {
+			f.discoveries.y += weight
+		}
+	}
+	f.discoveries.z = f32(int(g.escorting))
+	f.discoveries.w = f32(g.tune)
+	f.secrets = {
+		f32(int(g.shortcuts[0])), f32(int(g.shortcuts[1])),
+		f32(int(g.whale_song)), f32(int(g.deep_song)),
+	}
+	gain := ease(1 - f32(g.tick - g.song_tick) / 270) if g.song_tick > 0 else f32(0)
+	f.echo = {g.echo.x, g.echo.y, g.echo.z, gain}
+	f.motion = {g.velocity.x, g.velocity.y, g.velocity.z, f32(g.sonar) / f32(SONAR_TICKS)}
+
 }
 
 Mesh :: struct {
@@ -217,6 +280,9 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	if !place_file(b, "assets/leviathan.mesh", LEVIATHAN) {
 		return false
 	}
+	if !place_file(b, "assets/turtle.mesh", TURTLE) || !place_file(b, "assets/turtle.mesh", HATCHLING) {
+		return false
+	}
 	for i in 0 ..< JELLIES {
 		place(b, jelly, JELLY_START + JELLIES - 1 - i)
 	}
@@ -228,8 +294,23 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 		p := V3{18 * math.sin(k * 83.44), 16 * math.cos(k * 37.44), 18 * math.sin(k * 54.23)}
 		quad(b, 12, p, 0.007 + 0.02 * math.pow(math.sin(k * 2.76), 8), k)
 	}
+	for p in chart.vents {
+		for i in 0 ..< 640 {
+			k := f32(i)
+			quad(b, 17, p, 0.037 + 0.081 * math.pow(math.sin(k * 5.23), 4), k)
+		}
+	}
 	for i in 0 ..< 1560 {
 		quad(b, 31, {SEA_CENTER.x, 0, SEA_CENTER.y}, SEA_RADIUS, f32(i))
+	}
+	for i in PEARLS ..< MARKS {
+		quad(b, 22, {}, 1, f32(i))
+		for j in 0 ..< 49 {
+			quad(b, 23, {}, f32(j), f32(i))
+		}
+	}
+	for i in 0 ..< 138 {
+		quad(b, 24, {}, 0, f32(i))
 	}
 	for i in 0 ..< gpu.SWARM_COUNT {
 		quad(b, 18, {}, 0.024, f32(i))
