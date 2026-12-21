@@ -15,6 +15,13 @@
 <body>
     <canvas id="ocean" tabindex="-1" aria-label="Лунная нить. Плывите стрелками или WASD. Tab открывает атлас, Esc ставит игру на паузу."></canvas>
     <main id="menu">
+        <button id="sound" type="button" aria-label="Выключить звук" title="Выключить звук (M)" hidden>
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 9h4l5-4v14l-5-4H3Z"/>
+                <path class="waves" d="M16 9a4 4 0 0 1 0 6M18.5 6a8 8 0 0 1 0 12"/>
+                <path class="silent" d="m16 10 5 5m0-5-5 5"/>
+            </svg>
+        </button>
         <div class="cover">
             <svg class="crest" viewBox="0 0 220 70" fill="none" aria-hidden="true">
                 <defs>
@@ -79,7 +86,7 @@
             <div><dt>В атласе</dt><dd>Выбрать цель стрелками и Enter или щелчком. X снимает метку</dd></div>
             <div><dt>V · T</dt><dd>Позвать манту или сменить цвет вязки после открытия</dd></div>
             <div><dt>P · Shift+P · Alt+P</dt><dd>Лагуна, впадина, свободный маршрут. P вернёт к своей игре</dd></div>
-            <div><dt>H · F</dt><dd>Подсказки и полный экран</dd></div>
+            <div><dt>H · M · F</dt><dd>Подсказки, звук и полный экран</dd></div>
             <div><dt>F1 · F2 · F4</dt><dd>Режим рендера, снимок и статистика</dd></div>
             <div><dt>R · Esc</dt><dd>Вернуться к раковине или взять паузу</dd></div>
         </dl>

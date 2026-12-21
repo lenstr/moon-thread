@@ -17,26 +17,17 @@ Voice :: struct {
 Mixer :: struct {
 	stream: ^sdl.AudioStream,
 	sounds: [Sound]Clip,
-	voices: [14]Voice,
+	voices: [MAX_VOICES]Voice,
 	out: [1024]f32,
 	muted: bool,
 }
 
 load_clips :: proc(m: ^Mixer) -> bool {
-	paths := [Sound]cstring{
-		.Sea = "assets/audio/water.wav",
-		.Music = "assets/audio/moon.wav",
-		.Call = "assets/audio/bell.wav",
-		.Star = "assets/audio/star.wav",
-		.Voice = "assets/audio/echo.wav",
-		.Whale = "assets/audio/whale.wav",
-		.Deep = "assets/audio/deep.wav",
-		.Root = nil, .Second = nil, .Third = nil, .Fifth = nil, .Sixth = nil,
-	}
-	for path, id in paths {
-		if path == nil {
+	for id in Sound {
+		if id >= .Root {
 			continue
 		}
+		path := fmt.ctprintf("assets/audio/%s", SOUNDS[id].file)
 		spec: sdl.AudioSpec
 		buffer: [^]u8
 		size: u32
@@ -81,11 +72,6 @@ stop_sound :: proc(m: ^Mixer) {
 
 mix_samples :: proc(m: ^Mixer, count := len(m.out)) {
 	context.allocator = mem.panic_allocator()
-	gain := [Sound]f32{
-		.Sea = 0.16, .Music = 0.19, .Call = 1.08, .Star = 0.50,
-		.Voice = 0.78, .Whale = 0.39, .Deep = 0.60,
-		.Root = 0.89, .Second = 0.88, .Third = 0.86, .Fifth = 0.83, .Sixth = 0.80,
-	}
 	m.out = {}
 	for &voice in m.voices {
 		if !voice.playing {
@@ -93,27 +79,22 @@ mix_samples :: proc(m: ^Mixer, count := len(m.out)) {
 		}
 		// One preloaded ElevenLabs bell covers the five notes. A fixed-point
 		// cursor gives sample-identical pitch changes across mixer buffers.
-		UNIT :: 4096
-		PENTATONIC := [STRINGS]f32{.80, .90, 1, 1.20, 1.35}
-		clip := m.sounds[voice.clip].samples
-		speed := UNIT
-		if voice.clip >= .Root {
-			clip = m.sounds[.Call].samples
-			speed = int(PENTATONIC[int(voice.clip) - int(Sound.Root)] * UNIT + .5)
-		}
-		scale := gain[voice.clip] / 32768.0
+		source := Sound.Call if voice.clip >= .Root else voice.clip
+		clip := m.sounds[source].samples
+		speed := sample_step(voice.clip)
+		scale := SOUNDS[voice.clip].gain / 32768.0
 		for &sample in m.out[:count] {
-			if voice.cursor >= len(clip) * UNIT {
-				if voice.clip != .Sea && voice.clip != .Music {
+			if voice.cursor >= len(clip) * SAMPLE_UNIT {
+				if !SOUNDS[voice.clip].loop {
 					voice.playing = false
 					break
 				}
 				voice.cursor = 0
 			}
-			i := voice.cursor / UNIT
+			i := voice.cursor / SAMPLE_UNIT
 			a := f32(clip[i])
 			b := f32(clip[min(i + 1, len(clip) - 1)])
-			frac := f32(voice.cursor % UNIT) / UNIT
+			frac := f32(voice.cursor % SAMPLE_UNIT) / SAMPLE_UNIT
 			sample += (a + frac * (b - a)) * scale
 			voice.cursor += speed
 		}

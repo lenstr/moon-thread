@@ -356,3 +356,25 @@ dd {
         transition: none;
     }
 }
+
+#sound {
+    position: absolute;
+    top: max(1.3rem, env(safe-area-inset-top));
+    right: max(1.5rem, env(safe-area-inset-right));
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    background: #051e3f80;
+    border: 1px solid #defbff99;
+    border-radius: 50%;
+}
+
+#sound:hover {
+    background: #081d40bc;
+    color: #ffe4ab;
+}
+
+#sound.muted .waves, #sound:not(.muted) .silent {
+    display: none;
+}

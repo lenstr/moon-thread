@@ -1,3 +1,4 @@
+import { loadSounds } from "./audio.js";
 import { connectControls } from "./controls.js";
 import { loadEngine } from "./engine.js";
 
@@ -10,9 +11,11 @@ const choices = document.querySelector("#choices");
 const play = document.querySelector("#play");
 const guide = document.querySelector("#guide");
 const notice = document.querySelector("#notice");
+const soundButton = document.querySelector("#sound");
 const checking = new URLSearchParams(location.search).has("verify");
 
 let engine;
+let sound;
 let phase = "loading";
 let frameRequest = 0;
 let lastFrame = 0;
@@ -54,6 +57,7 @@ function fail(error) {
     guide.close();
     menu.hidden = false;
     menu.className = "failed";
+    soundButton.hidden = true;
     loading.hidden = true;
     choices.hidden = true;
     document.querySelector("#problem").hidden = false;
@@ -102,6 +106,7 @@ function cadence(elapsed) {
 }
 
 function stopFrames() {
+    sound?.pause();
     cancelAnimationFrame(frameRequest);
     frameRequest = 0;
     lastFrame = 0;
@@ -133,7 +138,10 @@ function frame(time) {
         }
         const elapsed = lastFrame ? time - lastFrame : 0;
         cadence(elapsed);
-        game.moon_update(elapsed, period);
+        const events = game.moon_update(elapsed, period);
+        if (events) {
+            sound?.events(events);
+        }
         if (!game.moon_render(width, height)) {
             throw new Error("Не удалось отрисовать океан. Обновите страницу.");
         }
@@ -152,11 +160,37 @@ function frame(time) {
     }
 }
 
+function resumeAudio() {
+    sound?.start().catch((error) => {
+        console.warn(error);
+        showNotice("Не удалось включить звук. Нажмите M для повтора.");
+    });
+}
+
+function toggleSound() {
+    if (!sound) {
+        showNotice("Звук недоступен");
+        return;
+    }
+    sound.mute(!sound.muted);
+    const label = sound.muted ? "Включить звук" : "Выключить звук";
+    soundButton.setAttribute("aria-label", label);
+    soundButton.title = label + " (M)";
+    soundButton.classList.toggle("muted", sound.muted);
+    if (phase === "playing") {
+        if (!sound.muted) {
+            resumeAudio();
+        }
+        showNotice(sound.muted ? "Звук выключен" : "Звук включён");
+    }
+}
+
 function start() {
     if (phase !== "title" && phase !== "paused") {
         return;
     }
     phase = "playing";
+    resumeAudio();
     menu.hidden = true;
     canvas.focus({ preventScroll: true });
     redraw();
@@ -183,6 +217,12 @@ function command(action) {
             change.catch(() => showNotice("Полный экран недоступен"));
             break;
         }
+        case "Reset_Audio":
+            sound?.reset();
+            break;
+        case "Mute":
+            toggleSound();
+            break;
         case "Capture":
             capture = true;
             break;
@@ -194,10 +234,12 @@ function checkInterface() {
     // until the browser has actually submitted it to its GPU queue.
     window.moonCheck = {
         state: engine.state,
+        audio: () => sound?.sample(),
         memory: () => engine.game.memory.buffer.byteLength,
         async shot(route, tick, atlas, hud) {
             stopFrames();
             phase = "still";
+            notice.hidden = true;
             menu.hidden = true;
             const { game, device } = engine;
             if (!game.moon_replay(route, tick, atlas, hud) || !game.moon_render(width, height)) {
@@ -216,9 +258,13 @@ async function setup() {
         if (document.hidden) {
             stopFrames();
         } else {
+            if (phase === "playing") {
+                resumeAudio();
+            }
             resize();
         }
     });
+    soundButton.addEventListener("click", toggleSound);
     play.addEventListener("click", start);
     document.querySelector("#retry").addEventListener("click", () => location.reload());
     document.querySelector("#help").addEventListener("click", () => guide.showModal());
@@ -227,7 +273,10 @@ async function setup() {
         if (guide.open || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
             return;
         }
-        if (phase === "paused" && event.code === "Escape") {
+        if ((phase === "title" || phase === "paused") && event.code === "KeyM") {
+            event.preventDefault();
+            toggleSound();
+        } else if (phase === "paused" && event.code === "Escape") {
             event.preventDefault();
             start();
         } else if (phase === "title" && event.code === "Enter" && event.target === document.body) {
@@ -236,9 +285,16 @@ async function setup() {
         }
     });
     engine = await loadEngine(width, height, updateLoading, fail);
+    try {
+        sound = await loadSounds(engine.game, engine.assets, checking);
+    } catch (error) {
+        console.warn(error);
+        showNotice("Аудиозаписи недоступны. Можно играть без звука.");
+    }
     if (phase === "failed") {
         return;
     }
+    soundButton.hidden = !sound;
     clearInput = connectControls(engine.game, canvas, () => phase === "playing", command, redraw);
     if (checking) {
         checkInterface();

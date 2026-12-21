@@ -91,3 +91,19 @@ moon_update :: proc "c" (elapsed_ms, period_ms: f64) -> u32 {
 	web.game.events = {}
 	return u32(transmute(u16)events)
 }
+
+@(export)
+moon_sounds :: proc "c" () -> cstring {
+	context = runtime.default_context()
+	bank: struct {
+		clips: [len(Sound)]Sound_Settings,
+		voices: int,
+	}
+	bank.voices = MAX_VOICES
+	for id in Sound {
+		clip := SOUNDS[id]
+		clip.rate = f32(sample_step(id)) / SAMPLE_UNIT
+		bank.clips[int(id)] = clip
+	}
+	return browser_json(bank)
+}
