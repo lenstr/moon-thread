@@ -1,3 +1,5 @@
+#+build !js
+
 package gpu
 
 import "base:runtime"
@@ -6,12 +8,6 @@ import "core:c"
 import "core:os"
 import stbi "vendor:stb/image"
 import w "deps:wgpu"
-
-Readback :: struct {
-	buffer: w.Buffer,
-	stride: u32,
-	size:   uint,
-}
 
 make_readback :: proc(r: ^Renderer) -> Readback {
 	stride := (r.width * 4 + 255) & ~u32(255)

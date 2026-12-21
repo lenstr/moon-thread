@@ -1,0 +1,137 @@
+package main
+
+import "base:runtime"
+import w "deps:wgpu"
+import "gpu"
+
+// Only one mesh block crosses the WebAssembly boundary at a time. The
+// decompressed vertex and index buffers live on the GPU, not in the heap.
+Web_Assets :: struct {
+	staging: []byte,
+	decoded: [MESH_BLOCK_BYTES / size_of(u32)]u32,
+	received: [2]u64,
+}
+
+assets: Web_Assets
+
+@(export)
+moon_device :: proc "c" (
+	device: w.Device, bgra, timestamps: bool, vertex_bytes, index_bytes: u32,
+) -> bool {
+	context = runtime.default_context()
+	r := &web.renderer
+	if vertex_bytes == 0 || vertex_bytes % size_of(gpu.Vertex) != 0 ||
+	   index_bytes == 0 || index_bytes % 12 != 0 ||
+	   !gpu.open_web(r, device, bgra, timestamps) {
+		return false
+	}
+	r.vertex_bytes, r.index_bytes = u64(vertex_bytes), u64(index_bytes)
+	r.vertex_buffer = w.DeviceCreateBuffer(r.device, &{
+		label = "Scene vertices", usage = {.Vertex, .CopyDst}, size = r.vertex_bytes,
+	})
+	r.index_buffer = w.DeviceCreateBuffer(r.device, &{
+		label = "Scene indices", usage = {.Index, .CopyDst}, size = r.index_bytes,
+	})
+	return r.vertex_buffer != nil && r.index_buffer != nil
+}
+
+@(export)
+moon_terrain :: proc "c" (size: int) -> rawptr {
+	page_bytes :: size_of(terrain.bits[0])
+	used := size - int(offset_of(Terrain, bits))
+	if used <= page_bytes || used > size_of(terrain.bits) || used % page_bytes != 0 {
+		return nil
+	}
+	terrain.used = used / page_bytes - 1
+	return &terrain
+}
+
+@(export)
+moon_geometry :: proc "c" (size: int) -> rawptr {
+	if size != size_of(gpu.Geometry) {
+		return nil
+	}
+	return &web.renderer.geometry
+}
+
+@(export)
+moon_block_bytes :: proc "c" () -> int {
+	return MESH_BLOCK_BYTES
+}
+
+@(export)
+moon_stage :: proc "c" (size: int) -> rawptr {
+	context = runtime.default_context()
+	if size <= 0 || size > 64 * 1024 * 1024 {
+		return nil
+	}
+	if len(assets.staging) < size {
+		delete(assets.staging)
+		assets.staging = make([]byte, size)
+	}
+	return raw_data(assets.staging)
+}
+
+@(export)
+moon_mesh :: proc "c" (index, size: int) -> bool {
+	context = runtime.default_context()
+	r := &web.renderer
+	if index < 0 || index > 1 || size <= 0 || size > MESH_BLOCK_BYTES || size > len(assets.staging) {
+		return false
+	}
+	offset := assets.received[index]
+	limit := r.vertex_bytes if index == 0 else r.index_bytes
+	stride := size_of(gpu.Vertex) if index == 0 else size_of(u32)
+	if size % stride != 0 || u64(size) != min(MESH_BLOCK_BYTES, limit - offset) {
+		return false
+	}
+	words := assets.decoded[:size / size_of(u32)]
+	unpack_mesh_block(words, assets.staging[:size], stride / size_of(u32))
+	buffer := r.vertex_buffer if index == 0 else r.index_buffer
+	w.QueueWriteBuffer(r.queue, buffer, offset, raw_data(words), uint(size))
+	assets.received[index] += u64(size)
+	return true
+}
+
+@(export)
+moon_material :: proc "c" (index, size: int) -> bool {
+	context = runtime.default_context()
+	r := &web.renderer
+	if index < 0 || index >= len(r.materials) || size < 8 || size > len(assets.staging) {
+		return false
+	}
+	dimensions := (^ [2]u32)(raw_data(assets.staging))^
+	r.materials[index] = gpu.upload_material(r, dimensions, assets.staging[8:size])
+	return r.materials[index] != nil
+}
+
+@(export)
+moon_scene :: proc "c" (width, height: u32, plants_size: int) -> bool {
+	context = runtime.default_context()
+	r := &web.renderer
+	defer gpu.release_backend(r)
+	if plants_size <= 0 || plants_size > gpu.GARDEN_BYTES || plants_size > len(assets.staging) ||
+	   plants_size % size_of(V4) != 0 || r.fish_instances != FISH ||
+	   r.indices <= r.opaque_count || r.world.terrain_count > r.opaque_count ||
+	   assets.received != ([2]u64{r.vertex_bytes, r.index_bytes}) {
+		return false
+	}
+	if !gpu.setup_scene(r, width, height, OCEAN_SHADER, r.materials) {
+		return false
+	}
+	w.QueueWriteBuffer(r.queue, r.instances, 0, raw_data(assets.staging), uint(plants_size))
+	return true
+}
+
+@(export)
+moon_font :: proc "c" (size: int) -> bool {
+	context = runtime.default_context()
+	defer {
+		delete(assets.staging)
+		assets.staging = nil
+	}
+	if size <= 0 || size > len(assets.staging) {
+		return false
+	}
+	return gpu.upload_overlay(&web.renderer, assets.staging[:size])
+}

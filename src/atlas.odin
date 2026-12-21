@@ -1,7 +1,6 @@
 package main
 
 import la "core:math/linalg"
-import sdl "deps:sdl3"
 
 // The map uses the same 1280 × 720 coordinate system as tools/hud.py.
 MAP_CENTER :: [2]f32{388, 343}
@@ -125,7 +124,7 @@ atlas_click :: proc(g: ^Game, point, size: [2]f32) {
 	set_course(g, FREE_PIN)
 }
 
-atlas_key :: proc(g: ^Game, key: sdl.Scancode) {
+atlas_key :: proc(g: ^Game, key: Key) {
 	#partial switch key {
 	case .TAB, .ESCAPE:
 		g.map_open = false

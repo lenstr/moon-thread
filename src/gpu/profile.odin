@@ -130,17 +130,11 @@ poll_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
 	defer w.BufferUnmap(p.readback)
 
 	ticks := w.BufferGetConstMappedRangeSlice(p.readback, 0, STAMP_COUNT, u64)
-	return decode_timings(ticks, f64(w.QueueGetTimestampPeriod(r.queue)))
-}
-
-// Synchronous reporting is reserved for the end of an offline benchmark.
-read_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
-	if r.profile.recorded {
-		wait_idle(r)
-		resolve_profile(r)
+	when ODIN_OS == .JS {
+		return decode_timings(ticks, 1)
+	} else {
+		return decode_timings(ticks, f64(w.QueueGetTimestampPeriod(r.queue)))
 	}
-	wait_idle(r)
-	return poll_profile(r)
 }
 
 decode_timings :: proc(ticks: []u64, period: f64) -> (times: Timings, ok: bool) {

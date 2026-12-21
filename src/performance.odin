@@ -1,13 +1,12 @@
 package main
 
 import "core:slice"
-import sdl "deps:sdl3"
 import "gpu"
 
 when ODIN_OS != .Darwin {
 	// On other hosts these stages are labelled as elapsed time.
 	thread_ns :: proc() -> u64 {
-		return sdl.GetTicksNS()
+		return now_ns()
 	}
 }
 
@@ -87,7 +86,7 @@ record_frame :: proc(m: ^Performance, now: u64, step, prepare, draw, wait: u64) 
 		m.count = min(m.count + 1, FRAME_HISTORY)
 		if now >= m.next_summary || m.count <= 8 {
 			m.summary = summarize_frames(m)
-			m.next_summary = now + 200 * sdl.NS_PER_MS
+			m.next_summary = now + 200_000_000
 		}
 	}
 	m.last_frame = now

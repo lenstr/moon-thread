@@ -89,8 +89,8 @@ shadow_pass :: proc(r: ^Renderer, encoder: w.CommandEncoder) {
 	if r.shadow_enabled && r.shadow.pipeline != nil {
 		w.RenderPassEncoderSetPipeline(pass, r.shadow.pipeline)
 		w.RenderPassEncoderSetBindGroup(pass, 0, r.shadow.group)
-		w.RenderPassEncoderSetVertexBuffer(pass, 0, r.vertex_buffer, 0, w.WHOLE_SIZE)
-		w.RenderPassEncoderSetIndexBuffer(pass, r.index_buffer, .Uint32, 0, w.WHOLE_SIZE)
+		w.RenderPassEncoderSetVertexBuffer(pass, 0, r.vertex_buffer, 0, r.vertex_bytes)
+		w.RenderPassEncoderSetIndexBuffer(pass, r.index_buffer, .Uint32, 0, r.index_bytes)
 		draw_solids(r, pass, true)
 	}
 	w.RenderPassEncoderEnd(pass)

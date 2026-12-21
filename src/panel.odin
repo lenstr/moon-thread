@@ -35,7 +35,7 @@ draw_performance :: proc(r: ^gpu.Renderer, m: ^Performance, paused: bool) {
 	gpu.panel_text(p, 35, 29, 15, PANEL_INK, "Производительность")
 	gpu.panel_rect(p, PANEL_RIGHT - 35, 13, 35, 22, {39, 67, 94, 255}, 6)
 	gpu.panel_text(p, PANEL_RIGHT - 17.5, 29, 14, PANEL_INK, "F4", .Center)
-	draw_cadence(p, m, r.window != nil)
+	draw_cadence(p, m, r.surface != nil)
 	draw_cpu(p, m)
 	draw_gpu(p, m, r)
 	draw_scene_stats(p, r)

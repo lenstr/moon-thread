@@ -1,0 +1,99 @@
+package main
+
+import "core:mem"
+import "gpu"
+
+OCEAN_SHADER :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
+
+Options :: struct {
+	width, height: u32,
+	frame, bench, debug: int,
+	shot, snapshot: cstring,
+	replay, headless, hud, silence: bool,
+	inspect, deep, wander, show_map, trace, stats: bool,
+	eye, target: V3,
+	window_frames, record: int,
+}
+
+Scratch :: struct {
+	arena: mem.Arena,
+	bytes: [64 * 1024]u8,
+	metrics: Performance,
+}
+
+render :: proc(
+	r: ^gpu.Renderer, g: ^Game, opt: Options, scratch: ^Scratch,
+	capture: cstring = nil, offset: f32 = 0,
+) -> bool {
+	m := &scratch.metrics
+	start: u64
+	if opt.stats {
+		start = now_ns()
+	}
+	// Acquire first so the camera sees the new physical size on the very
+	// first frame after moving between a Retina and an external screen.
+	drawable, ok := gpu.acquire(r)
+	if !ok {
+		return false
+	}
+	if r.surface != nil && drawable == nil && capture == nil {
+		m.last_frame, m.step_ns = 0, 0
+		return true
+	}
+	acquire_ns, prepare_start: u64
+	if opt.stats {
+		acquire_ns = now_ns() - start
+		prepare_start = thread_ns()
+		if m.resolution.x != r.width || m.resolution.y != r.height {
+			reset_metrics(m, r, m.period)
+		}
+	}
+	context.temp_allocator = mem.arena_allocator(&scratch.arena)
+	defer free_all(context.temp_allocator)
+	context.allocator = mem.panic_allocator()
+	frame := new(Frame, context.temp_allocator)
+	populate_frame(frame, g, r.width, r.height, opt.debug, opt.hud, offset)
+	if opt.inspect {
+		make_camera(frame, opt.eye, opt.target, r.width, r.height, 0.90, frame.eye_time.w)
+		frame.light_clip = shadow_camera(opt.target)
+	}
+	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
+	r.overlay.count = 0
+	if !opt.stats {
+		return gpu.draw(r, frame, size_of(Frame), capture, drawable)
+	}
+	if !g.map_open {
+		sample_gpu(m, r)
+	}
+	if capture != nil {
+		m.summary = summarize_frames(m)
+	}
+	draw_performance(r, m, g.map_open)
+	draw_start := thread_ns()
+	success := gpu.draw(r, frame, size_of(Frame), capture, drawable)
+	draw_time := thread_ns() - draw_start
+	if g.map_open || capture != nil {
+		// Screenshot encoding and a paused atlas never enter the frame graph.
+		m.last_frame = 0
+	} else if success {
+		record_frame(
+			m, now_ns(), m.step_ns, draw_start - prepare_start,
+			draw_time, acquire_ns + r.overlay.wait_ns,
+		)
+	}
+	m.step_ns = 0
+	return success
+}
+
+step :: proc(g: ^Game, input: Input, replay: bool, metrics: ^Performance = nil) {
+	context.allocator = mem.panic_allocator()
+	context.temp_allocator = mem.panic_allocator()
+	start: u64
+	if metrics != nil {
+		start = thread_ns()
+	}
+	tick(g, pilot(g) if replay else input)
+	if metrics != nil {
+		metrics.step_ns += thread_ns() - start
+	}
+}

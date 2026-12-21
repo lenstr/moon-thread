@@ -3,6 +3,12 @@ package gpu
 import "base:intrinsics"
 import w "deps:wgpu"
 
+Readback :: struct {
+	buffer: w.Buffer,
+	stride: u32,
+	size:   uint,
+}
+
 Frame_Targets :: struct {
 	hdr, depth:      w.TextureView,
 	shafts:          w.TextureView,
@@ -101,7 +107,7 @@ set_size :: proc(r: ^Renderer, width, height: u32) -> bool {
 			usage = {.RenderAttachment},
 			width = width,
 			height = height,
-			alphaMode = .Auto,
+			alphaMode = .Opaque if ODIN_OS == .JS else .Auto,
 			presentMode = .Fifo,
 		})
 		r.reconfigure = false
@@ -112,11 +118,13 @@ set_size :: proc(r: ^Renderer, width, height: u32) -> bool {
 	if r.samples > 1 {
 		frame.multisample = make_attachment(r, .RGBA16Float, "MSAA color", r.samples)
 	}
-	frame.output = make_texture(
-		r, .RGBA8Unorm, {.RenderAttachment, .CopySrc}, "Capture", width, height,
-	)
-	frame.output_view = w.TextureCreateView(frame.output)
-	frame.readback = make_readback(r)
+	when ODIN_OS != .JS {
+		frame.output = make_texture(
+			r, .RGBA8Unorm, {.RenderAttachment, .CopySrc}, "Capture", width, height,
+		)
+		frame.output_view = w.TextureCreateView(frame.output)
+		frame.readback = make_readback(r)
+	}
 	make_bloom_targets(r)
 	make_shaft_target(r)
 

@@ -1,0 +1,115 @@
+package main
+
+import "base:runtime"
+import "core:encoding/json"
+import "core:mem"
+import "core:strings"
+import "gpu"
+
+foreign import browser "browser"
+
+foreign browser {
+	now_ms :: proc "c" () -> f64 ---
+}
+
+now_ns :: proc() -> u64 {
+	return u64(now_ms() * 1.0e6)
+}
+
+Key :: enum {
+	TAB, ESCAPE, UP, LEFT, DOWN, RIGHT, W, A, S, D, RETURN, E, X,
+}
+
+Browser :: struct {
+	renderer: gpu.Renderer,
+	scratch: Scratch,
+	game: Game,
+	options: Options,
+}
+
+web: Browser
+
+main :: proc() {
+	mem.arena_init(&web.scratch.arena, web.scratch.bytes[:])
+	web.game = wakeup()
+	web.options.hud = true
+}
+
+@(export)
+moon_replay :: proc "c" (route, ticks: int, atlas, hud: bool) -> bool {
+	context = runtime.default_context()
+	if route < 0 || route > 2 || ticks < 0 || ticks > 10000 {
+		return false
+	}
+	g := &web.game
+	g^ = wakeup()
+	g.demo.deep = route == 1
+	g.demo.wander = route == 2
+	for _ in 0 ..< ticks {
+		step(g, {}, true)
+		g.events = {}
+	}
+	g.map_open = atlas
+	web.options.hud = hud
+	web.options.replay = true
+	return true
+}
+
+@(export)
+moon_render :: proc "c" (width, height: u32) -> bool {
+	context = runtime.default_context()
+	r := &web.renderer
+	if (r.width != width || r.height != height) && !gpu.set_size(r, width, height) {
+		return false
+	}
+	return render(r, &web.game, web.options, &web.scratch)
+}
+
+// Diagnostic state is serialized only on demand between frames. The browser
+// checks use the same fields as the native replay report.
+Browser_State :: struct {
+	tick, leg: int,
+	phase: Phase,
+	position: V3,
+	stitches, lights, pearls, strings, passages, dyes, color: int,
+	manta, riding, crystal: bool,
+	selection, pin: int,
+	map_open, replay, hud, stats: bool,
+	zoom, yaw, pitch: f32,
+	width, height: u32,
+	submitted, frame_arena_peak, gpu_samples: int,
+	gpu_ms: gpu.Timings,
+	frames: Frame_Summary,
+}
+
+state_storage: [65536]byte
+
+@(export)
+moon_state :: proc "c" () -> cstring {
+	context = runtime.default_context()
+	g := &web.game
+	r := &web.renderer
+	m := &web.scratch.metrics
+	snapshot := Browser_State{
+		tick = g.tick, leg = g.demo.leg, phase = g.phase, position = g.player,
+		stitches = tally(g.linked[:]), lights = lights(g), pearls = tally(g.pearls[:]),
+		strings = tally(g.strings[:]), passages = tally(g.shortcuts[:]),
+		dyes = tally(g.dyes[:]), color = g.color,
+		manta = g.manta_bond, riding = g.riding, crystal = g.crystal,
+		selection = g.selection, pin = g.pin, map_open = g.map_open,
+		replay = web.options.replay, hud = web.options.hud, stats = web.options.stats,
+		zoom = g.radius, yaw = g.yaw, pitch = g.pitch,
+		width = r.width, height = r.height, submitted = r.submitted,
+		frame_arena_peak = web.scratch.arena.peak_used,
+		gpu_samples = m.gpu_samples, gpu_ms = m.timings, frames = m.summary,
+	}
+	arena: mem.Arena
+	mem.arena_init(&arena, state_storage[:])
+	context.allocator = mem.arena_allocator(&arena)
+	context.temp_allocator = context.allocator
+	data, err := json.marshal(snapshot, {use_enum_names = true})
+	if err != nil {
+		return nil
+	}
+	return strings.clone_to_cstring(string(data))
+}

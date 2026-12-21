@@ -1,7 +1,6 @@
 package gpu
 
 import "base:intrinsics"
-import sdl "deps:sdl3"
 import w "deps:wgpu"
 
 draw_solids :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow := false) {
@@ -42,8 +41,8 @@ scene_pass :: proc(r: ^Renderer, encoder: w.CommandEncoder) {
 		},
 	})
 	defer w.RenderPassEncoderRelease(pass)
-	w.RenderPassEncoderSetVertexBuffer(pass, 0, r.vertex_buffer, 0, w.WHOLE_SIZE)
-	w.RenderPassEncoderSetIndexBuffer(pass, r.index_buffer, .Uint32, 0, w.WHOLE_SIZE)
+	w.RenderPassEncoderSetVertexBuffer(pass, 0, r.vertex_buffer, 0, r.vertex_bytes)
+	w.RenderPassEncoderSetIndexBuffer(pass, r.index_buffer, .Uint32, 0, r.index_bytes)
 	w.RenderPassEncoderSetBindGroup(pass, 0, r.scene_group)
 	w.RenderPassEncoderSetPipeline(pass, r.opaque)
 	draw_solids(r, pass)
@@ -83,39 +82,6 @@ post_pass :: proc(
 	w.RenderPassEncoderEnd(pass)
 }
 
-acquire :: proc(r: ^Renderer) -> (texture: w.Texture, ok: bool) {
-	if r.window == nil {
-		return nil, true
-	}
-	width, height: i32
-	if !sdl.GetWindowSizeInPixels(r.window, &width, &height) {
-		return nil, false
-	}
-	if width <= 0 || height <= 0 {
-		return nil, true
-	}
-
-	if r.reconfigure || r.width != u32(width) || r.height != u32(height) {
-		if !set_size(r, u32(width), u32(height)) {
-			return nil, false
-		}
-	}
-	surface := w.SurfaceGetCurrentTexture(r.surface)
-	switch surface.status {
-	case .SuccessOptimal, .SuccessSuboptimal:
-		r.reconfigure = surface.status == .SuccessSuboptimal
-		return surface.texture, true
-	case .Outdated, .Lost:
-		r.reconfigure = true
-		return nil, true
-	case .Timeout, .Occluded:
-		return nil, true
-	case .Error:
-		return nil, false
-	}
-	return nil, false
-}
-
 // Takes ownership of the optional texture returned by acquire.
 draw :: proc(
 	r: ^Renderer, uniforms: rawptr, size: int,
@@ -138,18 +104,8 @@ draw :: proc(
 		w.TextureViewRelease(surface_view)
 	}
 
-	// Offscreen runs don't have a swapchain to throttle submission. Bound
-	// outstanding command buffers and staging copies, including in --bench.
-	slot := &r.in_flight[r.next_slot]
-	wait_start: u64
-	if r.overlay.count > 0 {
-		wait_start = sdl.GetTicksNS()
-	}
-	if slot^ != 0 {
-		w.DevicePoll(r.device, true, slot)
-	}
-	if r.overlay.count > 0 {
-		r.overlay.wait_ns = sdl.GetTicksNS() - wait_start
+	when ODIN_OS != .JS {
+		wait_for_slot(r)
 	}
 	w.QueueWriteBuffer(r.queue, r.uniforms, 0, uniforms, uint(size))
 	if r.overlay.count > 0 {
@@ -176,31 +132,13 @@ draw :: proc(
 		post_pass(r, encoder, r.frame.output_view, r.post, r.frame.post_group, .Post)
 		finish_sample(r)
 	}
-	if capture != nil {
-		copy_output(r, encoder)
+	when ODIN_OS != .JS {
+		if capture != nil {
+			copy_output(r, encoder)
+		}
 	}
 
 	command := w.CommandEncoderFinish(encoder)
 	defer w.CommandBufferRelease(command)
-	slot^ = w.RawQueueSubmitForIndex(r.queue, 1, &command)
-	r.next_slot = (r.next_slot + 1) % len(r.in_flight)
-	r.submitted += 1
-	if surface_view != nil {
-		if r.overlay.count > 0 {
-			wait_start = sdl.GetTicksNS()
-		}
-		if w.SurfacePresent(r.surface) == .Success {
-			r.presented += 1
-		} else {
-			r.reconfigure = true
-		}
-		if r.overlay.count > 0 {
-			r.overlay.wait_ns += sdl.GetTicksNS() - wait_start
-		}
-	}
-	if capture != nil && !save_frame(r, r.frame.readback, capture) {
-		return false
-	}
-	w.DevicePoll(r.device, false)
-	return !intrinsics.atomic_load(&r.failed)
+	return submit(r, &command, surface_view != nil, capture) && !intrinsics.atomic_load(&r.failed)
 }

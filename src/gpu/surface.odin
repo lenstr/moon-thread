@@ -1,4 +1,5 @@
 #+build !darwin
+#+build !js
 package gpu
 
 import w "deps:wgpu"

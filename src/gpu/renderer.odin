@@ -1,9 +1,5 @@
 package gpu
 
-import "base:intrinsics"
-import "base:runtime"
-import "core:fmt"
-import sdl "deps:sdl3"
 import w "deps:wgpu"
 
 UNIFORM_BYTES :: 16384
@@ -19,8 +15,7 @@ Vertex :: struct {
 
 // Keep this object at a stable address until destroy, including in offscreen mode.
 Renderer :: struct {
-	window:         ^sdl.Window,
-	metal_view:     sdl.MetalView,
+	using backend:  Backend,
 	instance:       w.Instance,
 	surface:        w.Surface,
 	adapter:        w.Adapter,
@@ -44,6 +39,7 @@ Renderer :: struct {
 	uniforms:       w.Buffer,
 	vertex_buffer:  w.Buffer,
 	index_buffer:   w.Buffer,
+	vertex_bytes, index_bytes: u64,
 	instances:      w.Buffer,
 
 	scene_group:    w.BindGroup,
@@ -63,141 +59,6 @@ Renderer :: struct {
 	bloom_enabled:  bool,
 	shadow:         Shadow,
 	shadow_enabled: bool,
-}
-
-on_error :: proc "c" (
-	device: ^w.Device, kind: w.ErrorType, message: string, user, unused: rawptr,
-) {
-	context = runtime.default_context()
-	intrinsics.atomic_store((^bool)(user), true)
-	fmt.eprintln("wgpu", kind, message)
-}
-
-on_device_lost :: proc "c" (
-	device: ^w.Device, reason: w.DeviceLostReason, message: string, user, unused: rawptr,
-) {
-	if reason != .Destroyed && reason != .CallbackCancelled {
-		context = runtime.default_context()
-		intrinsics.atomic_store((^bool)(user), true)
-		fmt.eprintln("wgpu lost device", reason, message)
-	}
-}
-
-on_adapter :: proc "c" (
-	status: w.RequestAdapterStatus, adapter: w.Adapter, message: string, user, unused: rawptr,
-) {
-	context = runtime.default_context()
-	if status != .Success {
-		fmt.eprintln("wgpu adapter", status, message)
-		return
-	}
-	(^Renderer)(user).adapter = adapter
-}
-
-on_device :: proc "c" (
-	status: w.RequestDeviceStatus, device: w.Device, message: string, user, unused: rawptr,
-) {
-	context = runtime.default_context()
-	if status != .Success {
-		fmt.eprintln("wgpu device", status, message)
-		return
-	}
-	(^Renderer)(user).device = device
-}
-
-setup_device :: proc(r: ^Renderer) -> bool {
-	r.instance = w.CreateInstance()
-	if r.instance == nil {
-		fmt.eprintln("Could not create wgpu instance")
-		return false
-	}
-	if r.window != nil {
-		r.surface = open_surface(r)
-		if r.surface == nil {
-			return false
-		}
-	}
-
-	// wgpu-native resolves adapter and device requests synchronously.
-	w.InstanceRequestAdapter(
-		r.instance,
-		&{powerPreference = .HighPerformance, compatibleSurface = r.surface},
-		{mode = .AllowSpontaneos, callback = on_adapter, userdata1 = r},
-	)
-	if r.adapter == nil {
-		return false
-	}
-	info, status := w.AdapterGetInfo(r.adapter)
-	if status == .Success {
-		r.adapter_length = copy(r.adapter_name[:], transmute([]u8)info.device)
-		fmt.eprintln("wgpu:", info.device, info.backendType)
-		w.AdapterInfoFreeMembers(info)
-	}
-
-	timestamp := w.FeatureName.TimestampQuery
-	r.profile.supported = bool(w.AdapterHasFeature(r.adapter, timestamp))
-	w.AdapterRequestDevice(
-		r.adapter,
-		&{
-			label = "Moon Thread",
-			requiredFeatureCount = 1 if r.profile.supported else 0,
-			requiredFeatures = &timestamp if r.profile.supported else nil,
-			uncapturedErrorCallbackInfo = {callback = on_error, userdata1 = &r.failed},
-			deviceLostCallbackInfo = {
-				mode = .AllowSpontaneos, callback = on_device_lost, userdata1 = &r.failed,
-			},
-		},
-		{mode = .AllowSpontaneos, callback = on_device, userdata1 = r},
-	)
-	if r.device == nil {
-		return false
-	}
-	r.queue = w.DeviceGetQueue(r.device)
-	r.format = .RGBA8Unorm
-	if r.surface == nil {
-		return true
-	}
-
-	caps, caps_status := w.SurfaceGetCapabilities(r.surface, r.adapter)
-	if caps_status != .Success {
-		return false
-	}
-	defer w.SurfaceCapabilitiesFreeMembers(caps)
-	// The post shader encodes sRGB explicitly, also for the PNG target.
-	for format in caps.formats[:caps.formatCount] {
-		if format == .RGBA8Unorm || format == .BGRA8Unorm {
-			r.format = format
-			return true
-		}
-	}
-	fmt.eprintln("No compatible linear 8-bit surface format")
-	return false
-}
-
-init :: proc(
-	r: ^Renderer,
-	window: ^sdl.Window,
-	width, height: u32,
-	shader: string,
-	textures: [3]cstring,
-) -> (ok: bool) {
-	r^ = {window = window, bloom_enabled = true, shadow_enabled = true}
-	defer if !ok {
-		destroy(r)
-	}
-	if !setup_device(r) {
-		return false
-	}
-	views: [3]w.TextureView
-	for path, i in textures {
-		views[i] = load_material(r, path)
-		if views[i] == nil {
-			release_materials(views)
-			return false
-		}
-	}
-	defer release_materials(views)
-	return setup_scene(r, width, height, shader, views)
 }
 
 release_materials :: proc(views: [3]w.TextureView) {
@@ -227,19 +88,6 @@ setup_scene :: proc(
 	return set_size(r, width, height)
 }
 
-upload :: proc(r: ^Renderer, vertices: []Vertex, indices: []u32, plants: []Vec4) {
-	assert(len(vertices) > 0 && len(indices) > 0)
-	assert(r.opaque_count <= r.indices && r.indices <= u32(len(indices)))
-	release_mesh(r)
-	r.vertex_buffer = w.DeviceCreateBufferWithDataSlice(
-		r.device, &{label = "Scene vertices", usage = {.Vertex}}, vertices,
-	)
-	r.index_buffer = w.DeviceCreateBufferWithDataSlice(
-		r.device, &{label = "Scene indices", usage = {.Index}}, indices,
-	)
-	w.QueueWriteBuffer(r.queue, r.instances, 0, raw_data(plants), uint(len(plants) * size_of(Vec4)))
-}
-
 release_mesh :: proc(r: ^Renderer) {
 	if r.vertex_buffer != nil {
 		w.BufferRelease(r.vertex_buffer)
@@ -249,15 +97,10 @@ release_mesh :: proc(r: ^Renderer) {
 	}
 }
 
-wait_idle :: proc(r: ^Renderer) {
-	if r.device != nil {
-		w.DevicePoll(r.device, true)
-		r.in_flight = {}
-	}
-}
-
 destroy :: proc(r: ^Renderer) {
-	wait_idle(r)
+	when ODIN_OS != .JS {
+		wait_idle(r)
+	}
 	release_targets(&r.frame)
 	release_bloom(&r.bloom)
 	release_profile(&r.profile)
@@ -289,11 +132,7 @@ destroy :: proc(r: ^Renderer) {
 	if r.surface != nil {
 		w.SurfaceRelease(r.surface)
 	}
-	when ODIN_OS == .Darwin {
-		if r.metal_view != nil {
-			sdl.Metal_DestroyView(r.metal_view)
-		}
-	}
+	release_backend(r)
 	if r.queue != nil {
 		w.QueueRelease(r.queue)
 	}

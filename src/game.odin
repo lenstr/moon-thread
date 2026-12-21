@@ -15,6 +15,7 @@ ease :: proc(value: f32) -> f32 {
 TICK_HZ :: 60
 TICK :: f32(1.0 / TICK_HZ)
 STITCHES :: 3
+STRINGS :: 5
 JELLIES :: 18
 BEACON :: V3{3, 5, -36}
 WAND :: V3{0.51, 0.63, 0.84}

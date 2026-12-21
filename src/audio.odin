@@ -1,10 +1,10 @@
+#+build !js
+
 package main
 
 import "core:fmt"
 import "core:mem"
 import sdl "deps:sdl3"
-
-STRINGS :: 5
 
 Clip :: struct {
 	samples: []i16,

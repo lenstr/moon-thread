@@ -1,7 +1,6 @@
 package gpu
 
 import "base:intrinsics"
-import "core:os"
 import w "deps:wgpu"
 
 // The font is baked once by tools/hud.py. Offsets are relative to the
@@ -37,12 +36,7 @@ Overlay :: struct {
 	capture, window: w.RenderPipeline,
 }
 
-load_overlay_atlas :: proc(r: ^Renderer) -> w.TextureView {
-	data, err := os.read_entire_file("assets/performance.atlas", context.allocator)
-	if err != nil {
-		return nil
-	}
-	defer delete(data)
+load_overlay_atlas :: proc(r: ^Renderer, data: []byte) -> w.TextureView {
 	if len(data) < 20 || string(data[:4]) != "MTA1" {
 		return nil
 	}
@@ -110,8 +104,8 @@ overlay_pipeline :: proc(
 	})
 }
 
-setup_overlay :: proc(r: ^Renderer) -> bool {
-	atlas := load_overlay_atlas(r)
+upload_overlay :: proc(r: ^Renderer, data: []byte) -> bool {
+	atlas := load_overlay_atlas(r, data)
 	if atlas == nil {
 		return false
 	}
@@ -166,7 +160,7 @@ draw_overlay :: proc(panel: ^Overlay, pass: w.RenderPassEncoder, window: bool) {
 	pipeline := panel.window if window && panel.window != nil else panel.capture
 	w.RenderPassEncoderSetPipeline(pass, pipeline)
 	w.RenderPassEncoderSetBindGroup(pass, 0, panel.group)
-	w.RenderPassEncoderSetVertexBuffer(pass, 0, panel.buffer, 0, w.WHOLE_SIZE)
+	w.RenderPassEncoderSetVertexBuffer(pass, 0, panel.buffer, 0, size_of(panel.quads))
 	w.RenderPassEncoderDraw(pass, 4, u32(panel.count), 0, 0)
 }
 
