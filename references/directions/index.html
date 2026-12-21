@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Хелло Китти. Подводные приключения</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        --foreground: #f0f8ff;
+        --muted-foreground: #aec4cc;
+        --font-sans: system-ui, sans-serif;
+        --font-mono: ui-monospace, monospace;
+        --ring: #88e4e6;
+        --radius: 12px;
+      }
+      html {
+        background: #07151f;
+      }
+      main {
+        max-width: 1280px;
+        margin: 2vw auto;
+        padding: 0 2vw;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--foreground);
+        font-family: var(--font-sans);
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 12px;
+      }
+      button {
+        background: none;
+        border: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        cursor: zoom-in;
+        gap: 7px;
+        min-width: 0;
+      }
+      img {
+        width: 100%;
+        aspect-ratio: 1672 / 941;
+        display: block;
+        border-radius: var(--radius, 10px);
+      }
+      button:is(:hover, :focus-visible) img {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+      }
+      .title {
+        display: flex;
+        align-items: baseline;
+        gap: 9px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .num {
+        font: 500 12px var(--font-mono);
+        color: var(--muted-foreground);
+      }
+      .desc {
+        display: none;
+        font-size: 14px;
+        color: var(--muted-foreground);
+        line-height: 1.45;
+      }
+      main.zoom {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      main.zoom .selected {
+        grid-column: 1 / -1;
+        order: -1;
+        cursor: zoom-out;
+      }
+      .selected .desc {
+        display: block;
+      }
+      main.zoom button:not(.selected) .title {
+        font-size: 12px;
+      }
+      @media (max-width: 535px) {
+        main:not(.zoom) {
+          grid-template-columns: 1fr;
+        }
+        main.zoom button:not(.selected) .title {
+          font-size: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <button type="button" aria-pressed="false" aria-label="Жемчужный риф">
+        <img src="01-pearl-reef.png" alt="Жемчужный риф" width="1672" style="height: auto" />
+        <span class="title"><span class="num">01</span>Жемчужный риф</span>
+        <span class="desc"
+          >Китти помогает маленькому скату выбраться из раковины. Перламутр и солнечные блики задают
+          настроение первых минут игры.</span
+        >
+      </button>
+      <button type="button" aria-pressed="false" aria-label="Созвездия глубин">
+        <img src="02-midnight.png" alt="Созвездия глубин" width="1672" style="height: auto" />
+        <span class="title"><span class="num">02</span>Созвездия глубин</span>
+        <span class="desc"
+          >От взмаха палочки пятна на спине китовой акулы складываются в созвездие. Так можно
+          открывать карту океана.</span
+        >
+      </button>
+      <button type="button" aria-pressed="false" aria-label="Морская почта">
+        <img src="03-tidework.png" alt="Морская почта" width="1672" style="height: auto" />
+        <span class="title"><span class="num">03</span>Морская почта</span>
+        <span class="desc"
+          >Вязаная шляпа, фетровые рыбки и домики из ткани. Письмо в пузырьке подсказывает, как
+          знакомиться с жителями деревни.</span
+        >
+      </button>
+      <button type="button" aria-pressed="false" aria-label="Обсерватория приливов">
+        <img
+          src="04-observatory.png"
+          alt="Обсерватория приливов"
+          width="1672"
+          style="height: auto"
+        />
+        <span class="title"><span class="num">04</span>Обсерватория приливов</span>
+        <span class="desc"
+          >Ракурс из-за спины. Кольцо обрамляет цель, а стайка золотых рыбок показывает дорогу к
+          куполу без стрелок на экране.</span
+        >
+      </button>
+    </main>
+    <script>
+      const gallery = document.querySelector("main")
+      const buttons = gallery.querySelectorAll("button")
+      for (const button of buttons) {
+        button.addEventListener("click", () => {
+          const expand = !button.classList.contains("selected")
+          gallery.classList.toggle("zoom", expand)
+          for (const other of buttons) {
+            const active = expand && button === other
+            other.classList.toggle("selected", active)
+            other.setAttribute("aria-pressed", String(active))
+          }
+        })
+      }
+    </script>
+  </body>
+</html>

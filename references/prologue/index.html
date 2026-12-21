@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Лунная нить · Пролог «Я здесь!»</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --foreground: #fff7f1;
+        --muted-foreground: #b6c4da;
+        --accent: #304568;
+        --secondary: #1d2b45;
+        --font-sans: system-ui, sans-serif;
+        --font-mono: ui-monospace, monospace;
+        --ring: #ffce8d;
+        --radius: 14px;
+      }
+      html {
+        background: #071629;
+      }
+      main {
+        max-width: 1032px;
+        margin: 20px auto;
+        padding: 0 16px;
+      }
+      footer {
+        border-top: 1px solid #293d5d;
+        margin-top: 22px;
+        padding: 15px 0;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: space-between;
+      }
+      audio {
+        width: min(100%, 330px);
+      }
+      footer p {
+        margin: 0;
+      }
+      footer small {
+        color: var(--muted-foreground);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--foreground);
+        font-family: var(--font-sans);
+        font-size: 15px;
+        line-height: 1.45;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 3px;
+      }
+      img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1672 / 941;
+      }
+      .image img {
+        border-radius: var(--radius, 12px);
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 9px;
+        margin: 12px 2px 16px;
+      }
+      nav button {
+        border-radius: 6px;
+        overflow: hidden;
+        opacity: 0.73;
+        position: relative;
+      }
+      nav button:hover {
+        opacity: 1;
+      }
+      nav button[aria-pressed="true"] {
+        opacity: 1;
+        outline: 2px solid var(--foreground);
+        outline-offset: 2px;
+      }
+      .tag {
+        position: absolute;
+        bottom: 3px;
+        left: 3px;
+        background: #04122ac4;
+        color: white;
+        border-radius: 4px;
+        font: 500 11px/1.6 var(--font-mono);
+        padding: 0 5px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      h2 {
+        font-size: 21px;
+        line-height: 1.25;
+        letter-spacing: -0.5px;
+        margin: 0;
+      }
+      .step {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--secondary);
+      }
+      .step:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      .step:enabled:hover {
+        background: var(--accent);
+      }
+      .keys {
+        display: flex;
+        gap: 8px;
+      }
+      .stage {
+        font-size: 13px;
+        color: var(--muted-foreground);
+        margin-top: 3px;
+      }
+      p {
+        margin: 9px 0 0;
+      }
+      .detail {
+        color: var(--muted-foreground);
+        font-size: 14px;
+      }
+      @media (max-width: 520px) {
+        nav {
+          gap: 6px;
+        }
+        .tag {
+          display: none;
+        }
+        h2 {
+          font-size: 18px;
+        }
+        .step {
+          width: 30px;
+          height: 30px;
+        }
+        .stage {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="image">
+        <div><img src="01-sunshine.png" alt="Наш секрет" /></div>
+        <div hidden><img src="02-squall.png" alt="Без ответа" /></div>
+        <div hidden><img src="03-moonlight.png" alt="Колыбель из света" /></div>
+        <div hidden><img src="04-first-light.png" alt="Два знакомых звука" /></div>
+        <div hidden><img src="05-reply.png" alt="Я здесь!" /></div>
+        <div hidden><img src="06-beyond.png" alt="Кто ещё знает сигнал?" /></div>
+      </div>
+      <nav aria-label="Шесть кадров пролога"></nav>
+      <div aria-live="polite">
+        <div class="row">
+          <div>
+            <h2></h2>
+            <div class="stage"></div>
+          </div>
+          <div class="keys">
+            <button class="step" id="back" aria-label="Предыдущий кадр">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 4L6 10L12 16" />
+              </svg>
+            </button>
+            <button class="step" id="forward" aria-label="Следующий кадр">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M8 4L14 10L8 16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p class="story"></p>
+        <p class="detail"></p>
+      </div>
+      <footer>
+        <div>
+          <p>Лунная нить · «Я здесь!»</p>
+          <small>Звуковой эскиз · 22 секунды</small>
+        </div>
+        <audio controls preload="metadata" src="signal.mp3"></audio>
+      </footer>
+    </main>
+    <script>
+      const scenes = [
+        {
+          title: "Наш секрет",
+          stage: "Пролог · 0:00–0:14",
+          beat: "Май Мелоди тянет за шнурок колокольчика. Динь-динь! Китти отвечает долгой вспышкой звезды. Синнаморолл прячется за мачтой и звонит снова. Одно длинное ухо торчит наружу. Китти подсвечивает его, и все трое хохочут.",
+          note: "«Два звонка значат „Ты где?“» — объясняет Май Мелоди. Китти поднимает палочку. «А огонёк значит „Я здесь!“»",
+        },
+        {
+          title: "Без ответа",
+          stage: "Пролог · 0:14–0:25",
+          beat: "Флажки вдруг повисают. Из корзинки выкатывается ягода. Резкий порыв бьёт в парус, лодка взлетает на гребень волны. Вихрь подхватывает Китти и уносит в открытый океан. С кораблика доносятся два коротких звонка.",
+          note: "Китти тянется к друзьям. Звезда вспыхивает на миг и гаснет. Волна захлёстывает кадр. Грохот шторма обрывается.",
+        },
+        {
+          title: "Колыбель из света",
+          stage: "Пролог · 0:25–0:40",
+          beat: "Наверху ещё виден кораблик. От месяца на шляпе тянется золотая нить. Она сплетает вокруг Китти прозрачный пузырь. Палочка выскальзывает из лапки и медленно опускается в темноту. За ней устремляется маленький розовый скат.",
+          note: "Пузырь опускается в раковину и тает. Его свет остаётся в петлях вязаной накидки. При каждом вдохе они тихо мерцают.",
+        },
+        {
+          title: "Два знакомых звука",
+          stage: "0:40 · Игрок получает управление",
+          beat: "Китти открывает глаза. Скат подталкивает к ней палочку. Сквозь толщу воды еле слышно доносятся два знакомых удара. В такт им дважды вспыхивает месяц на шляпе.",
+          note: "Можно осмотреться и поплавать по гроту. Если задержаться, скат снова подтолкнёт звезду. Сигнал повторится, когда Китти подберёт палочку.",
+        },
+        {
+          title: "Я здесь!",
+          stage: "Первое заклинание",
+          beat: "Когда Китти подхватывает палочку, появляется подсказка «Ответить». Одно нажатие — и звезда загорается долгим тёплым светом. По песку разбегается золотое кольцо. Нить скользит в узкий проход между скалами.",
+          note: "Скат заглядывает за поворот и возвращается за Китти. В прорези между камнями видна первая светящаяся медуза.",
+        },
+        {
+          title: "Кто ещё знает сигнал?",
+          stage: "Свободное исследование",
+          beat: "За проходом открывается огромная долина. Медузы плывут мимо затопленных мостов. Вдалеке, внутри золотых колец обсерватории, дважды вспыхивает огонёк. Точно в ритме корабельного колокольчика.",
+          note: "Зацепка для поисков друзей — обсерватория. Можно плыть прямо к ней или задержаться у медуз. Если повторить палочкой движение медузы, на накидке появится первая вышивка для атласа.",
+        },
+      ]
+      const shots = Array.from(document.querySelector(".image").children)
+      const nav = document.querySelector("nav")
+      const back = document.querySelector("#back")
+      const forward = document.querySelector("#forward")
+      let currentIndex = 0
+
+      function selectScene(index) {
+        if (index < 0 || index >= scenes.length) {
+          return
+        }
+        currentIndex = index
+        const scene = scenes[index]
+        for (const [position, shot] of shots.entries()) {
+          shot.hidden = position !== index
+          nav.children[position].setAttribute("aria-pressed", String(position === index))
+        }
+        document.querySelector("h2").textContent = scene.title
+        document.querySelector(".stage").textContent = scene.stage
+        document.querySelector(".story").textContent = scene.beat
+        document.querySelector(".detail").textContent = scene.note
+        back.disabled = index === 0
+        forward.disabled = index === scenes.length - 1
+      }
+
+      for (const [index, shot] of shots.entries()) {
+        const button = document.createElement("button")
+        const caption = document.createElement("span")
+        caption.className = "tag"
+        caption.textContent = String(index + 1).padStart(2, "0")
+        button.title = scenes[index].title
+        button.append(shot.querySelector("img").cloneNode(), caption)
+        button.addEventListener("click", () => selectScene(index))
+        nav.append(button)
+      }
+      back.addEventListener("click", () => selectScene(currentIndex - 1))
+      forward.addEventListener("click", () => selectScene(currentIndex + 1))
+      document.addEventListener("keydown", (event) => {
+        if (event.target.closest("audio")) {
+          return
+        }
+        if (event.key === "ArrowRight") {
+          selectScene(currentIndex + 1)
+        }
+        if (event.key === "ArrowLeft") {
+          selectScene(currentIndex - 1)
+        }
+      })
+      selectScene(0)
+    </script>
+  </body>
+</html>

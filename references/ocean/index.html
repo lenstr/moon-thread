@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Лунная нить · Атлас океана</title>
+    <style>
+      :root {
+        --foreground: #fff3f6;
+        --muted-foreground: #b6cadd;
+        --font-sans: system-ui, sans-serif;
+        --ring: #ffce8d;
+        --radius: 14px;
+      }
+      html {
+        background: #071629;
+      }
+      main {
+        max-width: 1360px;
+        margin: 2vw auto;
+        padding: 0 2vw;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: var(--font-sans);
+        color: var(--foreground);
+      }
+      button {
+        font: inherit;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        background: transparent;
+      }
+      button:focus-visible {
+        outline: 3px solid var(--ring);
+        outline-offset: 3px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 31% minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+      img {
+        display: block;
+        width: 100%;
+      }
+      .atlas {
+        position: relative;
+      }
+      .atlas img {
+        aspect-ratio: 941 / 1672;
+        border-radius: var(--radius, 12px);
+      }
+      .point {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        width: 28px;
+        height: 28px;
+        border: 1.5px solid #fff2ce;
+        border-radius: 50%;
+        background: #0c2248e6;
+        box-shadow: 0 1px 5px #02173680;
+        color: #fff7db;
+        font-weight: 650;
+        font-size: 13px;
+      }
+      .point[aria-pressed="true"],
+      .point:hover {
+        background: #ffdfa1;
+        color: #142144;
+        box-shadow:
+          0 0 0 4px #ffda8c66,
+          0 0 14px #ef9b43;
+      }
+      figure {
+        margin: 0;
+      }
+      figure img {
+        aspect-ratio: 1672 / 941;
+        border-radius: var(--radius, 12px);
+      }
+      figcaption {
+        margin-top: 12px;
+      }
+      .line {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: baseline;
+        column-gap: 6px;
+        row-gap: 3px;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0;
+        line-height: 1.3;
+        letter-spacing: -0.3px;
+      }
+      small {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      p {
+        margin: 5px 0 0;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .thumb {
+        border-radius: 6px;
+        overflow: hidden;
+        opacity: 0.73;
+      }
+      .thumb img {
+        aspect-ratio: 1672 / 941;
+      }
+      .thumb:hover {
+        opacity: 1;
+      }
+      .thumb[aria-pressed="true"] {
+        opacity: 1;
+        outline: 2px solid var(--foreground);
+        outline-offset: 2px;
+      }
+      @media (max-width: 575px) {
+        main {
+          grid-template-columns: 1fr;
+          gap: 18px;
+        }
+        .atlas {
+          grid-row: 2;
+          width: min(100%, 300px);
+          justify-self: center;
+        }
+        .line {
+          display: grid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="atlas" role="group" aria-label="Выберите место на вышитой карте">
+        <img
+          src="05-moon-atlas.png"
+          alt="Вышитая карта от кораллового рифа до глубоководных источников"
+        />
+        <button
+          class="point"
+          style="left: 57%; top: 13%"
+          data-index="0"
+          aria-label="Коралловый обрыв"
+          title="Коралловый обрыв"
+        >
+          1
+        </button>
+        <button
+          class="point"
+          style="left: 65%; top: 23%"
+          data-index="1"
+          aria-label="Путь китов"
+          title="Путь китов"
+        >
+          2
+        </button>
+        <button
+          class="point"
+          style="left: 49%; top: 50%"
+          data-index="2"
+          aria-label="Сад лунных медуз"
+          title="Сад лунных медуз"
+        >
+          3
+        </button>
+        <button
+          class="point"
+          style="left: 74%; top: 58%"
+          data-index="3"
+          aria-label="Спираль наутилуса"
+          title="Спираль наутилуса"
+        >
+          4
+        </button>
+        <button
+          class="point"
+          style="left: 47%; top: 75%"
+          data-index="4"
+          aria-label="Атлас на дне"
+          title="Атлас на дне"
+        >
+          5
+        </button>
+      </div>
+      <section aria-label="Сцены погружения">
+        <div aria-live="polite">
+          <figure hidden>
+            <img src="01-reef.png" alt="Коралловый обрыв" />
+            <figcaption>
+              <div class="line">
+                <h2>Коралловый обрыв</h2>
+                <small>Мелководье</small>
+              </div>
+              <p>
+                Черепаха взмахивает ластом. Китти повторяет движение палочкой, и на карте появляется
+                первый золотой стежок.
+              </p>
+            </figcaption>
+          </figure>
+          <figure hidden>
+            <img src="02-whales.png" alt="Путь китов" />
+            <figcaption>
+              <div class="line">
+                <h2>Путь китов</h2>
+                <small>Открытый океан</small>
+              </div>
+              <p>
+                За краем рифа проплывают кит и китёнок. Косяк серебристых рыбок уходит вниз, в
+                просвет между скалами.
+              </p>
+            </figcaption>
+          </figure>
+          <figure>
+            <img src="03-jellyfish.png" alt="Сад лунных медуз" />
+            <figcaption>
+              <div class="line">
+                <h2>Сад лунных медуз</h2>
+                <small>Сумеречная зона</small>
+              </div>
+              <p>
+                Китти ловит ритм медуз. Когда все купола вспыхивают вместе, справа становится виден
+                вход в пещеру.
+              </p>
+            </figcaption>
+          </figure>
+          <figure hidden>
+            <img src="06-secret-grotto.png" alt="Спираль наутилуса" />
+            <figcaption>
+              <div class="line">
+                <h2>Спираль наутилуса</h2>
+                <small>Боковой проход</small>
+              </div>
+              <p>
+                Изгиб раковины повторяется в каменных сводах. Если обвести его лунной нитью, за
+                последней аркой откроется проход.
+              </p>
+            </figcaption>
+          </figure>
+          <figure hidden>
+            <img src="04-abyss.png" alt="Атлас на дне" />
+            <figcaption>
+              <div class="line">
+                <h2>Атлас на дне</h2>
+                <small>Глубоководные источники</small>
+              </div>
+              <p>
+                Осьминог протягивает щупальце к светящейся нити. На льняной странице рядом с китом и
+                медузой появляется его портрет.
+              </p>
+            </figcaption>
+          </figure>
+        </div>
+        <nav aria-label="Все иллюстрации"></nav>
+      </section>
+    </main>
+    <script>
+      const frames = Array.from(document.querySelectorAll("figure"))
+      const navigation = document.querySelector("nav")
+      for (const [index, frame] of frames.entries()) {
+        const thumb = document.createElement("button")
+        thumb.className = "thumb"
+        thumb.dataset.index = index
+        thumb.title = frame.querySelector("h2").textContent
+        thumb.append(frame.querySelector("img").cloneNode())
+        navigation.append(thumb)
+      }
+      const controls = document.querySelectorAll("button[data-index]")
+      function showFrame(index) {
+        for (const [position, frame] of frames.entries()) {
+          frame.hidden = position !== index
+        }
+        for (const control of controls) {
+          const selected = Number(control.dataset.index) === index
+          control.setAttribute("aria-pressed", String(selected))
+        }
+      }
+      for (const control of controls) {
+        control.addEventListener("click", () => {
+          showFrame(Number(control.dataset.index))
+          const section = document.querySelector("section")
+          if (section.getBoundingClientRect().top < 0) {
+            section.scrollIntoView({ block: "start" })
+          }
+        })
+      }
+      showFrame(2)
+    </script>
+  </body>
+</html>
