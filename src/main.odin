@@ -114,6 +114,15 @@ render :: proc(
 	r: ^gpu.Renderer, g: ^Game, opt: Options, scratch: ^Scratch,
 	capture: cstring = nil, offset: f32 = 0,
 ) -> bool {
+	// Acquire first so the camera sees the new physical size on the very
+	// first frame after moving between a Retina and an external screen.
+	drawable, ok := gpu.acquire(r)
+	if !ok {
+		return false
+	}
+	if r.window != nil && drawable == nil && capture == nil {
+		return true
+	}
 	context.temp_allocator = mem.arena_allocator(&scratch.arena)
 	defer free_all(context.temp_allocator)
 	context.allocator = mem.panic_allocator()
@@ -124,7 +133,7 @@ render :: proc(
 		frame.light_clip = shadow_camera(opt.target)
 	}
 	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
-	return gpu.draw(r, frame, size_of(Frame), capture)
+	return gpu.draw(r, frame, size_of(Frame), capture, drawable)
 }
 
 step :: proc(g: ^Game, input: Input, replay: bool) {
@@ -292,7 +301,15 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 	input: Input
 	grab := false
 	fullscreen := false
+	redraw: Window_Redraw
 	for i := 1; ; i += 1 {
+		was_on_map := g.map_open
+		if redraw.idle {
+			// Waiting with a nil event leaves the first input in the queue.
+			// A running mixer needs to refill its three 23 ms blocks.
+			timeout := i32(20) if sound || !was_on_map || opt.window_frames > 0 else i32(250)
+			_ = sdl.WaitEventTimeout(nil, timeout)
+		}
 		if now := sdl.GetTicksNS(); now < clock.next_frame {
 			sdl.DelayNS(clock.next_frame - now)
 		}
@@ -306,6 +323,10 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			     .DISPLAY_CURRENT_MODE_CHANGED, .DISPLAY_DESKTOP_MODE_CHANGED,
 			     .WINDOW_ENTER_FULLSCREEN, .WINDOW_LEAVE_FULLSCREEN, .WINDOW_RESTORED:
 				clock.next_query = 0
+				redraw = {}
+			case .WINDOW_SHOWN, .WINDOW_EXPOSED, .WINDOW_RESIZED, .WINDOW_PIXEL_SIZE_CHANGED,
+			     .WINDOW_METAL_VIEW_RESIZED, .WINDOW_MAXIMIZED:
+				redraw = {}
 			case .MOUSE_MOTION:
 				if grab && !g.map_open {
 					input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * 0.004
@@ -335,6 +356,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				}
 				#partial switch event.key.scancode {
 				case .TAB:
+					redraw = {}
 					motion.valid = false
 					if opt.replay && persistent {
 						g = manual
@@ -411,10 +433,9 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 		}
 		now := sdl.GetTicksNS()
 		refresh_display(&clock, r.window, now, opt.trace)
-		schedule_frame(&clock, now)
 		lag_ticks += min(0.1, f64(now - last) * 1e-9) * TICK_HZ
 		last = now
-		if g.map_open {
+		if g.map_open || was_on_map {
 			lag_ticks = 0
 		}
 		smooth := clock.period > 0 && clock.period * TICK_HZ < sdl.NS_PER_SECOND
@@ -444,12 +465,20 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			pump_sound(&mixer, g.events)
 		}
 		g.events = {}
-		if i == opt.window_frames {
+		if i == opt.window_frames && opt.shot != nil {
 			save = opt.shot
 		}
-		view, offset := sample_motion(&motion, &g, f32(lag_ticks))
-		if !render(r, view, opt, scratch, save, offset) {
-			return false
+		flags := sdl.GetWindowFlags(r.window)
+		if needs_redraw(&redraw, &g, now, flags, save != nil) {
+			schedule_frame(&clock, now)
+			before := r.presented
+			view, offset := sample_motion(&motion, &g, f32(lag_ticks))
+			if !render(r, view, opt, scratch, save, offset) {
+				return false
+			}
+			remember_frame(&redraw, &g, now, r.presented > before, r.reconfigure)
+		} else {
+			redraw.idle = true
 		}
 		if i == opt.window_frames {
 			return true

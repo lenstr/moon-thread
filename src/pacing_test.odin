@@ -45,3 +45,42 @@ frame_deadlines_track_screen_changes_without_drift :: proc(t: ^testing.T) {
 	schedule_frame(&clock, now)
 	testing.expect(t, clock.next_frame == 0)
 }
+
+@(test)
+map_redraws_only_after_changes_or_for_capture :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.map_open = true
+	state: Window_Redraw
+	testing.expect(t, needs_redraw(&state, &g, 0, {}, false))
+	remember_frame(&state, &g, 0, true, false)
+	for i in 1 ..= 120 {
+		testing.expect(t, !needs_redraw(&state, &g, u64(i) * sdl.NS_PER_MS, {}, false))
+	}
+	testing.expect(t, needs_redraw(&state, &g, 0, {}, true))
+	atlas_key(&g, .DOWN)
+	testing.expect(t, needs_redraw(&state, &g, 0, {}, false))
+	remember_frame(&state, &g, 0, true, false)
+	testing.expect(t, !needs_redraw(&state, &g, 0, {}, false))
+	// Resize and expose invalidate the retained map.
+	state = {}
+	testing.expect(t, needs_redraw(&state, &g, 0, {}, false))
+	remember_frame(&state, &g, 0, true, false)
+	atlas_key(&g, .TAB)
+	testing.expect(t, needs_redraw(&state, &g, 0, {}, false))
+}
+
+@(test)
+missed_present_retries_and_never_caches_a_blank_map :: proc(t: ^testing.T) {
+	g := wakeup()
+	state: Window_Redraw
+	testing.expect(t, !needs_redraw(&state, &g, 0, {.HIDDEN}, false))
+	testing.expect(t, !needs_redraw(&state, &g, 0, {.MINIMIZED}, false))
+	testing.expect(t, !needs_redraw(&state, &g, 0, {.OCCLUDED}, false))
+	testing.expect(t, needs_redraw(&state, &g, 0, {.OCCLUDED}, true))
+	g.map_open = true
+	remember_frame(&state, &g, 0, false, false)
+	testing.expect(t, state.idle && !needs_redraw(&state, &g, 1, {}, false))
+	testing.expect(t, needs_redraw(&state, &g, state.retry_at, {}, false))
+	remember_frame(&state, &g, 0, true, true)
+	testing.expect(t, needs_redraw(&state, &g, 1, {}, false))
+}

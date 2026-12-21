@@ -80,6 +80,9 @@ post_pass :: proc(
 }
 
 acquire :: proc(r: ^Renderer) -> (texture: w.Texture, ok: bool) {
+	if r.window == nil {
+		return nil, true
+	}
 	width, height: i32
 	if !sdl.GetWindowSizeInPixels(r.window, &width, &height) {
 		return nil, false
@@ -109,35 +112,26 @@ acquire :: proc(r: ^Renderer) -> (texture: w.Texture, ok: bool) {
 	return nil, false
 }
 
-draw :: proc(r: ^Renderer, uniforms: rawptr, size: int, capture: cstring = nil) -> bool {
+// Takes ownership of the optional texture returned by acquire.
+draw :: proc(
+	r: ^Renderer, uniforms: rawptr, size: int,
+	capture: cstring = nil, surface_texture: w.Texture = nil,
+) -> bool {
+	defer if surface_texture != nil {
+		w.TextureRelease(surface_texture)
+	}
 	if size <= 0 || size > UNIFORM_BYTES || size % 4 != 0 || r.indices == 0 {
 		return false
 	}
 	if intrinsics.atomic_load(&r.failed) {
 		return false
 	}
-	surface_texture: w.Texture
 	surface_view: w.TextureView
-	if r.window != nil {
-		texture, ok := acquire(r)
-		if !ok {
-			return false
-		}
-		if texture == nil && capture == nil {
-			// A covered or minimized window has no present call to pace it.
-			sdl.Delay(16)
-			return true
-		}
-		if texture != nil {
-			surface_texture = texture
-			surface_view = w.TextureCreateView(texture)
-		}
+	if surface_texture != nil {
+		surface_view = w.TextureCreateView(surface_texture)
 	}
-	defer {
-		if surface_view != nil {
-			w.TextureViewRelease(surface_view)
-			w.TextureRelease(surface_texture)
-		}
+	defer if surface_view != nil {
+		w.TextureViewRelease(surface_view)
 	}
 
 	// Offscreen runs don't have a swapchain to throttle submission. Bound

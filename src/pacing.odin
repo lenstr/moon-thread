@@ -78,3 +78,41 @@ schedule_frame :: proc(clock: ^Frame_Clock, now: u64) {
 	}
 	clock.next_frame += clock.period
 }
+
+Window_Redraw :: struct {
+	idle:           bool,
+	map_on_screen:  bool,
+	selection:      int,
+	retry_at:       u64,
+}
+
+needs_redraw :: proc(
+	state: ^Window_Redraw, g: ^Game, now: u64, flags: sdl.WindowFlags, capture: bool,
+) -> bool {
+	if capture {
+		return true
+	}
+	if .HIDDEN in flags || .MINIMIZED in flags || .OCCLUDED in flags || now < state.retry_at {
+		return false
+	}
+	return !g.map_open || !state.map_on_screen || state.selection != g.selection
+}
+
+remember_frame :: proc(
+	state: ^Window_Redraw, g: ^Game, now: u64, presented, reconfigure: bool,
+) {
+	state^ = {}
+	if reconfigure {
+		return
+	}
+	if !presented {
+		// SDL may still report a visible window when Metal has no drawable.
+		// Expose and restore events cancel this fallback immediately.
+		state.retry_at = now + 125 * sdl.NS_PER_MS
+		state.idle = true
+		return
+	}
+	state.map_on_screen = g.map_open
+	state.selection = g.selection
+	state.idle = g.map_open
+}
