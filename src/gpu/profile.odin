@@ -19,11 +19,15 @@ Profile :: struct {
 	supported: bool,
 	pending:   bool,
 	recorded:  bool,
+	recorded_at: int,
+	mapping:   Profile_Map,
 	queries:   w.QuerySet,
 	resolve:   w.Buffer,
 	readback:  w.Buffer,
 	marks:     [Marker]w.PassTimestampWrites,
 }
+
+Profile_Map :: enum u32 {Idle, Waiting, Ready, Failed}
 
 Marker :: enum {
 	Swarm,
@@ -46,7 +50,7 @@ timestamps :: proc(set: w.QuerySet, start, end: u32) -> w.PassTimestampWrites {
 // No query or readback resources are needed during regular gameplay.
 profile_next_frame :: proc(r: ^Renderer) -> bool {
 	p := &r.profile
-	if !p.supported {
+	if !p.supported || p.pending || p.recorded || intrinsics.atomic_load(&p.mapping) != .Idle {
 		return false
 	}
 	if p.queries == nil {
@@ -71,7 +75,6 @@ profile_next_frame :: proc(r: ^Renderer) -> bool {
 		p.marks[.Shafts] = timestamps(p.queries, 8, 9)
 		p.marks[.Post] = timestamps(p.queries, 10, 11)
 	}
-	p.recorded = false
 	p.pending = !intrinsics.atomic_load(&r.failed)
 	return p.pending
 }
@@ -80,15 +83,18 @@ mark :: proc(r: ^Renderer, section: Marker) -> ^w.PassTimestampWrites {
 	return &r.profile.marks[section] if r.profile.pending else nil
 }
 
-// Call only after the measured batch. On Metal, resolving timestamps inside
-// the measured command buffer can return samples from the preceding frame.
-read_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
+on_profile_map :: proc "c" (
+	status: w.MapAsyncStatus, message: string, user, unused: rawptr,
+) {
+	state := Profile_Map.Ready if status == .Success else Profile_Map.Failed
+	intrinsics.atomic_store((^Profile_Map)(user), state)
+}
+
+// On Metal a resolve encoded in the measured command buffer can return
+// the previous frame. Only resolve after that submission has completed.
+resolve_profile :: proc(r: ^Renderer) {
 	p := &r.profile
-	if !p.recorded {
-		return
-	}
 	p.recorded = false
-	wait_idle(r)
 	encoder := w.DeviceCreateCommandEncoder(r.device)
 	defer w.CommandEncoderRelease(encoder)
 	w.CommandEncoderResolveQuerySet(encoder, p.queries, 0, STAMP_COUNT, p.resolve, 0)
@@ -97,17 +103,50 @@ read_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
 	defer w.CommandBufferRelease(command)
 	w.RawQueueSubmit(r.queue, 1, &command)
 
-	mapped := false
+	intrinsics.atomic_store(&p.mapping, .Waiting)
 	w.BufferMapAsync(p.readback, {.Read}, 0, TIMING_BYTES, {
-		mode = .AllowSpontaneos, callback = on_map, userdata1 = &mapped,
+		mode = .AllowSpontaneos, callback = on_profile_map, userdata1 = &p.mapping,
 	})
-	wait_idle(r)
-	if !mapped {
-		return
+}
+
+// The frame ring in draw already waits before reusing a slot. Once a full
+// ring has passed, the sampled submission is guaranteed complete. Never
+// block a live frame for counters, and never reuse a buffer being mapped.
+poll_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
+	p := &r.profile
+	if p.recorded && r.submitted - p.recorded_at >= len(r.in_flight) {
+		resolve_profile(r)
 	}
+	switch intrinsics.atomic_load(&p.mapping) {
+	case .Idle, .Waiting:
+		return
+	case .Failed:
+		intrinsics.atomic_store(&p.mapping, .Idle)
+		return
+	case .Ready:
+		// Make the buffer available for the next measurement only after unmapping.
+	}
+	defer intrinsics.atomic_store(&p.mapping, .Idle)
 	defer w.BufferUnmap(p.readback)
 
 	ticks := w.BufferGetConstMappedRangeSlice(p.readback, 0, STAMP_COUNT, u64)
+	return decode_timings(ticks, f64(w.QueueGetTimestampPeriod(r.queue)))
+}
+
+// Synchronous reporting is reserved for the end of an offline benchmark.
+read_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
+	if r.profile.recorded {
+		wait_idle(r)
+		resolve_profile(r)
+	}
+	wait_idle(r)
+	return poll_profile(r)
+}
+
+decode_timings :: proc(ticks: []u64, period: f64) -> (times: Timings, ok: bool) {
+	if len(ticks) != STAMP_COUNT || period <= 0 {
+		return
+	}
 	for i in 0 ..< STAMP_COUNT / 2 {
 		if ticks[2 * i + 1] < ticks[2 * i] {
 			return
@@ -116,7 +155,7 @@ read_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
 	if ticks[0] == 0 || ticks[11] <= ticks[0] {
 		return
 	}
-	scale := f64(w.QueueGetTimestampPeriod(r.queue)) * 1.0e-6
+	scale := period * 1.0e-6
 	times.swarm_ms = f64(ticks[1] - ticks[0]) * scale
 	times.shadow_ms = f64(ticks[3] - ticks[2]) * scale
 	times.scene_ms = f64(ticks[5] - ticks[4]) * scale
@@ -135,13 +174,18 @@ release_profile :: proc(p: ^Profile) {
 		w.BufferRelease(p.resolve)
 	}
 	if p.readback != nil {
+		if intrinsics.atomic_load(&p.mapping) == .Ready {
+			w.BufferUnmap(p.readback)
+		}
 		w.BufferRelease(p.readback)
 	}
 }
 
-finish_sample :: proc(p: ^Profile) {
+finish_sample :: proc(r: ^Renderer) {
+	p := &r.profile
 	if p.pending {
 		p.pending = false
 		p.recorded = true
+		p.recorded_at = r.submitted + 1
 	}
 }

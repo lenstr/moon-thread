@@ -152,13 +152,13 @@ draw :: proc(
 	if surface_view != nil {
 		pipeline := r.window_post if r.window_post != nil else r.post
 		post_pass(r, encoder, surface_view, pipeline, r.frame.post_group, .Post)
-		finish_sample(&r.profile)
+		finish_sample(r)
 	}
 	// The same HDR frame feeds both outputs even on platforms where
 	// swapchain textures cannot be sampled or copied back to the CPU.
 	if surface_view == nil || capture != nil {
 		post_pass(r, encoder, r.frame.output_view, r.post, r.frame.post_group, .Post)
-		finish_sample(&r.profile)
+		finish_sample(r)
 	}
 	if capture != nil {
 		copy_output(r, encoder)
