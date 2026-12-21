@@ -1,5 +1,6 @@
 /.deps/
 /build/
 /assets/*.mesh
+/assets/performance.atlas
 __pycache__/
 .DS_Store

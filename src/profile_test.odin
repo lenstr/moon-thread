@@ -4,7 +4,6 @@ package main
 
 import "core:fmt"
 import "core:mem"
-import "core:sys/posix"
 import "core:testing"
 import sdl "deps:sdl3"
 import "gpu"
@@ -13,13 +12,6 @@ Profile_Route :: struct {
 	name: string,
 	demo: Demo,
 	start: int,
-}
-
-cpu_ns :: proc(clock: posix.Clock) -> u64 {
-	ts: posix.timespec
-	status := posix.clock_gettime(clock, &ts)
-	assert(status == .OK)
-	return u64(ts.tv_sec) * sdl.NS_PER_SECOND + u64(ts.tv_nsec)
 }
 
 measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool {

@@ -13,7 +13,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 MOON = Path("build") / ("moon.exe" if sys.platform == "win32" else "moon")
 OUTPUT = Path("build/checks")
@@ -51,6 +51,33 @@ def shot(name: str, tick: int, *options: str) -> dict[str, Any]:
     if state["tick"] != tick or state["frames"]:
         raise RuntimeError(f"Replay ended on the wrong tick: {state}")
     return state
+
+
+def check_stats(name: str, tick: int, *, atlas: bool = False) -> None:
+    """Only the performance panel may change in a diagnostic still."""
+    options = ["--map"] if atlas else []
+    state = shot(name, tick, *options)
+    stats = shot(f"{name}-stats", tick, "--stats", *options)
+    if any(v != state[k] for k, v in stats.items() if k != "frame_arena_peak"):
+        raise RuntimeError(f"Different replay state with --stats at {name}")
+    with (
+        Image.open(OUTPUT / f"{name}.png") as plain,
+        Image.open(OUTPUT / f"{name}-stats.png") as overlay,
+    ):
+        delta = ImageChops.difference(plain.convert("RGB"), overlay.convert("RGB"))
+        # Bound the panel with a few pixels of tolerance for rounding.
+        bounds = (405, 2, 811, 36) if atlas else (895, 103, 1202, 584)
+        region = delta.crop(bounds).convert("L")
+        if ImageStat.Stat(region).mean[0] < 12:
+            raise RuntimeError(f"Missing performance panel at {name}")
+        delta.paste((0, 0, 0), bounds)
+        if any(delta.convert("L").histogram()[2:]):
+            raise RuntimeError(f"Diagnostics changed the scene at {name}")
+        if not atlas:
+            # The graph contains live data, so compare contrast rather than PNGs.
+            graph = overlay.crop((918, 185, 1176, 221)).convert("L")
+            if ImageStat.Stat(graph).stddev[0] < 10:
+                raise RuntimeError("The live frame-time graph is empty")
 
 
 def check_sound() -> None:
@@ -119,8 +146,8 @@ def main() -> None:
         raise RuntimeError("The manta or the weaver interaction was lost")
     shot("current", 415, "--camera=-155,11,-72,-170,11,-72", "--no-hud")
     shot("gifts", 5400, "--wander", "--map")
-    shot("atlas", 2210, "--map")
-    shot("hud", 117)
+    check_stats("atlas", 2210, atlas=True)
+    check_stats("hud", 117)
     shot("repeat", 600, "--no-hud")
     if (OUTPUT / "repeat.png").read_bytes() != (OUTPUT / "whale.png").read_bytes():
         raise RuntimeError("Two local renders of the same view produced different PNGs")

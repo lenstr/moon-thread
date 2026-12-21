@@ -77,6 +77,9 @@ post_pass :: proc(
 	w.RenderPassEncoderSetPipeline(pass, pipeline)
 	w.RenderPassEncoderSetBindGroup(pass, 0, group)
 	w.RenderPassEncoderDraw(pass, 3, 1, 0, 0)
+	if stage == .Post && r.overlay.count > 0 {
+		draw_overlay(&r.overlay, pass, target != r.frame.output_view)
+	}
 	w.RenderPassEncoderEnd(pass)
 }
 
@@ -138,10 +141,23 @@ draw :: proc(
 	// Offscreen runs don't have a swapchain to throttle submission. Bound
 	// outstanding command buffers and staging copies, including in --bench.
 	slot := &r.in_flight[r.next_slot]
+	wait_start: u64
+	if r.overlay.count > 0 {
+		wait_start = sdl.GetTicksNS()
+	}
 	if slot^ != 0 {
 		w.DevicePoll(r.device, true, slot)
 	}
+	if r.overlay.count > 0 {
+		r.overlay.wait_ns = sdl.GetTicksNS() - wait_start
+	}
 	w.QueueWriteBuffer(r.queue, r.uniforms, 0, uniforms, uint(size))
+	if r.overlay.count > 0 {
+		w.QueueWriteBuffer(
+			r.queue, r.overlay.buffer, 0, &r.overlay.quads[0],
+			uint(r.overlay.count * size_of(Overlay_Quad)),
+		)
+	}
 	encoder := w.DeviceCreateCommandEncoder(r.device)
 	defer w.CommandEncoderRelease(encoder)
 	swarm_pass(r, encoder)
@@ -170,10 +186,16 @@ draw :: proc(
 	r.next_slot = (r.next_slot + 1) % len(r.in_flight)
 	r.submitted += 1
 	if surface_view != nil {
+		if r.overlay.count > 0 {
+			wait_start = sdl.GetTicksNS()
+		}
 		if w.SurfacePresent(r.surface) == .Success {
 			r.presented += 1
 		} else {
 			r.reconfigure = true
+		}
+		if r.overlay.count > 0 {
+			r.overlay.wait_ns += sdl.GetTicksNS() - wait_start
 		}
 	}
 	if capture != nil && !save_frame(r, r.frame.readback, capture) {

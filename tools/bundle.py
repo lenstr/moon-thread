@@ -78,7 +78,14 @@ def build_app(binary: Path, scratch: Path) -> Path:
 
     resources = contents / "Resources"
     assets = ROOT / "assets"
-    for pattern in ("*.mesh", "audio/*.wav", "textures/*.png", "fonts/OFL.txt"):
+    patterns = (
+        "*.mesh",
+        "performance.atlas",
+        "audio/*.wav",
+        "textures/*.png",
+        "fonts/OFL.txt",
+    )
+    for pattern in patterns:
         for asset in assets.glob(pattern):
             target = resources / "assets" / asset.relative_to(assets)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -159,7 +166,8 @@ def main() -> None:
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("The app bundle requires macOS and the Xcode command line tools.")
-    if not args.binary.is_file() or not (ROOT / "assets/hud.mesh").is_file():
+    required = (args.binary, ROOT / "assets/hud.mesh", ROOT / "assets/performance.atlas")
+    if not all(path.is_file() for path in required):
         parser.error("Run mise run build before packaging.")
     subprocess.run(["lipo", args.binary, "-verify_arch", "arm64"], check=True)
     BUILD.mkdir(exist_ok=True)

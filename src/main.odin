@@ -13,7 +13,7 @@ Options :: struct {
 	frame, bench, debug: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
-	inspect, deep, wander, show_map, trace: bool,
+	inspect, deep, wander, show_map, trace, stats: bool,
 	eye, target: V3,
 	window_frames, record: int,
 }
@@ -54,6 +54,8 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			opt.show_map = true
 		case "--trace":
 			opt.trace = true
+		case "--stats":
+			opt.stats = true
 		case "--replay":
 			opt.replay = true
 		case "--headless":
@@ -95,7 +97,7 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	if opt.wander && opt.deep {
 		return
 	}
-	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil) {
+	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil || opt.stats) {
 		return
 	}
 	if opt.shot != nil && (string(opt.shot) == "-" || !opt.headless && opt.window_frames == 0) {
@@ -108,12 +110,18 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 Scratch :: struct {
 	arena: mem.Arena,
 	bytes: [64 * 1024]u8,
+	metrics: Performance,
 }
 
 render :: proc(
 	r: ^gpu.Renderer, g: ^Game, opt: Options, scratch: ^Scratch,
 	capture: cstring = nil, offset: f32 = 0,
 ) -> bool {
+	m := &scratch.metrics
+	start: u64
+	if opt.stats {
+		start = sdl.GetTicksNS()
+	}
 	// Acquire first so the camera sees the new physical size on the very
 	// first frame after moving between a Retina and an external screen.
 	drawable, ok := gpu.acquire(r)
@@ -121,7 +129,16 @@ render :: proc(
 		return false
 	}
 	if r.window != nil && drawable == nil && capture == nil {
+		m.last_frame, m.step_ns = 0, 0
 		return true
+	}
+	acquire_ns, prepare_start: u64
+	if opt.stats {
+		acquire_ns = sdl.GetTicksNS() - start
+		prepare_start = thread_ns()
+		if m.resolution.x != r.width || m.resolution.y != r.height {
+			reset_metrics(m, r, m.period)
+		}
 	}
 	context.temp_allocator = mem.arena_allocator(&scratch.arena)
 	defer free_all(context.temp_allocator)
@@ -133,13 +150,44 @@ render :: proc(
 		frame.light_clip = shadow_camera(opt.target)
 	}
 	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
-	return gpu.draw(r, frame, size_of(Frame), capture, drawable)
+	r.overlay.count = 0
+	if !opt.stats {
+		return gpu.draw(r, frame, size_of(Frame), capture, drawable)
+	}
+	if !g.map_open {
+		sample_gpu(m, r)
+	}
+	if capture != nil {
+		m.summary = summarize_frames(m)
+	}
+	draw_performance(r, m, g.map_open)
+	draw_start := thread_ns()
+	success := gpu.draw(r, frame, size_of(Frame), capture, drawable)
+	draw_time := thread_ns() - draw_start
+	if g.map_open || capture != nil {
+		// Screenshot encoding and a paused atlas never enter the frame graph.
+		m.last_frame = 0
+	} else if success {
+		record_frame(
+			m, sdl.GetTicksNS(), m.step_ns, draw_start - prepare_start,
+			draw_time, acquire_ns + r.overlay.wait_ns,
+		)
+	}
+	m.step_ns = 0
+	return success
 }
 
-step :: proc(g: ^Game, input: Input, replay: bool) {
+step :: proc(g: ^Game, input: Input, replay: bool, metrics: ^Performance = nil) {
 	context.allocator = mem.panic_allocator()
 	context.temp_allocator = mem.panic_allocator()
+	start: u64
+	if metrics != nil {
+		start = thread_ns()
+	}
 	tick(g, pilot(g) if replay else input)
+	if metrics != nil {
+		metrics.step_ns += thread_ns() - start
+	}
 }
 
 // Export the same fixed-step simulation and mixer without a sound device.
@@ -180,9 +228,22 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	g := wakeup()
 	g.demo.deep = opt.deep
 	g.demo.wander = opt.wander
-	for _ in 0 ..< opt.frame {
+	metrics := &scratch.metrics if opt.stats else nil
+	// A diagnostic still uses a real run-up ending at the requested tick.
+	// At the beginning of a dive, fill the missing history at tick zero.
+	history := FRAME_HISTORY + 24 if opt.stats && opt.shot != nil else 0
+	for _ in 0 ..< max(0, history - opt.frame) {
+		if !render(r, &g, opt, scratch) {
+			return false
+		}
+	}
+	for i in 0 ..< opt.frame {
 		leg, old := g.demo.leg, g.book
-		step(&g, {}, opt.replay)
+		measure := opt.frame - i <= history
+		step(&g, {}, opt.replay, metrics if measure else nil)
+		if measure && i + 1 < opt.frame && !render(r, &g, opt, scratch) {
+			return false
+		}
 		if opt.trace && (g.tick % 600 == 0 || leg != g.demo.leg || g.book != old) {
 			fmt.eprintf(
 				"%d leg %d (%5.1f, %5.1f, %5.1f) %v lights %d pearls %d\n",
@@ -206,17 +267,23 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 			}
 		}
 		gpu.wait_idle(r)
+		if opt.stats {
+			_, _ = gpu.read_profile(r)
+			metrics.bench_submission = r.submitted + 1
+		}
 		has_times = gpu.profile_next_frame(r)
 		start := sdl.GetTicksNS()
 		for _ in 0 ..< opt.bench {
-			step(&g, {}, opt.replay)
+			step(&g, {}, opt.replay, metrics)
 			if !render(r, &g, opt, scratch) {
 				return false
 			}
 		}
 		gpu.wait_idle(r)
 		elapsed_ms = f64(sdl.GetTicksNS() - start) / 1e6
-		if has_times {
+		if opt.stats && metrics.bench_times.total_ms > 0 {
+			times = metrics.bench_times
+		} else if has_times {
 			times, has_times = gpu.read_profile(r)
 		}
 	}
@@ -350,6 +417,12 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				if event.key.repeat {
 					continue
 				}
+				if event.key.scancode == .F4 {
+					opt.stats = !opt.stats
+					reset_metrics(&scratch.metrics, r, clock.period)
+					redraw = {}
+					continue
+				}
 				if g.map_open && event.key.scancode != .F2 {
 					atlas_key(&g, event.key.scancode)
 					continue
@@ -433,6 +506,9 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 		}
 		now := sdl.GetTicksNS()
 		refresh_display(&clock, r.window, now, opt.trace)
+		if opt.stats && scratch.metrics.period != clock.period {
+			reset_metrics(&scratch.metrics, r, clock.period)
+		}
 		lag_ticks += min(0.1, f64(now - last) * 1e-9) * TICK_HZ
 		last = now
 		if g.map_open || was_on_map {
@@ -447,7 +523,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				motion.previous = g
 				motion.valid = true
 			}
-			step(&g, input, opt.replay)
+			step(&g, input, opt.replay, &scratch.metrics if opt.stats else nil)
 			ticks += 1
 			input.action = false
 			input.dash = false
@@ -479,6 +555,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			remember_frame(&redraw, &g, now, r.presented > before, r.reconfigure)
 		} else {
 			redraw.idle = true
+			scratch.metrics.last_frame, scratch.metrics.step_ns = 0, 0
 		}
 		if i == opt.window_frames {
 			return true
@@ -518,6 +595,10 @@ run :: proc(opt: Options) -> bool {
 		return false
 	}
 	defer gpu.destroy(&renderer)
+	if (window != nil || opt.stats) && !gpu.setup_overlay(&renderer) {
+		fmt.eprintln("Could not load the performance panel. Run mise run assets.")
+		return false
+	}
 	if !load_world(&renderer) {
 		fmt.eprintln("Invalid or missing scene. Run mise run assets.")
 		return false
@@ -538,7 +619,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
-		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--window-frames=N] [--record=N]")
+		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}
 	when ODIN_OS == .Darwin {

@@ -24,6 +24,8 @@ Renderer :: struct {
 	instance:       w.Instance,
 	surface:        w.Surface,
 	adapter:        w.Adapter,
+	adapter_name:   [64]u8,
+	adapter_length: int,
 	device:         w.Device,
 	queue:          w.Queue,
 	in_flight:      [3]w.SubmissionIndex,
@@ -61,6 +63,7 @@ Renderer :: struct {
 	window_post:    w.RenderPipeline,
 
 	profile:        Profile,
+	overlay:        Overlay,
 	swarm:          Swarm,
 	bloom:          Bloom,
 	bloom_enabled:  bool,
@@ -132,6 +135,7 @@ setup_device :: proc(r: ^Renderer) -> bool {
 	}
 	info, status := w.AdapterGetInfo(r.adapter)
 	if status == .Success {
+		r.adapter_length = copy(r.adapter_name[:], transmute([]u8)info.device)
 		fmt.eprintln("wgpu:", info.device, info.backendType)
 		w.AdapterInfoFreeMembers(info)
 	}
@@ -240,6 +244,7 @@ destroy :: proc(r: ^Renderer) {
 	release_targets(&r.frame)
 	release_bloom(&r.bloom)
 	release_profile(&r.profile)
+	release_overlay(&r.overlay)
 	release_swarm(&r.swarm)
 	if r.world.instances != nil {
 		w.BufferRelease(r.world.instances)

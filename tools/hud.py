@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["fonttools==4.69.1", "mapbox-earcut==2.1.0", "numpy==2.5.5"]
+# dependencies = ["fonttools==4.69.1", "mapbox-earcut==2.1.0", "numpy==2.5.5", "pillow==12.2.0"]
 # ///
 """Bake Russian captions as screen-space meshes. No font or shaping at runtime.
 
@@ -14,6 +14,7 @@ https://github.com/google/fonts/tree/main/ofl/nunito
 """
 
 import json
+import struct
 from math import ceil, cos, hypot, pi, sin, sqrt, tau
 from pathlib import Path
 
@@ -22,6 +23,7 @@ import numpy as np
 from characters import Mesh, Paint
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont
 
 type Point = tuple[float, float]
 type Ring = list[Point]
@@ -606,6 +608,46 @@ def atlas(canvas: Canvas, font: TTFont):
     canvas.polygon([[(0, -8), (5.5, 6), (0, 2), (-5.5, 6)]], PAPER)
 
 
+def performance_atlas() -> None:
+    """Pack changing diagnostic text separately from the fixed game captions."""
+    em = 52
+    font = ImageFont.truetype(ASSETS / "fonts" / "Nunito.ttf", em)
+    font.set_variation_by_axes([720])
+    alphabet = "".join(chr(i) for i in range(32, 127))
+    alphabet += "".join(chr(i) for i in range(ord("А"), ord("я") + 1))
+    alphabet += "Ёё×·"
+    atlas_image = Image.new("L", (1280, 1024))
+    pen = ImageDraw.Draw(atlas_image)
+    glyphs = bytearray()
+    for index, character in enumerate(alphabet):
+        x = index % 16 * 80 + 8
+        y = index // 16 * 80 + 8
+        left, top, right, bottom = font.getbbox(character, anchor="ls")
+        width, height = right - left, bottom - top
+        if width > 64 or height > 64 or y + height > atlas_image.height:
+            raise ValueError(f"Glyph exceeds atlas cell: {character!r}")
+        pen.text((x - left, y - top), character, font=font, anchor="ls", fill=255)
+        glyphs.extend(
+            struct.pack(
+                "<I4H2hf",
+                ord(character),
+                x - 2,
+                y - 2,
+                width + 4,
+                height + 4,
+                left - 2,
+                top - 2,
+                font.getlength(character),
+            )
+        )
+    with (ASSETS / "performance.atlas").open("wb") as stream:
+        stream.write(struct.pack("<4s4I", b"MTA1", *atlas_image.size, em, len(alphabet)))
+        stream.write(glyphs)
+        for scale in (1, 2, 4):
+            size = atlas_image.width // scale, atlas_image.height // scale
+            stream.write(atlas_image.resize(size, Image.Resampling.BOX).tobytes())
+
+
 def main() -> None:
     canvas = Canvas()
     with TTFont(ASSETS / "fonts" / "Nunito.ttf") as font:
@@ -615,6 +657,7 @@ def main() -> None:
         atlas(canvas, font)
     with (ASSETS / "hud.mesh").open("wb") as stream:
         canvas.mesh.write(stream, 630_000)
+    performance_atlas()
 
 
 if __name__ == "__main__":
