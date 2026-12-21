@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#061936">
+    <title>Лунная нить</title>
+    <link rel="icon" href="moon.svg">
+    <link rel="preload" href="Nunito.ttf" as="font" type="font/ttf" crossorigin>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="odin.js"></script>
+    <script defer src="wgpu.js"></script>
+    <script type="module" src="main.js"></script>
+</head>
+<body>
+    <canvas id="ocean" tabindex="-1" aria-label="Лунная нить. Плывите стрелками или WASD. Tab открывает атлас, Esc ставит игру на паузу."></canvas>
+    <main id="menu">
+        <div class="cover">
+            <svg class="crest" viewBox="0 0 220 70" fill="none" aria-hidden="true">
+                <defs>
+                    <linearGradient id="gold" x1="0" y1="0" x2=".4" y2="1">
+                        <stop stop-color="#fffddd"/>
+                        <stop offset="1" stop-color="#f8b96d"/>
+                    </linearGradient>
+                    <path id="star" d="M0-9Q1-1 7 0Q1 1 0 9Q-1 1-7 0Q-1-1 0-9Z"/>
+                </defs>
+                <g stroke="#ffdc99" stroke-width="1.25" stroke-linecap="round">
+                    <path d="M7 39Q27 29 49 34T85 39M135 39Q156 38 171 34T213 39" stroke-dasharray="2 5"/>
+                    <path d="M30 43Q66 39 85 51M135 51Q154 39 190 43"/>
+                </g>
+                <g fill="url(#gold)">
+                    <path d="M112 7a27 27 0 1 0 23 38 24 24 0 0 1-23-38Z"/>
+                    <use href="#star" transform="translate(126 24) scale(1.35)"/>
+                    <use href="#star" transform="translate(61 25) scale(.8)"/>
+                    <use href="#star" transform="translate(159 25) scale(.8)"/>
+                    <use href="#star" transform="translate(21 43) scale(.55)"/>
+                    <use href="#star" transform="translate(199 43) scale(.55)"/>
+                    <circle cx="142" cy="12" r="2"/>
+                    <circle cx="77" cy="16" r="2"/>
+                </g>
+            </svg>
+            <h1>Лунная<br><span>нить</span></h1>
+            <section id="loading" role="status">
+                <progress id="progress" max="1" value="0" aria-label="Загрузка игры"></progress>
+                <p id="stage">Пробуждаем океан…</p>
+            </section>
+            <div class="choices" id="choices" hidden>
+                <button class="primary" id="play" type="button">
+                    <svg width="20" height="22" viewBox="0 0 20 22" fill="currentColor" aria-hidden="true">
+                        <path d="M3 4a2 2 0 0 1 3-1.74l12 7a2 2 0 0 1 0 3.48l-12 7A2 2 0 0 1 3 18Z"/>
+                    </svg>
+                    <span>Начать погружение</span>
+                </button>
+                <button class="secondary" id="help" type="button">
+                    <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                        <rect x="1" y="3" width="22" height="14" rx="3"/>
+                        <path d="M5 7h1m3 0h1m3 0h1m3 0h1M5 10h1m3 0h1m3 0h1m3 0h1M8 13h8"/>
+                    </svg>
+                    Управление
+                </button>
+            </div>
+            <section id="problem" role="alert" hidden>
+                <p id="message"></p>
+                <button class="primary" id="retry" type="button">Попробовать снова</button>
+            </section>
+        </div>
+    </main>
+    <dialog id="guide" aria-labelledby="guide-title">
+        <button id="close" type="button" aria-label="Закрыть подсказки">×</button>
+        <h2 id="guide-title">Управление</h2>
+        <p>Плывите куда захочется. Чтобы зажечь маяк, соберите свет любых трёх мест.</p>
+        <dl>
+            <div><dt>WASD · стрелки</dt><dd>Плыть</dd></div>
+            <div><dt>Пробел · C</dt><dd>Вверх и вниз</dd></div>
+            <div><dt>Shift · Q</dt><dd>Ускорение и рывок</dd></div>
+            <div><dt>Мышь · колесо</dt><dd>Тяните для поворота, крутите колесо для приближения</dd></div>
+            <div><dt>E · Enter</dt><dd>Ответить светом или найти путь</dd></div>
+            <div><dt>Tab</dt><dd>Открыть атлас и остановиться</dd></div>
+            <div><dt>В атласе</dt><dd>Выбрать цель стрелками и Enter или щелчком. X снимает метку</dd></div>
+            <div><dt>V · T</dt><dd>Позвать манту или сменить цвет вязки после открытия</dd></div>
+            <div><dt>P · Shift+P · Alt+P</dt><dd>Лагуна, впадина, свободный маршрут. P вернёт к своей игре</dd></div>
+            <div><dt>H · F</dt><dd>Подсказки и полный экран</dd></div>
+            <div><dt>F1 · F2 · F4</dt><dd>Режим рендера, снимок и статистика</dd></div>
+            <div><dt>R · Esc</dt><dd>Вернуться к раковине или взять паузу</dd></div>
+        </dl>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+    <noscript>Для игры нужны JavaScript, WebAssembly и WebGPU.</noscript>
+</body>
+</html>

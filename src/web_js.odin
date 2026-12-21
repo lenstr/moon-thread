@@ -2,6 +2,7 @@ package main
 
 import "base:runtime"
 import "core:encoding/json"
+import "core:math"
 import "core:mem"
 import "core:strings"
 import "gpu"
@@ -16,15 +17,12 @@ now_ns :: proc() -> u64 {
 	return u64(now_ms() * 1.0e6)
 }
 
-Key :: enum {
-	TAB, ESCAPE, UP, LEFT, DOWN, RIGHT, W, A, S, D, RETURN, E, X,
-}
-
 Browser :: struct {
 	renderer: gpu.Renderer,
 	scratch: Scratch,
-	game: Game,
-	options: Options,
+	using session: Session,
+	keys: [len(Key)]bool,
+	was_on_map: bool,
 }
 
 web: Browser
@@ -33,6 +31,7 @@ main :: proc() {
 	mem.arena_init(&web.scratch.arena, web.scratch.bytes[:])
 	web.game = wakeup()
 	web.options.hud = true
+	web.restore_demo = true
 }
 
 @(export)
@@ -42,6 +41,11 @@ moon_replay :: proc "c" (route, ticks: int, atlas, hud: bool) -> bool {
 		return false
 	}
 	g := &web.game
+	if !web.options.replay {
+		web.manual = g^
+	}
+	web.motion.valid = false
+	web.lag_ticks = 0
 	g^ = wakeup()
 	g.demo.deep = route == 1
 	g.demo.wander = route == 2
@@ -55,6 +59,34 @@ moon_replay :: proc "c" (route, ticks: int, atlas, hud: bool) -> bool {
 	return true
 }
 
+// A still from the real scene behind the menu. It never advances the
+// player's dive or queues the two calls at the start of the game.
+@(export)
+moon_title :: proc "c" (width, height: u32) -> bool {
+	context = runtime.default_context()
+	r := &web.renderer
+	if (r.width != width || r.height != height) && !gpu.set_size(r, width, height) {
+		return false
+	}
+	portrait := f32(width) < f32(height) * 1.12
+	aspect := min(2.4, f32(width) / f32(height))
+	opt := Options{inspect = true, eye = {.65, 1.52, 2.38}, target = {-.42, 1.42, 0}}
+	if portrait {
+		opt.eye.z = 3.9
+		opt.target.y = .56
+	} else {
+		// Keep Lumi to the right of the title across landscape aspect ratios.
+		bearing := math.atan2(opt.eye.x - opt.target.x, opt.eye.z)
+		offset := math.atan(.465 * aspect * math.tan(f32(.45)))
+		opt.target.x = opt.eye.x - opt.eye.z * math.tan(bearing + offset)
+	}
+	g := wakeup()
+	for _ in 0 ..< 117 {
+		step(&g, {}, true)
+	}
+	return render(r, &g, opt, &web.scratch)
+}
+
 @(export)
 moon_render :: proc "c" (width, height: u32) -> bool {
 	context = runtime.default_context()
@@ -62,7 +94,8 @@ moon_render :: proc "c" (width, height: u32) -> bool {
 	if (r.width != width || r.height != height) && !gpu.set_size(r, width, height) {
 		return false
 	}
-	return render(r, &web.game, web.options, &web.scratch)
+	view, offset := sample_motion(&web.motion, &web.game, f32(web.lag_ticks))
+	return render(r, view, web.options, &web.scratch, nil, offset)
 }
 
 // Diagnostic state is serialized only on demand between frames. The browser
@@ -74,7 +107,8 @@ Browser_State :: struct {
 	stitches, lights, pearls, strings, passages, dyes, color: int,
 	manta, riding, crystal: bool,
 	selection, pin: int,
-	map_open, replay, hud, stats: bool,
+	map_open, replay, hud, stats, deep, wander: bool,
+	debug, dash, sonar: int,
 	zoom, yaw, pitch: f32,
 	width, height: u32,
 	submitted, frame_arena_peak, gpu_samples: int,
@@ -98,16 +132,22 @@ moon_state :: proc "c" () -> cstring {
 		manta = g.manta_bond, riding = g.riding, crystal = g.crystal,
 		selection = g.selection, pin = g.pin, map_open = g.map_open,
 		replay = web.options.replay, hud = web.options.hud, stats = web.options.stats,
+		deep = g.demo.deep, wander = g.demo.wander, debug = web.options.debug,
+		dash = g.dash, sonar = g.sonar,
 		zoom = g.radius, yaw = g.yaw, pitch = g.pitch,
 		width = r.width, height = r.height, submitted = r.submitted,
 		frame_arena_peak = web.scratch.arena.peak_used,
 		gpu_samples = m.gpu_samples, gpu_ms = m.timings, frames = m.summary,
 	}
+	return browser_json(snapshot)
+}
+
+browser_json :: proc(value: any) -> cstring {
 	arena: mem.Arena
 	mem.arena_init(&arena, state_storage[:])
 	context.allocator = mem.arena_allocator(&arena)
 	context.temp_allocator = context.allocator
-	data, err := json.marshal(snapshot, {use_enum_names = true})
+	data, err := json.marshal(value, {use_enum_names = true})
 	if err != nil {
 		return nil
 	}

@@ -226,37 +226,27 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	return true
 }
 
-keyboard_movement :: proc(keys: [^]bool) -> V3 {
-	forward := keys[sdl.Scancode.W] || keys[sdl.Scancode.UP]
-	back := keys[sdl.Scancode.S] || keys[sdl.Scancode.DOWN]
-	left := keys[sdl.Scancode.A] || keys[sdl.Scancode.LEFT]
-	right := keys[sdl.Scancode.D] || keys[sdl.Scancode.RIGHT]
-	return {
-		f32(int(right) - int(left)),
-		f32(int(keys[sdl.Scancode.SPACE]) - int(keys[sdl.Scancode.C])),
-		f32(int(back) - int(forward)),
-	}
-}
-
 interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> bool {
-	opt := settings
-	g := wakeup()
+	session := Session{options = settings, game = wakeup()}
+	g := &session.game
+	opt := &session.options
 	g.demo.deep = opt.deep
 	g.demo.wander = opt.wander
 	archive: Archive
 	persistent := !opt.replay && opt.window_frames == 0
 	if persistent {
 		archive = open_archive()
-		reset_dive(&g, archive.saved)
+		reset_dive(g, archive.saved)
 		if !archive.writable {
-			notify(&g, 49, 420)
+			notify(g, 49, 420)
 		}
 	}
 	defer if persistent {
 		close_archive(&archive)
 	}
 	g.map_open = opt.show_map
-	manual := g
+	session.manual = g^
+	session.restore_demo = persistent
 	mixer: Mixer
 	defer stop_sound(&mixer)
 	sound := !opt.silence && start_sound(&mixer)
@@ -277,9 +267,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			elapsed, f64(r.presented) / max(elapsed, 1e-9),
 		)
 	}
-	lag_ticks: f64
-	motion: Motion
-	input: Input
+	input := &session.input
 	grab := false
 	fullscreen := false
 	redraw: Window_Redraw
@@ -315,7 +303,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 					if event.button.down {
 						w, h: i32
 						if sdl.GetWindowSize(r.window, &w, &h) {
-							atlas_click(&g, {event.button.x, event.button.y}, {f32(w), f32(h)})
+							atlas_click(g, {event.button.x, event.button.y}, {f32(w), f32(h)})
 						}
 					}
 				} else {
@@ -329,124 +317,46 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				if event.key.repeat {
 					continue
 				}
-				if event.key.scancode == .F4 {
-					opt.stats = !opt.stats
-					reset_metrics(&scratch.metrics, r, clock.period)
-					redraw = {}
-					continue
-				}
-				if g.map_open && event.key.scancode != .F2 {
-					atlas_key(&g, event.key.scancode)
-					continue
-				}
-				#partial switch event.key.scancode {
-				case .TAB:
-					redraw = {}
-					motion.valid = false
-					if opt.replay && persistent {
-						g = manual
-						opt.replay = false
+				keys := sdl.GetKeyboardState(nil)
+				shift := keys[Key.LSHIFT] || keys[Key.RSHIFT]
+				alt := keys[Key.LALT] || keys[Key.RALT]
+				switch press_key(&session, event.key.scancode, shift, alt) {
+				case .None:
+					if g.map_open {
+						grab = false
 					}
-					g.map_open = true
-					opt.debug = 0
-					grab = false
-					input = {}
-				case .X:
-					set_course(&g, 0)
-				case .ESCAPE:
+				case .Exit:
 					return true
-				case .E, .RETURN:
-					input.action = true
-				case .Q:
-					input.dash = true
-				case .T:
-					if !opt.replay {
-						change_yarn(&g)
-					}
-				case .V:
-					input.ride = true
-				case .R:
-					motion.valid = false
-					if opt.replay && persistent {
-						g = manual
-					}
-					opt.replay = false
-					reset_dive(&g, g.book)
-					notify(&g, 46)
-					input = {}
-					reset_mix(&mixer)
-				case .F:
+				case .Fullscreen:
 					if sdl.SetWindowFullscreen(r.window, !fullscreen) {
 						fullscreen = !fullscreen
 					}
-				case .H:
-					opt.hud = !opt.hud
-				case .M:
+				case .Mute:
 					mixer.muted = !mixer.muted
-				case .F1:
-					opt.debug = (opt.debug + 1) % 5
-				case .F2:
+				case .Capture:
 					save = opt.snapshot
-				case .F3, .P:
-					motion.valid = false
-					opt.replay = !opt.replay
-					if opt.replay {
-						manual = g
-						g = wakeup()
-						keys := sdl.GetKeyboardState(nil)
-						g.demo.deep = keys[sdl.Scancode.LSHIFT] || keys[sdl.Scancode.RSHIFT]
-						g.demo.wander = keys[sdl.Scancode.LALT] || keys[sdl.Scancode.RALT]
-					} else {
-						g = manual
-					}
-					input = {}
+				case .Reset_Audio:
 					reset_mix(&mixer)
+				case .Statistics:
+					reset_metrics(&scratch.metrics, r, clock.period)
+					redraw = {}
 				}
 			}
-		}
-		keys := sdl.GetKeyboardState(nil)
-		input.move = keyboard_movement(keys) if !g.map_open else V3{}
-		input.fast = keys[sdl.Scancode.LSHIFT] || keys[sdl.Scancode.RSHIFT]
-		manual_input := input.move != {} || input.action || input.dash || input.ride ||
-		                input.look != {} || input.zoom != 0
-		if manual_input {
-			if opt.replay && persistent {
-				motion.valid = false
-				g = manual
-			}
-			opt.replay = false
 		}
 		now := sdl.GetTicksNS()
 		refresh_display(&clock, r.window, now, opt.trace)
 		if opt.stats && scratch.metrics.period != clock.period {
 			reset_metrics(&scratch.metrics, r, clock.period)
 		}
-		lag_ticks += min(0.1, f64(now - last) * 1e-9) * TICK_HZ
-		last = now
-		if g.map_open || was_on_map {
-			lag_ticks = 0
-		}
 		smooth := clock.period > 0 && clock.period * TICK_HZ < sdl.NS_PER_SECOND
-		if !smooth || g.map_open {
-			motion.valid = false
-		}
-		for lag_ticks >= 1 {
-			if smooth && lag_ticks < 2 {
-				motion.previous = g
-				motion.valid = true
-			}
-			step(&g, input, opt.replay, &scratch.metrics if opt.stats else nil)
-			ticks += 1
-			input.action = false
-			input.dash = false
-			input.ride = false
-			input.look = {}
-			input.zoom = 0
-			lag_ticks -= 1
-		}
+		ticks += advance_session(
+			&session, sdl.GetKeyboardState(nil), f64(now - last) * 1e-9, smooth, was_on_map,
+			&scratch.metrics if opt.stats else nil,
+		)
+		last = now
 		if !opt.replay && archive.writable && archive.saved != g.book {
 			if !save_journal(&archive, g.book) {
-				notify(&g, 49, 300)
+				notify(g, 49, 300)
 			}
 		}
 		if sound {
@@ -457,14 +367,14 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			save = opt.shot
 		}
 		flags := sdl.GetWindowFlags(r.window)
-		if needs_redraw(&redraw, &g, now, flags, save != nil) {
+		if needs_redraw(&redraw, g, now, flags, save != nil) {
 			schedule_frame(&clock, now)
 			before := r.presented
-			view, offset := sample_motion(&motion, &g, f32(lag_ticks))
-			if !render(r, view, opt, scratch, save, offset) {
+			view, offset := sample_motion(&session.motion, g, f32(session.lag_ticks))
+			if !render(r, view, opt^, scratch, save, offset) {
 				return false
 			}
-			remember_frame(&redraw, &g, now, r.presented > before, r.reconfigure)
+			remember_frame(&redraw, g, now, r.presented > before, r.reconfigure)
 		} else {
 			redraw.idle = true
 			scratch.metrics.last_frame, scratch.metrics.step_ns = 0, 0

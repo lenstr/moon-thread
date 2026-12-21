@@ -50,8 +50,10 @@ def main() -> None:
     install(WEB / "odin.js", (root / "core/sys/wasm/js/odin.js").read_bytes())
     install(WEB / "wgpu.js", (root / "vendor/wgpu/wgpu.js").read_bytes())
     install(WEB / "ODIN-LICENSE.txt", (root / "LICENSE").read_bytes())
+    install(WEB / "Nunito.ttf", Path("assets/fonts/Nunito.ttf").read_bytes())
+    install(WEB / "OFL.txt", Path("assets/fonts/OFL.txt").read_bytes())
     for source in Path("web").iterdir():
-        if source.is_file():
+        if source.suffix in {".html", ".js", ".css", ".svg"}:
             install(WEB / source.name, source.read_bytes())
 
 
