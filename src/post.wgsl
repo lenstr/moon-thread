@@ -23,6 +23,79 @@ fn view_depth(uv: vec2f) -> f32 {
     return 0.055 / max(0.00017, 1. - z * (1.-.055/320.));
 }
 
+// Two contact distances in each of the eight compass directions. Keeping
+// the directions explicit lets the GPU issue independent depth reads.
+fn contact_pair(uv: vec2f, offset: vec2f, depth: f32) -> f32 {
+    let a = depth - view_depth(uv + offset);
+    let b = depth - view_depth(uv + offset * .37);
+    let far = smoothstep(.022, .12, a) * (1. - smoothstep(.20, .77, a));
+    let near = smoothstep(.011, .045, b) * (1. - smoothstep(.06, .27, b));
+    return far + near;
+}
+
+fn contact_light(uv: vec2f, pixel: vec2f, depth: f32, height: f32) -> f32 {
+    // The open-water backdrop is drawn at the far clip plane (320 m).
+    if (depth > 319.9) {
+        return 1.;
+    }
+    let radius = clamp(height * .079 / depth, 2.5, 32.);
+    let x = vec2f(pixel.x * radius, 0.);
+    let y = vec2f(0., pixel.y * radius);
+    let diagonal = pixel * .707106781 * radius;
+    let other = vec2f(-diagonal.x, diagonal.y);
+    let occ = contact_pair(uv, x, depth)
+            + contact_pair(uv, diagonal, depth)
+            + contact_pair(uv, y, depth)
+            + contact_pair(uv, other, depth)
+            + contact_pair(uv, -x, depth)
+            + contact_pair(uv, -diagonal, depth)
+            + contact_pair(uv, -y, depth)
+            + contact_pair(uv, -other, depth);
+    return 1. - .061 * occ;
+}
+
+// The eight bilinear samples on a .68 px ring cover a 3x3 neighbourhood.
+// Each side texel contributes to two diagonal reads and each corner to one.
+// Match both weights with four filtered reads and the existing centre.
+fn edge_color(uv: vec2f, pixel: vec2f, center: vec3f) -> vec3f {
+    const r = .68;
+    const d = r * .707106781;
+    const side = (r + 2. * d * (1. - d)) / 8.;
+    const corner = d * d / 8.;
+    const shift = 2. * corner / (side + 2. * corner);
+    const weight = 4. * corner / (shift * shift);
+    let a = pixel * shift;
+    let b = vec2f(a.x, -a.y);
+    let taps = textureSampleLevel(hdr, linear_filter, uv + a, 0).rgb
+             + textureSampleLevel(hdr, linear_filter, uv - a, 0).rgb
+             + textureSampleLevel(hdr, linear_filter, uv + b, 0).rgb
+             + textureSampleLevel(hdr, linear_filter, uv - b, 0).rgb;
+    let mean = mix(center, taps * .25, weight);
+    let contrast = smoothstep(.035, .38, length(mean - center));
+    return mix(center, mean, .22 * contrast);
+}
+
+// Fixed lens positions in polar coordinates: angle i * 2.399963,
+// radius sqrt((i + .5) / 16). Only the circle of confusion varies per pixel.
+const LENS_DISK = array<vec2f, 16>(
+    vec2f( .176776692,  .000000000),
+    vec2f(-.225772128,  .206825912),
+    vec2f( .034557797, -.393771201),
+    vec2f( .284571588,  .371172488),
+    vec2f(-.522223294, -.092373237),
+    vec2f( .494695038, -.314685285),
+    vec2f(-.165464714,  .615525305),
+    vec2f(-.315563172, -.607593596),
+    vec2f( .684642792,  .250028431),
+    vec2f(-.712255359,  .294010699),
+    vec2f( .343352795, -.733729422),
+    vec2f( .253733546,  .808930933),
+    vec2f(-.764747620, -.443182856),
+    vec2f( .897133231, -.197235793),
+    vec2f(-.547502637,  .778775275),
+    vec2f(-.126492023, -.976089001)
+);
+
 // Sample the presence of light along the camera ray, in world space.
 // A small dither avoids visible terraces when the beam crosses geometry.
 fn shafts(direction: vec3f, distance_to_surface: f32, jitter: f32) -> f32 {
@@ -132,23 +205,8 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
     if (f.state.x > 0) {
         return vec4f(pow(max(center,vec3f(0)),vec3f(1./2.2)),1.);
     }
-    // Local contact occlusion and subpixel contrast reduction at silhouettes.
-    var occ = 0.;
-    var mean = vec3f(0.);
-    let radius = clamp(size.y * .079 / depth, 2.5, 32.);
-    for (var i=0; i<8; i++) {
-        let angle = f32(i)*.785398;
-        let ray = vec2f(cos(angle),sin(angle)) * pixel;
-        let z = view_depth(uv + ray * radius);
-        let diff = depth - z;
-        let near_diff = depth - view_depth(uv + ray * radius*.37);
-        occ += smoothstep(.022,.12,diff) * (1.-smoothstep(.20,.77,diff));
-        occ += smoothstep(.011,.045,near_diff) * (1.-smoothstep(.06,.27,near_diff));
-        mean += textureSampleLevel(hdr,linear_filter,uv+ray*.68,0).rgb;
-    }
-    mean *= .125;
-    let aa = smoothstep(.035,.38,length(mean-center));
-    var albedo = mix(center,mean,.22*aa) * (1.-.061*occ);
+    let contact = contact_light(uv, pixel, depth, size.y);
+    var albedo = edge_color(uv, pixel, center) * contact;
     // Focus on the companion and the witch in the grotto. The lens opens
     // out smoothly as the camera moves into the valley.
     let focus = distance(f.hero.xyz, f.eye_time.xyz);
@@ -160,9 +218,7 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
         var blurred = vec3f(0.);
         var total = 0.;
         for (var i = 0; i < 16; i++) {
-            let angle = f32(i) * 2.399963;
-            let ring = sqrt((f32(i) + .5) / 16.);
-            let point = uv + pixel * vec2f(cos(angle), sin(angle)) * ring * coc * aperture;
+            let point = uv + pixel * LENS_DISK[i] * coc * aperture;
             let c = textureSampleLevel(hdr, linear_filter, point, 0).rgb;
             let w = .82 + min(1.2, max(c.r, max(c.g, c.b)));
             blurred += c * w;
