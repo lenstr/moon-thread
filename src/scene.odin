@@ -303,7 +303,7 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	for i in 0 ..< 1560 {
 		quad(b, 31, {SEA_CENTER.x, 0, SEA_CENTER.y}, SEA_RADIUS, f32(i))
 	}
-	for i in PEARLS ..< MARKS {
+	for i in 0 ..< MARKS {
 		quad(b, 22, {}, 1, f32(i))
 		for j in 0 ..< 49 {
 			quad(b, 23, {}, f32(j), f32(i))

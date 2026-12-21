@@ -189,6 +189,10 @@ destination :: proc(g: ^Game) -> V3 {
 			}
 		}
 	}
+	// The wand can pick up an uncharted pearl even between named sites.
+	if i, d := nearest(g.player, chart.pearls[:], g.pearls[:]); i >= 0 && d < distance {
+		best = chart.pearls[i]
+	}
 	return best
 }
 
@@ -212,6 +216,30 @@ earn :: proc(g: ^Game, site: Site) {
 	g.events += {.Call}
 	pulse(g)
 	notify(g, 40 + int(site), 180)
+}
+
+collect_pearls :: proc(g: ^Game) {
+	for p, i in chart.pearls {
+		if g.pearls[i] || la.length(p - g.player) > 2.25 {
+			continue
+		}
+		g.pearls[i] = true
+		pulse(g)
+		switch tally(g.pearls[:]) {
+		case 3:
+			notify(g, 28, 198)
+		case 6:
+			notify(g, 29, 198)
+		case 12:
+			notify(g, 30, 198)
+		case 24:
+			notify(g, 31, 198)
+		case PEARLS:
+			notify(g, 32, 243)
+		case:
+			notify(g, 27, 105)
+		}
+	}
 }
 
 listen :: proc(g: ^Game) {
@@ -302,6 +330,7 @@ explore :: proc(g: ^Game) {
 			}
 		}
 	}
+	collect_pearls(g)
 	visit_gates(g)
 	listen(g)
 	if g.dash > 0 {
@@ -399,8 +428,9 @@ swim_velocity :: proc(g: ^Game, input: Input, move: V3) -> V3 {
 	}
 	g.dash = max(0, g.dash - 1)
 	g.sonar = max(0, g.sonar - 1)
+	total := tally(g.pearls[:])
 	if input.dash && g.dash == 0 {
-		charges := 1
+		charges := 2 if total >= 3 else 1
 		for &clock in g.recharge[:charges] {
 			if clock == 0 {
 				g.dash = DASH_TICKS
@@ -417,6 +447,12 @@ swim_velocity :: proc(g: ^Game, input: Input, move: V3) -> V3 {
 	}
 
 	speed: f32 = 11.6 if input.fast else 5.2
+	if total >= 6 {
+		speed *= 1.28
+	}
+	if total >= 24 {
+		speed *= 1.17
+	}
 	flow := water_current(g, move)
 	g.lift = flow.y
 	if g.dash > 0 {

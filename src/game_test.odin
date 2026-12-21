@@ -230,6 +230,69 @@ free_swim :: proc(t: ^testing.T) {
 }
 
 @(test)
+pearls_in_open_water :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	for p, i in chart.pearls {
+		testing.expectf(t, la.length(p.xz - SEA_CENTER) < SEA_RADIUS, "Outside boundary: %d", i)
+		testing.expectf(t, p.y - floor_y(p) > .86 && !blocked(p), "Buried: %d at %v", i, p)
+		// Try paths from clear water above the find, including a bend under an arch.
+		arrived := false
+		for j in 0 ..< 25 {
+			a := f32(j) * 2.4
+			radius := f32(j % 7) * 1.24
+			near := p + V3{radius * math.cos(a), .5, radius * math.sin(a)}
+			surface := V3{near.x, 23, near.z}
+			if line_of_sight(surface, near, 0) != near || line_of_sight(near, p, 0) != p {
+				continue
+			}
+			g := wakeup()
+			g.phase = .Swim
+			g.player = near
+			for _ in 0 ..< 160 {
+				delta := p - g.player
+				tick(&g, {move = delta / max(1, la.length(delta))})
+				if g.pearls[i] {
+					arrived = true
+					break
+				}
+			}
+			if arrived {
+				break
+			}
+		}
+		testing.expectf(t, arrived, "No approach to pearl %d at %v", i, p)
+	}
+}
+
+@(test)
+curiosity_rewards :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Home
+	g.velocity = {}
+	swim_velocity(&g, {dash = true}, {1, 0, 0})
+	testing.expect(t, g.dash == DASH_TICKS)
+	g.dash = 0
+	swim_velocity(&g, {dash = true}, {1, 0, 0})
+	testing.expect(t, g.dash == 0)
+	for p, i in chart.pearls {
+		g.player = p
+		collect_pearls(&g)
+		collect_pearls(&g)
+		testing.expect(t, tally(g.pearls[:]) == i + 1)
+		if i == 2 {
+			swim_velocity(&g, {dash = true}, {1, 0, 0})
+			testing.expect(t, g.dash == DASH_TICKS)
+			g.dash = 0
+		}
+	}
+	g.player = {20, 10, 0}
+	testing.expect(t, swim_velocity(&g, {fast = true}, {1, 0, 0}).x > 17)
+	testing.expect(t, prompt(&g) == 32)
+}
+
+@(test)
 order_and_wrong_note :: proc(t: ^testing.T) {
 	g := wakeup()
 	g.phase = .Swim
