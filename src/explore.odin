@@ -397,6 +397,7 @@ spell_near_site :: proc(g: ^Game) {
 			return
 		}
 	}
+	hidden_response(g)
 }
 
 water_current :: proc(g: ^Game, movement: V3) -> V3 {
@@ -499,6 +500,9 @@ prompt :: proc(g: ^Game) -> int {
 	}
 	if g.tick < g.until_tick && (g.banner >= 40 || g.banner == 9) {
 		return g.banner
+	}
+	if id := nearby_giant(g); id != 0 && (g.song_tick == 0 || g.tick - g.song_tick > 310) {
+		return id
 	}
 	if g.tick < g.until_tick {
 		return g.banner

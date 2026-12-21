@@ -385,6 +385,38 @@ journal_round_trip :: proc(t: ^testing.T) {
 }
 
 @(test)
+songs_of_the_two_giants :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	g := wakeup()
+	g.phase = .Swim
+	g.tick = 561
+	g.player = whale_position(f32(g.tick) * TICK) - V3{0, 4, 0}
+	testing.expect(t, prompt(&g) == 57 && !blocked(g.player))
+	tick(&g, {action = true})
+	testing.expect(t, g.whale_song && !g.deep_song && .Whale in g.events)
+	testing.expect(t, prompt(&g) == 141 && g.sonar == SONAR_TICKS)
+	frame: Frame
+	populate_frame(&frame, &g, 1280, 720, 0, true)
+	testing.expect(t, frame.echo.w == 1 && frame.secrets.z == 1)
+	g.tick = 1110
+	g.pulse = 0
+	keeper, _, _ := leviathan_pose(f32(g.tick) * TICK)
+	g.player = keeper + V3{0, 5, 0}
+	testing.expect(t, prompt(&g) == 58 && !blocked(g.player))
+	tick(&g, {action = true})
+	testing.expect(t, g.whale_song && g.deep_song && .Deep in g.events)
+	testing.expect(t, prompt(&g) == 142 && lights(&g) == 0)
+	velocity := swim_velocity(&g, {dash = true}, {0, 0, -1})
+	testing.expect(t, la.length(velocity) > 34)
+	g.shortcuts[0] = true
+	reset_dive(&g, g.book)
+	testing.expect(t, g.whale_song && g.deep_song && g.shortcuts[0])
+	testing.expect(t, g.dash == 0 && g.song_tick == 0 && g.player == wakeup().player)
+}
+
+@(test)
 ocean_boundaries_and_camera :: proc(t: ^testing.T) {
 	if !load_test_reef(t) {
 		return

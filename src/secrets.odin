@@ -17,4 +17,37 @@ leviathan_pose :: proc(t: f32) -> (p: V3, yaw, pitch: f32) {
 	return
 }
 
+nearby_giant :: proc(g: ^Game) -> int {
+	t := f32(g.tick) * TICK
+	if la.length(whale_position(t) - g.player) < 8.2 {
+		return 57
+	}
+	pos, yaw, pitch := leviathan_pose(t)
+	axis := V3{-math.sin(yaw) * math.cos(pitch), math.sin(pitch), -math.cos(yaw) * math.cos(pitch)}
+	delta := g.player - pos
+	if la.length(delta - axis * clamp(la.dot(delta, axis), -9, 9)) < 9 {
+		return 58
+	}
+	return 0
+}
+
+hidden_response :: proc(g: ^Game) {
+	t := f32(g.tick) * TICK
+	switch nearby_giant(g) {
+	case 57:
+		g.echo = whale_position(t)
+		g.events += {.Whale}
+		g.whale_song = true
+		notify(g, 141, 235)
+	case 58:
+		g.echo, _, _ = leviathan_pose(t)
+		g.events += {.Deep}
+		g.deep_song = true
+		notify(g, 142, 235)
+	case:
+		return
+	}
+	g.song_tick = g.tick
+}
+
 WEAVERS :: 4
