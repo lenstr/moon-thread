@@ -1,5 +1,13 @@
+[settings]
+experimental = true
+
 [tools]
 odin = "dev-2026-12"
+pitchfork = "2.39.0"
+
+[daemons.web]
+run = "uv run --script tools/web_server.py"
+ready_output = "http://127.0.0.1:4182/"
 
 [tasks.setup]
 run = "uv run --script tools/prepare.py"
@@ -66,3 +74,16 @@ run = [
 [tasks.web-build]
 depends = ["web-assets"]
 run = "uv run --script tools/web_build.py"
+
+[tasks.web]
+run = [
+    "uv run --script tools/web_build.py --ensure",
+    "mise daemons start web",
+    "uv run --script tools/web_server.py --open",
+]
+
+[tasks.stop]
+run = "mise daemons stop web"
+
+[tasks.logs]
+run = "mise daemons logs web"
