@@ -65,12 +65,18 @@ swarm_reacts_and_rewinds :: proc(t: ^testing.T) {
 	pulse := [4]f32{0, 3, -15, 0.4}
 	testing.expect(t, sample_swarm(&r, staging, base, time, {}, {}))
 	testing.expect(t, sample_swarm(&r, staging, current, time + 1.0 / 60.0, {}, {}))
+	deep, west, east, south: bool
 	for pose, i in base^ {
 		testing.expect(t, pose.xyz != current[i].xyz)
 		testing.expect(t, abs(pose.w) <= 3.1416)
-		testing.expect(t, abs(pose.x) < 14 && abs(pose.y) < 8 && pose.z < -10 && pose.z > -40)
+		testing.expect(t, abs(pose.x) < 160 && pose.y > -65 && pose.y < 24 && abs(pose.z + 72) < 172)
+		deep = deep || pose.y < -41
+		west = west || pose.x < -100
+		east = east || pose.x > 100
+		south = south || pose.z > 40
 	}
 
+	testing.expect(t, deep && west && east && south)
 	testing.expect(t, sample_swarm(&r, staging, current, time, hero, {}))
 	testing.expect(t, current^ != base^)
 	avoidance := new(Fish_Poses)

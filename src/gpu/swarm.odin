@@ -3,7 +3,7 @@ package gpu
 import "base:intrinsics"
 import w "deps:wgpu"
 
-SWARM_COUNT :: 8192
+SWARM_COUNT :: 32 * 1024
 SWARM_BYTES :: SWARM_COUNT * size_of([4]f32)
 SWARM_WORKGROUP :: 64
 #assert(SWARM_COUNT % SWARM_WORKGROUP == 0)
