@@ -13,7 +13,7 @@ Options :: struct {
 	frame, bench, debug: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
-	inspect, deep, show_map, trace: bool,
+	inspect, deep, wander, show_map, trace: bool,
 	eye, target: V3,
 	window_frames, record: int,
 }
@@ -48,6 +48,8 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			opt.inspect = true
 		case "--deep":
 			opt.replay, opt.deep = true, true
+		case "--wander":
+			opt.replay, opt.wander = true, true
 		case "--map":
 			opt.show_map = true
 		case "--trace":
@@ -89,6 +91,9 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 		case:
 			return
 		}
+	}
+	if opt.wander && opt.deep {
+		return
 	}
 	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil) {
 		return
@@ -140,6 +145,7 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	defer os.close(file)
 	g := wakeup()
 	g.demo.deep = opt.deep
+	g.demo.wander = opt.wander
 	SAMPLES :: 44100 / 60
 	for i in 0 ..< opt.frame + opt.record {
 		step(&g, {}, opt.replay)
@@ -161,6 +167,7 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	g := wakeup()
 	g.demo.deep = opt.deep
+	g.demo.wander = opt.wander
 	for _ in 0 ..< opt.frame {
 		leg, old := g.demo.leg, g.book
 		step(&g, {}, opt.replay)
@@ -244,6 +251,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 	opt := settings
 	g := wakeup()
 	g.demo.deep = opt.deep
+	g.demo.wander = opt.wander
 	archive: Archive
 	persistent := !opt.replay && opt.window_frames == 0
 	if persistent {
@@ -355,6 +363,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 						g = wakeup()
 						keys := sdl.GetKeyboardState(nil)
 						g.demo.deep = keys[sdl.Scancode.LSHIFT] || keys[sdl.Scancode.RSHIFT]
+						g.demo.wander = keys[sdl.Scancode.LALT] || keys[sdl.Scancode.RALT]
 					} else {
 						g = manual
 					}
@@ -462,7 +471,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
-		fmt.eprintln("  [--deep] [--map] [--trace] [--window-frames=N] [--record=N]")
+		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}
 	when ODIN_OS == .Darwin {

@@ -106,7 +106,19 @@ def main() -> None:
         report[name] = state
     if report["deep-home"]["phase"] != "Home":
         raise RuntimeError("The second route did not reach the beacon")
+    for name, tick in (
+        ("lanterns", 1250),
+        ("weaver", 1700),
+        ("passage", 2480),
+        ("crystal", 3150),
+        ("harp", 4210),
+        ("manta", 5150),
+    ):
+        report[name] = shot(name, tick, "--wander", "--no-hud")
+    if not report["weaver"]["riding"] or report["passage"]["color"] != 2:
+        raise RuntimeError("The manta or the weaver interaction was lost")
     shot("current", 415, "--camera=-155,11,-72,-170,11,-72", "--no-hud")
+    shot("gifts", 5400, "--wander", "--map")
     shot("atlas", 2210, "--map")
     shot("hud", 117)
     shot("repeat", 600, "--no-hud")
@@ -124,6 +136,21 @@ def main() -> None:
         for item in [*runs, report["trench"]]
     ):
         raise RuntimeError("The benchmark failed to finish the game")
+    tour = run("--width=1920", "--height=1080", "--wander", "--bench=5400")
+    expected = {
+        "phase": "Swim",
+        "lights": 0,
+        "pearls": 5,
+        "manta": True,
+        "riding": True,
+        "crystal": True,
+        "strings": 5,
+        "passages": 1,
+        "dyes": 1,
+    }
+    if any(tour[key] != value for key, value in expected.items()):
+        raise RuntimeError(f"Unexpected discoveries on the free swim: {tour}")
+    report["tour"] = tour
     median = statistics.median(item["ms_per_frame"] for item in runs)
     report["runs"] = runs
     report["median_ms"] = median

@@ -3,10 +3,10 @@ package main
 import "core:math"
 import la "core:math/linalg"
 
-// Two journeys through the same simulation with only the player's controls.
+// Three journeys through the same simulation with only the player's controls.
 // Advancing a waypoint never changes a discovery or an ability.
 Demo :: struct {
-	deep: bool,
+	deep, wander: bool,
 	leg, linger: int,
 }
 
@@ -99,6 +99,9 @@ pilot :: proc(g: ^Game) -> Input {
 	if g.phase == .Home {
 		return {}
 	}
+	if g.demo.wander {
+		return wander(g)
+	}
 	w := trench_route(g) if g.demo.deep else lagoon_route(g)
 	delta := w.position - g.player
 	d := la.length(delta)
@@ -139,4 +142,68 @@ steer :: proc(g: ^Game, delta: V3, target_yaw, view, speed, available: f32) -> I
 		look = look,
 		fast = true,
 	}
+}
+
+Visit :: struct {
+	point: V3,
+	speed: f32,
+	wait: int,
+	press: enum {None, Magic, Ride},
+}
+
+// This journey points away from the beacon. It uses only free exploration,
+// including riding through a portal, diving into the cave and playing the harp.
+TRIP := [?]Visit{
+	{{-2.7, 2.4, 6.7}, 3.2, 0, .None},
+	{{-1, 6, 17}, 5.3, 0, .None},
+	{{-4, 5, 31}, 7.3, 0, .None},
+	{{-36, 15, 28}, 9.2, 0, .None},
+	{{-61, 16, 5}, 10.1, 0, .None},
+	{{-73, 8, 7}, 6.7, 0, .None},
+	{{-80, 4, 16}, 4.2, 95, .Ride},
+	{{-61, 19, 8}, 8.3, 0, .None},
+	{{-77, 13, 45}, 14.8, 24, .Magic},
+	{{-42, 22, 52}, 16.4, 0, .None},
+	{{-39, -4, 61}, 9.3, 0, .None},
+	{{-19, 18, 59}, 10.8, 0, .None},
+	{{3, 17, 58}, 10.9, 0, .None},
+	{{4, 12, 69}, 6.9, 36, .Magic},
+	{{6, 19, -230}, 8.3, 0, .None},
+	{{26, 12, -230}, 12.5, 0, .None},
+	{{26, -21, -220}, 10.9, 0, .Ride},
+	{{26, -21, -201}, 6.1, 39, .Magic},
+	{{26, -24, -182}, 5.2, 0, .None},
+	{{26, 15, -165}, 10.6, 0, .Ride},
+	{{86, 20, -151}, 16.9, 0, .None},
+	{{113, 15, -122}, 13.2, 0, .None},
+	{{122, 4, -94}, 9.2, 0, .Ride},
+	{{104, 4, -94}, 4.6, 0, .None},
+	{{93, 13, -71}, 6.4, 0, .Ride},
+	{{73, 21, -58}, 13.8, 0, .None},
+	{{72, 10, -58}, 7.8, 0, .None},
+	{{72, 21, -58}, 8.5, 0, .None},
+	{{39, 17, -48}, 13.5, 0, .None},
+}
+
+wander :: proc(g: ^Game) -> Input {
+	if g.demo.leg >= len(TRIP) {
+		return {}
+	}
+	w := TRIP[g.demo.leg]
+	delta := w.point - g.player
+	yaw := math.atan2(-delta.x, -delta.z)
+	view := clamp(-math.atan2(delta.y, max(1, la.length(delta.xz))) + .12, -.58, .92)
+	available := f32(18.6) if g.riding else f32(11.6)
+	input := steer(g, delta, yaw, view, w.speed, available)
+	if g.demo.linger > 0 || la.length(delta) < 1.18 {
+		if g.demo.linger < w.wait {
+			g.demo.linger += 1
+			return {}
+		}
+		input.ride = w.press == .Ride
+		input.action = w.press == .Magic
+		g.demo.leg += 1
+		g.demo.linger = 0
+	}
+	return input
 }

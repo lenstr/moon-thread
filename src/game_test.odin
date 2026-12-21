@@ -486,6 +486,44 @@ ocean_boundaries_and_camera :: proc(t: ^testing.T) {
 }
 
 @(test)
+off_the_chart :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	g := wakeup()
+	g.demo.wander = true
+	heard: [Sound]int
+	blocked_ticks := 0
+	for _ in 0 ..< 5400 {
+		step(&g, {}, true)
+		blocked_ticks += int(blocked(g.player))
+		for event in g.events {
+			heard[event] += 1
+		}
+		g.events = {}
+	}
+	testing.expectf(t, g.demo.leg == len(TRIP), "Stuck on leg %d at %v", g.demo.leg, g.player)
+	testing.expectf(t, blocked_ticks == 0, "In rock for %d ticks", blocked_ticks)
+	testing.expect(t, g.phase == .Swim && lights(&g) == 0 && tally(g.pearls[:]) == 5)
+	testing.expect(t, g.manta_bond && g.riding && g.crystal && g.shortcuts[0])
+	testing.expect(t, g.color == 2 && g.dyes[1])
+	testing.expect(t, tally(g.strings[:]) == STRINGS && sonar_duration(&g) == 2 * SONAR_TICKS)
+	for count, id in heard {
+		if id >= .Root {
+			testing.expectf(t, count != 0, "Missing note %v", id)
+		}
+	}
+	reset_dive(&g, g.book)
+	testing.expect(t, g.crystal && g.manta_bond && !g.riding && tally(g.strings[:]) == STRINGS)
+	tick(&g, {ride = true})
+	testing.expect(t, g.riding)
+	rapid := swim_velocity(&g, {fast = true}, {1, 0, 0})
+	tick(&g, {ride = true})
+	regular := swim_velocity(&g, {fast = true}, {1, 0, 0})
+	testing.expect(t, rapid.x > 1.5 * regular.x && !g.riding)
+}
+
+@(test)
 bells_have_distinct_pitches :: proc(t: ^testing.T) {
 	samples: [4096]i16
 	for &sample, i in samples {
