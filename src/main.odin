@@ -203,6 +203,18 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	return true
 }
 
+keyboard_movement :: proc(keys: [^]bool) -> V3 {
+	forward := keys[sdl.Scancode.W] || keys[sdl.Scancode.UP]
+	back := keys[sdl.Scancode.S] || keys[sdl.Scancode.DOWN]
+	left := keys[sdl.Scancode.A] || keys[sdl.Scancode.LEFT]
+	right := keys[sdl.Scancode.D] || keys[sdl.Scancode.RIGHT]
+	return {
+		f32(int(right) - int(left)),
+		f32(int(keys[sdl.Scancode.SPACE]) - int(keys[sdl.Scancode.C])),
+		f32(int(back) - int(forward)),
+	}
+}
+
 interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> bool {
 	opt := settings
 	g := wakeup()
@@ -269,11 +281,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			}
 		}
 		keys := sdl.GetKeyboardState(nil)
-		input.move = {
-			f32(int(keys[sdl.Scancode.D])) - f32(int(keys[sdl.Scancode.A])),
-			f32(int(keys[sdl.Scancode.SPACE])) - f32(int(keys[sdl.Scancode.C])),
-			f32(int(keys[sdl.Scancode.S])) - f32(int(keys[sdl.Scancode.W])),
-		}
+		input.move = keyboard_movement(keys)
 		input.fast = keys[sdl.Scancode.LSHIFT] || keys[sdl.Scancode.RSHIFT]
 		if input.move != {} || input.action || input.look != {} || input.zoom != 0 {
 			opt.replay = false

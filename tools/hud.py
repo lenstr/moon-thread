@@ -30,7 +30,7 @@ PAPER = Paint(0xFFF9E9)
 GOLD = Paint(0xFFDA8C)
 INK = Paint(0x1B2340)
 HINTS = (
-    ("WASD", "Плыть"),
+    ("WASD или стрелки", "Плыть"),
     ("Пробел", "Вверх"),
     ("C", "Вниз"),
     ("ЛКМ", "Обзор"),

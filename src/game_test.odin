@@ -4,7 +4,39 @@ import "core:math"
 import la "core:math/linalg"
 import "core:mem"
 import "core:testing"
+import sdl "deps:sdl3"
 import "gpu"
+
+@(test)
+keyboard_directions :: proc(t: ^testing.T) {
+	held :: proc(codes: ..sdl.Scancode) -> V3 {
+		keys: [512]bool // SDL_SCANCODE_COUNT
+		for code in codes {
+			keys[code] = true
+		}
+		return keyboard_movement(raw_data(keys[:]))
+	}
+
+	bindings := [?]struct {
+		letter, arrow: sdl.Scancode,
+		direction: V3,
+	}{
+		{.W, .UP,    { 0, 0, -1}},
+		{.S, .DOWN,  { 0, 0,  1}},
+		{.A, .LEFT,  {-1, 0,  0}},
+		{.D, .RIGHT, { 1, 0,  0}},
+	}
+	for binding in bindings {
+		testing.expect(t, held(binding.letter) == binding.direction)
+		testing.expect(t, held(binding.arrow) == binding.direction)
+		testing.expect(t, held(binding.letter, binding.arrow) == binding.direction)
+	}
+
+	testing.expect(t, held(.UP, .LEFT) == held(.W, .A))
+	testing.expect(t, held(.W, .RIGHT, .SPACE) == V3{1, 1, -1})
+	testing.expect(t, held(.DOWN, .A, .C) == V3{-1, -1, 1})
+	testing.expect(t, held(.W, .DOWN, .A, .RIGHT) == V3{})
+}
 
 @(test)
 replay_to_observatory :: proc(t: ^testing.T) {
