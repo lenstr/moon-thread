@@ -13,7 +13,7 @@ fn view_depth(uv: vec2f) -> f32 {
     let dim = vec2i(textureDimensions(depth_tex));
     let coord = clamp(vec2i(uv*vec2f(dim)),vec2i(0),dim-1);
     let z = textureLoad(depth_tex, coord, 0);
-    return 0.055 / max(0.00031, 1. - z * (1.-.055/175.));
+    return 0.055 / max(0.00017, 1. - z * (1.-.055/320.));
 }
 
 // Sample the presence of light along the camera ray, in world space.
@@ -25,21 +25,23 @@ fn shafts(direction: vec3f, distance_to_surface: f32, jitter: f32) -> vec3f {
     var column = 0.;
     let phase = .11 + 1.08 * pow(max(dot(direction,SUN),0.),3.);
     for (var i = 0; i < 22; i++) {
-        let d = span * (f32(i)+.35+.30*jitter)/22.;
+        let d = span * (f32(i)+.46+.08*jitter)/22.;
         let p = f.eye_time.xyz + d*direction;
         let plane = p.xz - p.y * SUN.xz / SUN.y;
         let pattern = noise2(plane * vec2f(1.34,.32) + vec2f(.065,-.074)*t);
         let band = smoothstep(.58,.91,pattern);
         let l = f.light_clip * vec4f(p,1.);
         let uv = l.xy * vec2f(.5,-.5)+.5;
-        let visible = textureSampleCompareLevel(shadow_map,compare,uv,l.z-.001);
+        let shadow = textureSampleCompareLevel(shadow_map,compare,uv,l.z-.001);
+        let edge = 1. - smoothstep(.82, .995, max(abs(l.x), abs(l.y)));
+        let visible = mix(1., shadow, edge);
         let beam = p - vec3f(3., 5., -36.);
         let width = .065 + .027 * max(0., beam.y);
         column += exp(-dot(beam.xz, beam.xz) / width) * smoothstep(-.4,.15,beam.y);
         sum += visible * (.05 + 3.21*band*band) * exp(-.046*d);
     }
     let beacon = vec3f(1.21,.47,.11) * (column * span / 22.) * f.goal.w;
-    return vec3f(.031,.37,.93) * (sum*span*.005*phase) + beacon;
+    return water_light() * vec3f(.048,.43,.98) * (sum*span*.0037*phase) + beacon;
 }
 
 @fragment
@@ -77,7 +79,8 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let focus = distance(f.hero.xyz, f.eye_time.xyz);
     let coc = clamp(abs(1. - focus/depth) - .18, 0., 1.);
     let aperture = mix(.0054, .00093, f.linked.w) * size.y;
-    let caption_weight = select(1., 1. - smoothstep(.775, .845, uv.y), f.state.z > 0.);
+    let in_world = smoothstep(.061, .12, uv.y) * (1. - smoothstep(.775, .845, uv.y));
+    let caption_weight = select(1., in_world, f.state.z > 0.);
     if (caption_weight > 0. && coc * aperture > .61) {
         var blurred = vec3f(0.);
         var total = 0.;

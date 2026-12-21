@@ -74,11 +74,6 @@ wakeup :: proc() -> Game {
 	return g
 }
 
-floor_y :: proc(z: f32) -> f32 {
-	t := clamp((-z - 8) / 17, 0, 1)
-	return -7.5 * t * t * (3 - 2 * t)
-}
-
 jelly_pos :: proc(i: int, t: f32) -> V3 {
 	if i < STITCHES {
 		return MOONS[i] + V3{0.32 * math.sin(t * 0.42 + f32(i)), 0.31 * math.sin(t * 1.4 + f32(i)), 0}
@@ -167,32 +162,25 @@ cast_spell :: proc(g: ^Game) {
 
 constrain :: proc(g: ^Game) {
 	p := &g.player
-	grotto := clamp((-p.z - 8) * 0.25, 0, 1)
-	half_width := 2.47 + ease((-p.z - 11) * 0.27) * 4.65
-	p.x = clamp(p.x, -half_width, half_width)
-	p.z = clamp(p.z, -32.2, 1.7)
-	if g.phase == .Waking || g.phase == .Answer {
-		p.z = max(p.z, -2.0)
+	offset := p.xz - SEA_CENTER
+	d := la.length(offset)
+	if d > SEA_RADIUS {
+		edge := SEA_CENTER + offset * (SEA_RADIUS / d)
+		p.x, p.z = edge.x, edge.y
 	}
-	low := floor_y(p.z) + 0.8
-	if math.abs(p.x) > 3.2 {
-		low = max(low, -4.1 + (math.abs(p.x) - 3.2) * 0.52)
+	low := floor_y(p^) + 0.87
+	if la.length(p.xz) < 1.65 {
+		low += 0.41
 	}
-	if p.z > -1.6 {
-		low += 0.47
-	}
-	if la.length(p.xz - BEACON.xz) < 5 {
-		low = max(low, 2.55)
-	}
-	p.y = clamp(p.y, low, 4.5 + 6 * grotto)
+	p.y = clamp(p.y, low, SURFACE_Y - 2)
 }
 
 tick :: proc(g: ^Game, input: Input) {
 	g.tick += 1
 	defer swim_school(g)
 	g.yaw += input.look.x
-	g.pitch = clamp(g.pitch + input.look.y, -0.88, 1.1)
-	g.radius = clamp(g.radius - input.zoom, 1.8, 7.5)
+	g.pitch = clamp(g.pitch + input.look.y, -1.28, 1.34)
+	g.radius = clamp(g.radius - input.zoom, 1.8, 9.4)
 	g.pulse = max(0, g.pulse - TICK * 0.5)
 	if g.tick == g.repeat_tick || g.tick == g.repeat_tick + 23 {
 		g.events += {.Call}
@@ -216,22 +204,12 @@ tick :: proc(g: ^Game, input: Input) {
 	move.y = input.move.y
 	move /= max(1, la.length(move))
 	speed: f32 = 6.8 if input.fast else 3.5
-	g.velocity += (move * speed - g.velocity) * 0.11
-	previous := g.player
-	g.player += g.velocity * TICK
-	constrain(g)
-	// Slide against cliff sides instead of stopping all movement at once.
-	for axis in 0 ..< 3 {
-		delta := g.player[axis] - previous[axis]
-		if delta == 0 {
-			continue
-		}
-		probe := g.player
-		probe[axis] += .35 if delta > 0 else -.35
-		if blocked(probe) {
-			g.player[axis] = previous[axis]
-			g.velocity[axis] = 0
-		}
+	g.velocity += (edge_current(g.player, move * speed) - g.velocity) * 0.11
+	advance(g, TICK)
+	if (g.phase == .Waking || g.phase == .Answer) && la.length(g.player - WAND) > 3.2 {
+		g.phase = .Answer
+		g.pickup_tick = max(1, g.tick)
+		cast_spell(g)
 	}
 	if g.phase == .Waking && la.length(g.player - WAND) < 1.95 && g.tick >= 64 {
 		g.phase = .Answer
@@ -291,4 +269,23 @@ prompt :: proc(g: ^Game) -> int {
 		return 9
 	}
 	unreachable()
+}
+
+advance :: proc(g: ^Game, dt: f32) {
+	for axis in 0 ..< 3 {
+		delta := g.velocity[axis] * dt
+		if delta == 0 {
+			continue
+		}
+		candidate := g.player
+		candidate[axis] += delta
+		probe := candidate
+		probe[axis] += .35 if delta > 0 else -.35
+		if blocked(probe) || blocked(candidate) {
+			g.velocity[axis] = 0
+		} else {
+			g.player = candidate
+		}
+	}
+	constrain(g)
 }

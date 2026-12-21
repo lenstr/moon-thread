@@ -4,9 +4,11 @@ import "base:intrinsics"
 import sdl "deps:sdl3"
 import w "deps:wgpu"
 
-draw_solids :: proc(r: ^Renderer, pass: w.RenderPassEncoder) {
-	if r.opaque_count > 0 {
-		w.RenderPassEncoderDrawIndexed(pass, r.opaque_count, 1, 0, 0, 0)
+draw_solids :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow := false) {
+	draw_landscape(r, pass, shadow)
+	start := r.world.terrain_count
+	if r.opaque_count > start {
+		w.RenderPassEncoderDrawIndexed(pass, r.opaque_count - start, 1, start, 0, 0)
 	}
 	if r.fish_instances > 0 {
 		w.RenderPassEncoderDrawIndexed(
@@ -45,6 +47,8 @@ scene_pass :: proc(r: ^Renderer, encoder: w.CommandEncoder) {
 	w.RenderPassEncoderSetBindGroup(pass, 0, r.scene_group)
 	w.RenderPassEncoderSetPipeline(pass, r.opaque)
 	draw_solids(r, pass)
+	w.RenderPassEncoderSetPipeline(pass, r.nearby)
+	draw_landscape(r, pass, false, true)
 	if r.indices > r.opaque_count {
 		w.RenderPassEncoderSetPipeline(pass, r.translucent)
 		w.RenderPassEncoderDrawIndexed(pass, r.indices - r.opaque_count, 1, r.opaque_count, 0, 0)

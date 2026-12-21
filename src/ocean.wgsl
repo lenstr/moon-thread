@@ -27,6 +27,8 @@ struct Frame {
 @group(0) @binding(9) var compare: sampler_comparison;
 @group(0) @binding(10) var<storage, read> swarm: array<vec4f>;
 
+@group(0) @binding(11) var<storage, read> plants: array<vec4f>;
+
 const WHALE = 22.;
 const LEVIATHAN = 23.;
 const FISH = 24.;
@@ -60,11 +62,27 @@ fn fish_axes(i: u32) -> mat3x3f {
     return mat3x3f(right, cross(back, right), back);
 }
 
+fn plant_rotation(instance: u32) -> mat3x3f {
+    let a = f32(instance) * 2.399963;
+    return mat3x3f(vec3f(cos(a),0.,sin(a)), vec3f(0.,1.,0.), vec3f(-sin(a),0.,cos(a)));
+}
+
 fn deform(v: Vertex, instance: u32) -> vec3f {
     var p = v.p;
     let t = f.eye_time.w;
     let weight = v.data.y;
     let id = v.data.w;
+    if (id > FISH) {
+        let pose = plants[instance];
+        let fade = 1. - smoothstep(42., 67., distance(f.eye_time.xyz, pose.xyz));
+        let phase = .21 * pose.x + .39 * pose.z + 1.56 * t;
+        let delta = pose.xyz - f.hero.xyz;
+        let spread = exp(-.46 * dot(delta, delta));
+        p = plant_rotation(instance) * p;
+        p += weight * vec3f(.16 * sin(phase), 0., .14 * cos(phase * 1.41));
+        p += spread * vec3f(delta.x, -.33, delta.z) * (.26 + .67 * weight);
+        return pose.xyz + p * (pose.w * fade);
+    }
     if (id == 1 && weight < 0) {
         let q = (abs(p.x) - .138) / .06;
         p.y = mix(p.y, .061 + (p.y - .061) * .06 + .009 * q * q, blink(t));
@@ -73,7 +91,10 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         let pose = f.school_position[instance];
         let phase = f.school_motion[instance].w;
         p.x += weight * .18 * sin(p.z * 5.2 - phase);
-        return pose.xyz + fish_axes(instance) * (p * pose.w);
+        let range = abs(pose.xyz - f.hero.xyz);
+        let edge = max(max(range.x, range.z), range.y * 1.5);
+        let fade = select(1., 1. - smoothstep(13., 19.5, edge), instance >= 192u);
+        return pose.xyz + fish_axes(instance) * (p * pose.w * fade);
     }
     if (id == LEVIATHAN) {
         let undulation = sin(t * 1.13 - .46 * p.z);
@@ -135,6 +156,9 @@ fn sprite(v: Vertex) -> vec3f {
     var size = v.data.y;
     var p = v.p;
     if (kind == 12) {
+        // Wrap a volume around the player rather than emitting only in the grotto.
+        let span = vec3f(36., 32., 36.);
+        p += span * round((f.hero.xyz - p) / span);
         p += vec3f(sin(seed + t * .43), sin(seed * 1.83 + t * .66), cos(seed + t * .22)) * .64;
     } else if (kind == 13) {
         let path = f.goal.xyz - f.star.xyz;
@@ -166,10 +190,19 @@ fn sprite(v: Vertex) -> vec3f {
         let origin = mix(f.star.xyz, f.pulse.xyz, age);
         p = origin + radius * vec3f(axis.x, height, axis.y) + vec3f(0, age * age, 0);
         size = (.013 + .072 * fract(seed * .3091)) * f.pulse.w;
-    } else if (kind == 17) {
-        p.x += .33 * sin(seed + .97*t);
-        p.y = -4. + fract(seed * .57243 + t * .040) * 15.;
-        p.z += .22 * cos(seed + t);
+    } else if (kind == 31) {
+        // A handful of curved ribbons of foam along the outer current.
+        // Only the arc around the camera needs particles, even at full zoom.
+        let delta = f.eye_time.xz - p.xz;
+        let layer = floor(seed / 130.);
+        let age = fract(t * .109 + seed / 130.);
+        let a = atan2(delta.y, delta.x + .00001) + (age - .5) * .68;
+        let u = a * 21. + layer * 1.81 - t * .61;
+        let radius = v.data.y + 1.64 * cos(u) + .49 * sin(seed * 4.12);
+        p.x += radius * cos(a);
+        p.z += radius * sin(a);
+        p.y = f.eye_time.y + (layer - 5.5) * 2.67 + 2.04 * sin(u) + .24 * cos(seed);
+        size = .19 * sin(3.14159 * age) * smoothstep(131., 164., length(delta));
     } else if (kind == 18) {
         let pose = swarm[u32(seed)];
         let tangent = vec3f(cos(pose.w), .075 * cos(seed + t), sin(pose.w));
@@ -207,8 +240,18 @@ fn vs_main(v: Vertex, @builtin(instance_index) instance: u32) -> Surface {
         }
         out.p = sprite(v);
     } else {
+        // Hide the swimmer when a wall moves the camera inside her hat.
+        if (v.data.w >= 1. && v.data.w <= 2. && distance(f.hero.xyz, f.eye_time.xyz) < .96) {
+            out.clip = vec4f(0, 0, 2, 1);
+            return out;
+        }
         out.p = deform(v, instance);
-        if (v.data.w == FISH) {
+        if (v.data.w > FISH) {
+            out.n = plant_rotation(instance) * v.n;
+            let col = .5 + .5 * sin(f32(instance) * 39.19);
+            let hue = select(v.tint.brg, v.tint.gbr, (instance & 1u) == 1u);
+            out.tint = vec4f(mix(v.tint.rgb, hue, .57 * col * col), v.tint.a);
+        } else if (v.data.w == FISH) {
             out.n = fish_axes(instance) * v.n;
             let group = instance / 48u;
             if (group % 3u == 1u) {
@@ -252,12 +295,10 @@ fn plankton(v: Surface, d: f32) -> vec4f {
         let alpha = (halo + sparkle) * (.35 + .62 * wave) * f.pulse.w;
         return vec4f(5.2, 2.46, .74, min(1., alpha));
     }
-    if (k == 17) {
-        let rim = exp(-squared((r-.78) * 10.));
-        let glint = exp(-squared(distance(v.uv, vec2f(-.37,.51))*5.));
-        let c = vec3f(.21,.56,.98) * (.17 + rim) + vec3f(1.7,1.3,1.9) * glint;
-        let fade = smoothstep(.82,2.1,d) * exp(-.058*d);
-        return vec4f(c, (.085 * halo + .56*rim + glint) * fade);
+    if (k == 31) {
+        let foam = mix(vec3f(.22, 1.91, 2.16), vec3f(1.38, 2.35, 2.69), wave);
+        let fade = smoothstep(.49, 3.6, d) * (1. - smoothstep(19., 47., d));
+        return vec4f(foam, halo * fade);
     }
     if (k == 18) {
         let flicker = .45 + .40 * sin(v.data.z * .37 + t * 3.1);
@@ -319,18 +360,31 @@ fn visibility(p: vec3f, n: vec3f) -> f32 {
     return mix(1., light / 9., edge);
 }
 
+// The sunlit eastern shelf, the green kelp beds and the trench have very
+// different light fields. The transition depends on depth as well as position.
+fn water_light() -> vec3f {
+    let p = f.eye_time.xyz;
+    let garden = smoothstep(13., 61., p.x) * smoothstep(-103., -50., p.z);
+    let kelp = smoothstep(35., 92., -p.x) * smoothstep(-77., -24., p.z);
+    let dusk = smoothstep(1., 34., -p.y) + .44 * smoothstep(53., 132., -p.z);
+    let upper = vec3f(1.05, 1.24, 1.04) + garden * vec3f(.28, 1.45, .05) + kelp * vec3f(.26, .91, -.24);
+    let twilight = mix(upper, vec3f(1.8,.57,.97), min(1., dusk * .91));
+    return mix(twilight, vec3f(1.2,.09,.19), smoothstep(18., 64., -p.y));
+}
+
 fn deep_color(dir: vec3f) -> vec3f {
     let towards_light = pow(max(dot(dir, SUN), 0.), 10.);
-    let sky = smoothstep(-.26, .85, dir.y);
-    let water = mix(vec3f(.003, .014, .116), vec3f(.013, .25, .71), sky);
-    return water + vec3f(.06, .71, .91) * towards_light;
+    let sky = smoothstep(-.30, .86, dir.y);
+    let water = mix(vec3f(.002, .018, .112), vec3f(.022, .36, .86), sky);
+    return (water + vec3f(.19, .74, .94) * towards_light) * water_light();
 }
 
 fn ocean(color: vec3f, dir: vec3f, d: f32) -> vec3f {
-    let trans = exp(-vec3f(.061, .041, .026) * max(d - 2., 0.));
-    let horizon = exp(-abs(dir.y + .05) * 5.);
-    let veil = deep_color(dir) + vec3f(.006, .078, .225) * horizon * smoothstep(7., 36., d);
-    return color * trans + veil * (1. - trans);
+    let extinction = vec3f(.033, .023, .017) * max(d - 3., 0.) + .000087 * d * d;
+    let trans = exp(-extinction);
+    let horizon = exp(-abs(dir.y + .05) * 4.);
+    let veil = deep_color(dir) + water_light() * vec3f(.008, .067, .163) * horizon * smoothstep(9., 53., d);
+    return mix(color * trans + veil * (1. - trans), deep_color(dir), smoothstep(126., 219., d));
 }
 
 fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
@@ -515,7 +569,7 @@ fn fs_main(v: Surface) -> @location(0) vec4f {
         let direction = normalize(f.forward.xyz + f.forward.w * (v.uv.x * f.right.xyz * f.right.w/f.up.w + v.uv.y * f.up.xyz));
         var sky = deep_color(direction);
         if (direction.y > .18) {
-            let at_surface = f.eye_time.xz + direction.xz * (28. - f.eye_time.y) / direction.y;
+            let at_surface = f.eye_time.xz + direction.xz * (29. - f.eye_time.y) / direction.y;
             let shift = f.eye_time.w * .11;
             let distort = vec2f(noise2(at_surface * .34 + shift), noise2(at_surface * .57 - shift));
             let bent = at_surface + distort * 1.86;
@@ -524,13 +578,32 @@ fn fs_main(v: Surface) -> @location(0) vec4f {
             let rays = pow(max(dot(direction, SUN), 0.), 3.);
             let spikes = noise2(bent * vec2f(.7, 1.41) + shift);
             let ripples = .035 + .51 * caustics * dapple * spikes;
-            sky += vec3f(.47, 1.25, 1.75) * ripples * smoothstep(.24, .81, direction.y) * (.25 + rays);
+            sky += water_light() * vec3f(.47, 1.25, 1.75) * ripples * smoothstep(.24, .81, direction.y) * (.25 + rays);
         }
         return vec4f(sky, 1.);
     }
     let d = distance(f.eye_time.xyz,v.p);
     if (v.data.x>=12) {
         return plankton(v,d);
+    }
+    return shade(v,normalize(f.eye_time.xyz-v.p),d);
+}
+
+// Only the closest cells need a fragment kill. Keep the opaque terrain,
+// actors and schools eligible for early depth rejection.
+@fragment
+fn fs_nearby(v: Surface) -> @location(0) vec4f {
+    let d = distance(f.eye_time.xyz,v.p);
+    // Part the nearest leaves and hanging petals along the shoulder camera.
+    if (v.data.x == 10. || v.data.w > FISH) {
+        let ray = f.hero.xyz - f.eye_time.xyz;
+        let u = clamp(dot(v.p - f.eye_time.xyz, ray) / max(.01, dot(ray, ray)), 0., 1.);
+        let offset = length(v.p - f.eye_time.xyz - u * ray);
+        let cut = 1. - smoothstep(.6, 1.15, offset);
+        let fade = (1. - smoothstep(.71, 1., u)) * cut;
+        if (d < .32 || fade > hash12(floor(v.clip.xy))) {
+            discard;
+        }
     }
     return shade(v,normalize(f.eye_time.xyz-v.p),d);
 }

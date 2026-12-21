@@ -6,7 +6,7 @@ run = "uv run --script tools/prepare.py"
 
 [tasks.assets]
 run = [
-    "uv run --script tools/reef.py",
+    "uv run --script tools/ocean.py",
     "uv run --script tools/characters.py",
     "uv run --script tools/fish.py",
     "uv run --script tools/whale.py",
@@ -19,7 +19,7 @@ depends = ["setup", "assets"]
 run = "uv run --script tools/build.py build"
 
 [tasks.test]
-depends = ["setup"]
+depends = ["setup", "assets"]
 run = "uv run --script tools/build.py test"
 
 [tasks.dev]

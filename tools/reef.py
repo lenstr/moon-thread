@@ -1,8 +1,4 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.12"
-# ///
-"""Bake the reef, seabed and tidal observatory as one indexed, opaque mesh.
+"""Geometry primitives, seabed and tidal observatory for the ocean baker.
 
 Y is up. The hero starts at (0, 1.35, 0), looking down -Z. All variation is
 baked at build time, including plant motion weights and contact darkening.
@@ -124,8 +120,9 @@ class Mesh:
                 self.strip(width, wrap)
 
     def save(self, path: Path):
-        assert self.count <= 900_000
-        assert len(self.indices) <= 3 * 1_400_000
+        # Keep enough space for actors, schools, billboards and UI in the 256 MiB buffer.
+        assert self.count <= 2_800_000, self.count
+        assert len(self.indices) <= 3 * 5_200_000, len(self.indices) // 3
         assert self.indices.itemsize == 4 and max(self.indices) < self.count
         if byteorder != "little":
             self.indices.byteswap()
@@ -218,33 +215,40 @@ def ring(p, radius, thickness, color, normal=(0, 1, 0), material=GOLD, steps=48)
 
 
 def floor_y(x, z):
-    """The middle of the canyon stays clear for free swimming."""
-    terrace = -7.5 * smooth(8, 25, -z)
-    ripple = 0.06 * sin(2.4 * z + 1.3 * sin(1.8 * x)) + 0.035 * cos(4.5 * x + 1.2 * z)
-    return (
-        terrace + ripple + smooth(3.1, 10.2, abs(x)) * (0.78 + 0.55 * sin(x + 0.65 * z))
-    )
+    """Metres relative to the cradle. The mesh also serves as the collision field."""
+    shelf = -7.5 * smooth(8, 25, -z)
+    open_water = smooth(10, 39, abs(x)) + smooth(40, 77, -z) + smooth(8, 31, z)
+    dunes = 2.9 * sin(0.117 * x + 0.6 * sin(0.09 * z)) * cos(0.105 * z)
+    dunes += 1.6 * sin(0.27 * z + 0.15 * x) + 0.7 * cos(0.45 * x - 0.24 * z)
+    basin = -18.4 + dunes - 6.3 * smooth(68, 130, -z)
+    # A shallow shelf, then two steep terraces breaking into the blue hole.
+    basin += 13.4 * exp(-(((x - 71) / 46) ** 2 + ((z + 32) / 39) ** 2))
+    trench = ((x + 4 * sin(0.08 * z)) / 47) ** 2 + ((z + 147) / 63) ** 2
+    basin -= 29 * exp(-1.61 * trench) + 23 * exp(-4.4 * trench)
+    basin -= 7 * exp(-(((x - 86) / 28) ** 2 + ((z + 145) / 23) ** 2))
+    basin += 0.38 * sin(1.13 * z + 0.44 * x)
+    return shelf + min(1.0, open_water) * (basin - shelf)
 
 
 def sand():
     rows = []
-    zs = [10 - i * 0.2 for i in range(116)]
-    zs.extend(-13 - i * 0.6 for i in range(1, 47))
-    # Beyond the aqueduct the floor is visible only through the arches.
-    zs.extend(-40.6 - i * 1.2 for i in range(1, 18))
-    xs = [i * 0.21 for i in range(-48, 49)]
-    outer = [11, 12, 14, 17, 21, 28, 35, 50]
-    for z in zs:
+    # The outer rows stretch below the impassable current, beyond viewing range.
+    apron = [205, 215, 230, 250, 280, 320, 380, 450]
+    axis = [-v for v in reversed(apron)] + list(range(-200, 201)) + apron
+    for v in reversed(axis):
         row = []
-        for x in [-v for v in reversed(outer)] + xs + outer:
-            x_offset = x - 0.43 * sin(z * 0.68)
-            path = exp(-((x_offset / 2.5) ** 2))
-            shelter = exp(-((x / 1.26) ** 2 + (z / 0.85) ** 2))
-            base = mix((0.23, 0.52, 0.68), (1.0, 0.93, 0.83), path)
-            brightness = (1.0 - 0.65 * shelter) * (
-                0.96 + 0.04 * sin(8 * z + cos(x * 3))
+        z = v - 72
+        for x in axis:
+            h = floor_y(x, z)
+            path = exp(-(((x - 0.4 * sin(z * 0.68)) / 2.5) ** 2)) * (
+                1 - smooth(11, 34, abs(z))
             )
-            row.append(((x, floor_y(x, z), z), mul(base, brightness), 0))
+            shelter = exp(-((x / 1.26) ** 2 + (z / 0.85) ** 2))
+            band = 0.5 + 0.27 * sin(x * 0.29 + z * 0.19) + 0.20 * cos(z * 0.36)
+            base = mix((0.2, 0.37, 0.6), (0.62, 0.94, 0.95), band)
+            base = mix(base, (0.18, 0.19, 0.38), smooth(22, 57, -h))
+            tint = mix(base, (1.0, 0.93, 0.83), path)
+            row.append(((x, h, z), mul(tint, 1.0 - 0.65 * shelter), 0))
         rows.append(row)
     mesh.patch(rows, SAND, wrap=False)
 
@@ -331,21 +335,15 @@ def rock(center, size, tint, sides=12, taper=0.3):
 
 
 def cliffs():
+    """Only two buttresses frame the shell. The entire horizon is open."""
     shade = (0.86, 0.93, 1.0)
     for sign in (-1, 1):
-        for i in range(14):
-            z = 7.0 - 1.65 * i
-            h = uniform(2.0, 5.2) + 2.0 * cos(z * 0.7)
-            x = sign * (6.1 + uniform(0, 1.3))
+        for i in range(5):
+            z = 6.1 - 1.96 * i
+            h = uniform(1.3, 3.75)
+            x = sign * (6.6 + uniform(0, 1.3))
             rock((x, h * 0.25, z), (2.5, h * 0.94 + 1.4, 2.33), shade, sides=18)
             rock((x * 0.79, 0.37, z), (1.6, uniform(0.56, 1.65), 1.83), shade, sides=15)
-        for i in range(8):
-            x = sign * (5.6 - 0.15 * i)
-            z = -6.1 + 1.5 * cos(2 * i)
-            rock((x, 1.4 + i * 0.7, z), (1.25, 2.28, 1.65), shade, 16, 0.08)
-    for i in range(13):
-        x = i - 6
-        rock((x, 8.3 - 0.085 * x * x, -6.0), (1.8, 2.64, 1.78), shade, 15, 0.05)
 
 
 def coral(root, size, color, angle, depth=4):
@@ -694,70 +692,22 @@ def rocky_rim(x, top, z, radius):
             bulb(end, (bead, 1.45 * bead, bead), color, LIGHT, 4, emission=4.2)
 
 
-def island(x, top, z, radius, *, flora=True):
-    """A tabletop reef. Narrow buttresses break up the vertical silhouette."""
-    depth = top + 9.0
+def island(x, top, z, radius):
+    base = floor_y(x, z) - 1.2
+    depth = max(0.8, top - base)
     color = rng.choice([(0.69, 0.74, 0.95), (0.75, 0.94, 1.0), (0.66, 0.84, 0.93)])
-    rock((x, top - 0.53 * depth, z), (radius, depth * 0.53, radius), color, 19, 0.11)
-    for i in range(17):
-        angle = tau * i / 17
-        offset = uniform(0.7, 0.96) * radius
-        r = uniform(0.16, 0.36) * radius
-        h = depth * uniform(0.77, 1.04)
-        rock(
-            (x + offset * cos(angle), -9 + h * 0.5, z + offset * sin(angle)),
-            (r, h * 0.51, r),
-            color,
-            7,
-            0.08,
-        )
-    rock((x, top - 0.42, z), (radius * 0.91, 0.45, radius), color, 22, 0.04)
-    pinnacle(
-        (x - radius * 0.23, top - 0.14, z - radius * 0.49),
-        radius * uniform(0.72, 2.55),
-        radius * uniform(0.26, 0.44),
-    )
-    if flora:
-        garden((x - radius * 0.25, top - 0.055, z + radius * 0.27), radius * 0.46)
-        garden((x + radius * 0.36, top - 0.08, z + radius * 0.12), radius * 0.27)
-        rocky_rim(x, top, z, radius)
-
-
-def valley():
-    # Successive terraces follow the drop into the trench. The second row
-    # rises behind gaps in the first, revealing parallax during the descent.
-    for sign in (-1, 1):
-        for i in range(8):
-            z = -13.6 - 4.7 * i + uniform(-1.3, 1.3)
-            x = sign * uniform(9.9, 12.2)
-            top = uniform(-4.2, 0.65) + 1.4 * cos(i * 1.75 + sign)
-            island(x, top, z, uniform(2.15, 3.14))
-            island(
-                x + sign * uniform(5, 9), uniform(0.3, 6.4), z - 2.1, uniform(3.2, 5.2)
-            )
-        for i in range(5):
-            z = -17.5 - i * 4.4
-            island(
-                sign * uniform(4.7, 6.6), uniform(-6.3, -5.0), z, uniform(1.15, 1.85)
-            )
-
-    for i in range(11):
-        x = i * 6.75 - 30.0
-        top = uniform(-2.2, 3.6) + 2.2 * sin(i * 1.64)
-        island(x, top, uniform(-57, -49), uniform(2.8, 4.8))
-    for _ in range(62):
-        x, z = uniform(-55, 55), uniform(-95, -60)
-        pinnacle((x, -9, z), uniform(8, 28), uniform(2.1, 5.6))
+    rock((x, top - depth * 0.51, z), (radius, depth * 0.51, radius), color, 14, 0.11)
+    rock((x, top - 0.42, z), (radius * 0.91, 0.45, radius), color, 16, 0.04)
+    garden((x - radius * 0.25, top - 0.055, z + radius * 0.27), radius * 0.46)
+    rocky_rim(x, top, z, radius)
 
 
 def shelves():
     for sign in (-1, 1):
-        for i in range(10):
+        for i in range(4):
             z = 0.25 - i * 1.56
             x = sign * (4.38 + uniform(-0.31, 0.21))
-            top = uniform(1.65, 3.75)
-            if i >= 7:
-                top -= 1.7
+            top = uniform(1.25, 2.56)
             # A thin overhang above a tapering support.
             rock(
                 (x + 0.56 * sign, top - 1.2, z),
@@ -768,7 +718,7 @@ def shelves():
             )
             rock((x, top - 0.24, z), (1.23, 0.25, 1.09), (0.74, 0.85, 0.92), 16, 0.0)
             garden((x - sign * 0.44, top - 0.068, z), uniform(0.68, 1.36), near=True)
-            if i in (0, 3, 6, 9):
+            if i in (0, 3):
                 feather(
                     (x - sign * 0.7, top - 0.09, z + 0.24), uniform(1.05, 2.15), LILAC
                 )
@@ -783,8 +733,8 @@ def sea_fans():
     for side in (-1, 1):
         for x, y, z, size in (
             (3.68, 2.08, -2.6, 1.41),
-            (3.77, 3.19, -4.25, 1.9),
-            (3.9, 0.9, -9.45, 1.8),
+            (3.77, 1.6, -4.25, 1.8),
+            (6.6, 0.01, -8.45, 1.8),
             (2.27, 0, -0.5, 1.08),
         ):
             base = (side * x, y, z)
@@ -1103,7 +1053,7 @@ def kelp(p, height, angle, tint):
         rows = []
         for i in range(25):
             t = i / 24
-            width = (0.003 + 0.048 * sin(pi * t) ** 0.71) * length
+            width = (0.003 + 0.048 * sin(pi * t) ** 0.71) * min(length, 9.0)
             theta = angle + leaf * 2.4 + t * 2.35
             bend = 0.072 * sin(t * 7 + leaf) * t + lean * t * t
             centre = add(p, mul((bend, t, 0.18 * t * sin(leaf)), length))
@@ -1187,16 +1137,16 @@ def moon_shrine():
 
 
 def back_reef():
-    """Seal the end of the grotto above and below the visible seabed."""
+    """Leave a channel between the shell and the southern ruins."""
     slate = (0.62, 0.71, 0.98)
     for i in range(21):
         a = pi * (i / 20 - 0.5)
         x, z = 6.7 * sin(a), 5.85 + 4.74 * cos(a)
-        height = uniform(5.3, 8.3)
+        if abs(x) < 4.5:
+            continue
+        height = uniform(2.4, 4.15)
         rock((x, height * 0.34, z), (1.61, height * 0.83, 1.66), slate, 17, 0.12)
         rock((x * 0.95, 0.5, z - 0.44), (1.2, 1.04, 1.06), slate, 13)
-        if -4.5 < x < -0.65:
-            continue
         top = uniform(0.79, 3.4)
         rock(
             (x * 0.85, top / 2 - 0.15, z - 1.42),
@@ -1229,7 +1179,7 @@ def back_reef():
         kelp((x * 1.27, floor_y(x * 1.27, -1.47) - 0.04, -1.47), 1.73, 1.51, ICE)
 
 
-def main():
+def lagoon():
     for part in (
         sand,
         cradle,
@@ -1238,7 +1188,6 @@ def main():
         ornament,
         beds,
         shelves,
-        valley,
         skyline,
         sea_fans,
         shell_fragments,
@@ -1246,8 +1195,3 @@ def main():
     ):
         part()
         print(part.__name__, mesh.count, len(mesh.indices) // 3)
-    mesh.save(Path(__file__).resolve().parents[1] / "assets" / "reef.mesh")
-
-
-if __name__ == "__main__":
-    main()

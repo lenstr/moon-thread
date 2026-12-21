@@ -3,19 +3,48 @@ package main
 import "core:math"
 import la "core:math/linalg"
 
-// Static 20 cm cells cover the player volume and maximum zoom distance.
-// Only cliff faces and seabed block the camera. Fronds can cross its path.
-GRID_ORIGIN :: V3{-17, -10, -46}
-GRID_SCALE :: f32(5)
-rock_cells: [290][125][170]bool
+// The terrain is sampled directly from the baked sand. Only rock surfaces
+// occupy 25 cm voxels. A 4 m cube of open water costs just one page index.
+SEA_CENTER :: [2]f32{0, -72}
+SEA_RADIUS :: f32(172)
+SURFACE_Y :: f32(27)
+GRID_ORIGIN :: V3{-192, -92, -264}
+GRID_SCALE :: f32(4)
+Terrain :: struct {
+	sand:  [401][401]f32,
+	pages: [96][32][96]u16,
+	bits:  [65536][64]u64,
+	used:  int,
+}
+terrain: Terrain
 
-cell_address :: proc(p: V3) -> (x, y, z: int, inside: bool) {
+floor_y :: proc(p: V3) -> f32 {
+	u := clamp(p.x + 200, 0, 399.999)
+	v := clamp(p.z + 272, 0, 399.999)
+	x, z := int(u), int(v)
+	dx, dz := u - f32(x), v - f32(z)
+	first := terrain.sand[z][x] * (1 - dx) + terrain.sand[z][x+1] * dx
+	last := terrain.sand[z+1][x] * (1 - dx) + terrain.sand[z+1][x+1] * dx
+	return first * (1 - dz) + last * dz
+}
+
+voxel :: proc(p: V3, create: bool) -> (word: ^u64, mask: u64) {
 	c := (p - GRID_ORIGIN) * GRID_SCALE
-	x, y, z = int(c.x), int(c.y), int(c.z)
-	inside = x >= 0 && x < len(rock_cells[0][0]) &&
-	         y >= 0 && y < len(rock_cells[0]) &&
-	         z >= 0 && z < len(rock_cells)
-	return
+	x, y, z := int(c.x), int(c.y), int(c.z)
+	if x < 0 || x >= 1536 || y < 0 || y >= 512 || z < 0 || z >= 1536 {
+		return
+	}
+	page := &terrain.pages[z >> 4][y >> 4][x >> 4]
+	if page^ == 0 {
+		if !create {
+			return
+		}
+		terrain.used += 1
+		assert(terrain.used < len(terrain.bits))
+		page^ = u16(terrain.used)
+	}
+	cell := (x & 15) + ((y & 15) << 4) + ((z & 15) << 8)
+	return &terrain.bits[page^][cell >> 6], u64(1) << uint(cell & 63)
 }
 
 mark_triangle :: proc(a, b, c: V3) {
@@ -29,45 +58,56 @@ mark_triangle :: proc(a, b, c: V3) {
 		steps := max(1, int(math.ceil(la.length(across) * GRID_SCALE * 1.65)))
 		for j in 0 ..= steps {
 			p := start + across * (f32(j) / f32(steps))
-			x, y, z, inside := cell_address(p)
-			if inside {
-				rock_cells[z][y][x] = true
+			if word, mask := voxel(p, true); word != nil {
+				word^ |= mask
 			}
 		}
 	}
 }
 
 index_reef :: proc(reef: Mesh) {
+	for &v in reef.vertices {
+		if v.data.x != 9 {
+			continue
+		}
+		x, z := int(v.position.x) + 200, int(v.position.z) + 272
+		if x >= 0 && x <= 400 && z >= 0 && z <= 400 {
+			terrain.sand[z][x] = v.position.y
+		}
+	}
 	for i := 0; i < len(reef.solid); i += 3 {
 		a := reef.vertices[reef.solid[i]]
-		if a.data.x != 8 && a.data.x != 9 {
+		if a.data.x != 8 {
 			continue
 		}
 		b := reef.vertices[reef.solid[i+1]]
 		c := reef.vertices[reef.solid[i+2]]
-		x0 := min(a.position.x, b.position.x, c.position.x)
-		x1 := max(a.position.x, b.position.x, c.position.x)
-		z0 := min(a.position.z, b.position.z, c.position.z)
-		z1 := max(a.position.z, b.position.z, c.position.z)
-		if z0 > 12 || z1 < -46 || x0 > 17 || x1 < -17 {
-			continue
+		if la.length(a.position.xz - SEA_CENTER) < SEA_RADIUS + 17 {
+			mark_triangle(a.position, b.position, c.position)
 		}
-		mark_triangle(a.position, b.position, c.position)
 	}
 }
 
 blocked :: proc(p: V3) -> bool {
-	x, y, z, inside := cell_address(p)
-	return inside && rock_cells[z][y][x]
+	word, mask := voxel(p, false)
+	return word != nil && word^ & mask != 0
 }
 
 line_of_sight :: proc(origin, desired: V3, clearance: f32) -> V3 {
 	delta := desired - origin
-	count := 1 + int(la.length(delta) * GRID_SCALE * 1.6)
+	distance := la.length(delta)
+	if distance < .001 {
+		return origin
+	}
+	// A fixed stride keeps the same samples when the camera boom retracts.
+	direction := delta / distance
+	stride :: 1 / (GRID_SCALE * 2.5)
+	count := int(math.ceil(distance / stride))
 	for i in 1 ..= count {
-		p := origin + delta * (f32(i) / f32(count))
-		if blocked(p) {
-			return origin + delta * max(0, f32(i) / f32(count) - clearance / max(.001, la.length(delta)))
+		at := min(distance, f32(i) * stride)
+		p := origin + direction * at
+		if blocked(p) || p.y < floor_y(p) + 0.21 || p.y > SURFACE_Y + 1.6 {
+			return origin + direction * max(0, at - clearance)
 		}
 	}
 	return desired
@@ -76,17 +116,25 @@ line_of_sight :: proc(origin, desired: V3, clearance: f32) -> V3 {
 follow_camera :: proc(
 	f: ^Frame, g: ^Game, side, back: V3, swim, finale: f32, width, height: u32,
 ) {
-	distance := min(g.radius * (0.88 + 0.74 * swim + 0.50 * finale), 9.5)
+	scale := .88 + .92 * swim + .19 * finale
+	distance := min(g.radius * scale, 13.5)
 	offset := side * (0.50 + swim * 0.68) + V3{0, 0.04 + 0.95 * swim, 0}
 	shoulder := min(1, distance / 4.8 + (1 - swim) * .32)
 	aim := line_of_sight(g.player, g.player + shoulder * offset, .19)
 	facing := math.cos(g.pitch) * back + V3{0, math.sin(g.pitch), 0}
 	desired := aim + facing * distance
 	eye := line_of_sight(aim, desired, .26)
-	// Pull the over-the-shoulder offset back in tight corners.
+	// The offset camera can clear a rock while the direct sightline to the
+	// swimmer is obstructed. Retract along the actual sightline in that case.
 	arm := la.length(eye - aim)
-	aim = g.player + (aim - g.player) * ease(arm / 2.45)
-	eye = aim + facing * max(arm, .62)
-	eye.y = max(eye.y, floor_y(eye.z) + 0.25)
-	make_camera(f, eye, aim, width, height, 0.89 + 0.11 * swim, f32(g.tick) * TICK)
+	shoulder_offset := (aim - g.player) * ease(arm / 2.45)
+	eye = line_of_sight(g.player, g.player + shoulder_offset + facing * arm, .23)
+	arm = la.length(eye - g.player)
+	aim = g.player + shoulder_offset * ease(arm / 2.45)
+	if arm < .52 {
+		// When the wall is flush with the player, keep the same viewing
+		// direction and put the eye in the clear water ahead of the wall.
+		aim = eye - facing
+	}
+	make_camera(f, eye, aim, width, height, 0.89 + 0.22 * swim, f32(g.tick) * TICK)
 }

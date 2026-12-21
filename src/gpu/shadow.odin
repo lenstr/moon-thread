@@ -32,18 +32,27 @@ setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
 		return
 	}
 
-	// Only the frame uniforms are required in the depth pass. Binding the
-	// same texture as sampled and writable here would violate WebGPU usage.
-	entry := w.BindGroupLayoutEntry{
-		binding = 0,
-		visibility = {.Vertex},
-		buffer = {type = .Uniform, minBindingSize = UNIFORM_BYTES},
+	// Shadow and colour passes read the same plant placements.
+	entries := [2]w.BindGroupLayoutEntry{
+		{
+			binding = 0,
+			visibility = {.Vertex},
+			buffer = {type = .Uniform, minBindingSize = UNIFORM_BYTES},
+		},
+		{
+			binding = 11,
+			visibility = {.Vertex},
+			buffer = {type = .ReadOnlyStorage, minBindingSize = GARDEN_BYTES},
+		},
 	}
-	group := w.DeviceCreateBindGroupLayout(r.device, &{entries = &entry, entryCount = 1})
+	group := w.DeviceCreateBindGroupLayout(r.device, &{entries = &entries[0], entryCount = len(entries)})
 	defer w.BindGroupLayoutRelease(group)
-	buffer := w.BindGroupEntry{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES}
+	buffers := [2]w.BindGroupEntry{
+		{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES},
+		{binding = 11, buffer = r.world.instances, size = GARDEN_BYTES},
+	}
 	r.shadow.group = w.DeviceCreateBindGroup(r.device, &{
-		label = "Shadow uniforms", layout = group, entries = &buffer, entryCount = 1,
+		label = "Shadow uniforms", layout = group, entries = &buffers[0], entryCount = len(buffers),
 	})
 	layout := make_layout(r.device, group)
 	defer w.PipelineLayoutRelease(layout)
@@ -82,7 +91,7 @@ shadow_pass :: proc(r: ^Renderer, encoder: w.CommandEncoder) {
 		w.RenderPassEncoderSetBindGroup(pass, 0, r.shadow.group)
 		w.RenderPassEncoderSetVertexBuffer(pass, 0, r.vertex_buffer, 0, w.WHOLE_SIZE)
 		w.RenderPassEncoderSetIndexBuffer(pass, r.index_buffer, .Uint32, 0, w.WHOLE_SIZE)
-		draw_solids(r, pass)
+		draw_solids(r, pass, true)
 	}
 	w.RenderPassEncoderEnd(pass)
 }

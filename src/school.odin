@@ -19,6 +19,7 @@ School :: struct {
 	steering: [FISH]V3,
 	phase:    [FISH]f32,
 	scale:    [FISH]f32,
+	tile:     [SCHOOLS]V3,
 	start:    [GRID_X * GRID_Y * GRID_Z]i16,
 	next:     [FISH]i16,
 }
@@ -33,10 +34,10 @@ ROUTES := [SCHOOLS]Route{
 	{{0, 1.61, -12.9}, {4.3, 1.3, 2.45}, .28, -1.02},
 	{{0, 4.26, -16.3}, {5.4, 1.4, 3.78}, .34, 3.12},
 	{{0, 1.00, -20.6}, {4.8, 1.7, 3.46}, -.39, 2.13},
-	{{0, -2.94, -24}, {4.9, 1.42, 3.59}, .41, 5.80},
-	{{0, 5.81, -26.8}, {6.5, 1.70, 2.58}, -.25, 4.07},
-	{{0, 2.31, -30.4}, {5.7, 2.17, 1.92}, .37, 1.84},
-	{{0, 7.60, -21.2}, {6.2, 1.52, 4.17}, .29, -.62},
+	{{-8, -3.2, -11}, {5.4, 1.53, 3.59}, .41, 5.80},
+	{{10, 4.26, 11}, {5.2, 1.70, 2.58}, -.25, 4.07},
+	{{11, 6, -9}, {4.7, 2.17, 1.92}, .37, 1.84},
+	{{-11, 5, 10}, {6.2, 1.52, 4.17}, .29, -.62},
 }
 
 route_sample :: proc(route: Route, time: f32) -> (target, speed: V3) {
@@ -65,11 +66,42 @@ seed_school :: proc(s: ^School) {
 	}
 }
 
-// A one-cell border lets the 3x3x3 lookup run with no edge cases.
+// The last four schools are drawn from a repeating 3D lattice. Their entire
+// pose is recycled only beyond the visible radius. Keep the steering grid
+// bounded even when the swimmer is far from the origin.
+LAGOON_SCHOOLS :: 4
+
+position_schools :: proc(g: ^Game) {
+	s := &g.school
+	for group in LAGOON_SCHOOLS ..< SCHOOLS {
+		route := ROUTES[group]
+		period := V3{39, 26, 39}
+		tile: V3
+		for &v, axis in tile {
+			v = period[axis] * math.round((g.player[axis] - route.center[axis]) / period[axis])
+		}
+		center := route.center + tile
+		floor := floor_y(center)
+		tile.y = clamp(center.y, floor + 3.4, 23.8) - route.center.y
+		shift := tile - s.tile[group]
+		if shift == {} {
+			continue
+		}
+		s.tile[group] = tile
+		for j in 0 ..< SCHOOL_SIZE {
+			i := group * SCHOOL_SIZE + j
+			s.position[i] += shift
+			s.position[i].y = max(s.position[i].y, floor_y(s.position[i]) + .72)
+		}
+	}
+}
+
+// Coordinates wrap in the lookup table, but distances are always measured
+// in world space. A bucket can contain unrelated fish without exerting force.
 school_cell :: proc(p: V3) -> int {
-	x := clamp(int((p.x + 11.6) / CELL_SIZE), 1, GRID_X - 2)
-	y := clamp(int((p.y + 9.0) / CELL_SIZE), 1, GRID_Y - 2)
-	z := clamp(int((p.z + 40.) / CELL_SIZE), 1, GRID_Z - 2)
+	x := int(math.floor(p.x / CELL_SIZE)) & (GRID_X - 1)
+	y := int(math.floor(p.y / CELL_SIZE)) & (GRID_Y - 1)
+	z := int(math.floor(p.z / CELL_SIZE)) & (GRID_Z - 1)
 	return x + GRID_X * (y + GRID_Y * z)
 }
 
@@ -85,13 +117,18 @@ rebuild_grid :: proc(s: ^School) {
 neighbour_force :: proc(s: ^School, i: int) -> V3 {
 	p := s.position[i]
 	cell := school_cell(p)
+	cell_x := cell % GRID_X
+	cell_y := cell / GRID_X % GRID_Y
+	cell_z := cell / (GRID_X * GRID_Y)
 	separate, cohesion, alignment: V3
 	count: f32
 	for z in -1 ..= 1 {
 		for y in -1 ..= 1 {
-			row := cell + GRID_X * (y + GRID_Y * z)
+			plane := (cell_z + z) & (GRID_Z - 1)
+			row := ((cell_y + y) & (GRID_Y - 1)) + GRID_Y * plane
 			for x in -1 ..= 1 {
-				entry := s.start[row+x]
+				column := (cell_x + x) & (GRID_X - 1)
+				entry := s.start[column + GRID_X * row]
 				for entry != 0 {
 					j := int(entry) - 1
 					entry = s.next[j]
@@ -139,11 +176,13 @@ whale_position :: proc(t: f32) -> V3 {
 
 swim_school :: proc(g: ^Game) {
 	s := &g.school
+	position_schools(g)
 	rebuild_grid(s)
 	t := f32(g.tick) * TICK
 	whale := whale_position(t)
 	for route, group in ROUTES {
 		anchor, velocity := route_sample(route, t)
+		anchor += s.tile[group]
 		for j in 0 ..< SCHOOL_SIZE {
 			i := group * SCHOOL_SIZE + j
 			p, v := s.position[i], s.velocity[i]
@@ -163,7 +202,7 @@ swim_school :: proc(g: ^Game) {
 			if blocked(p + v * .48) {
 				force += (anchor - p) * 2.5 - v * 3 + V3{0, 3, 0}
 			}
-			force.y += 8 * max(0, floor_y(p.z) + .5 - p.y)
+			force.y += 8 * max(0, floor_y(p) + .5 - p.y)
 			s.steering[i] = force
 		}
 	}
@@ -172,6 +211,7 @@ swim_school :: proc(g: ^Game) {
 		speed := la.length(v)
 		v *= min(1., 5.20 / max(speed, .001))
 		p += TICK * v
+		p.y = max(floor_y(p) + .27, p.y)
 		s.velocity[i] = v
 		s.phase[i] += TICK * (5.2 + 3.6 * speed)
 		if s.phase[i] > 2 * math.PI {

@@ -35,6 +35,7 @@ Renderer :: struct {
 	samples:        u32,
 	reconfigure:    bool,
 	frame:          Frame_Targets,
+	world:          Landscape,
 
 	uniforms:       w.Buffer,
 	vertex_buffer:  w.Buffer,
@@ -51,6 +52,7 @@ Renderer :: struct {
 	post_layout:    w.BindGroupLayout,
 	post_sampler:   w.Sampler,
 	opaque:         w.RenderPipeline,
+	nearby:         w.RenderPipeline,
 	translucent:    w.RenderPipeline,
 	post:           w.RenderPipeline,
 	window_post:    w.RenderPipeline,
@@ -190,6 +192,11 @@ init :: proc(
 		size = UNIFORM_BYTES,
 		usage = {.Uniform, .CopyDst},
 	})
+	r.world.instances = w.DeviceCreateBuffer(r.device, &{
+		label = "Static plant placements",
+		size = GARDEN_BYTES,
+		usage = {.Storage, .CopyDst},
+	})
 	if !setup_swarm(r) || !setup_pipelines(r, shader, textures) || !setup_bloom(r) {
 		return false
 	}
@@ -231,6 +238,9 @@ destroy :: proc(r: ^Renderer) {
 	release_bloom(&r.bloom)
 	release_profile(&r.profile)
 	release_swarm(&r.swarm)
+	if r.world.instances != nil {
+		w.BufferRelease(r.world.instances)
+	}
 	release_shadow(&r.shadow)
 	release_mesh(r)
 	if r.scene_group != nil {
@@ -245,7 +255,7 @@ destroy :: proc(r: ^Renderer) {
 	if r.uniforms != nil {
 		w.BufferRelease(r.uniforms)
 	}
-	pipelines := [?]w.RenderPipeline{r.opaque, r.translucent, r.post, r.window_post}
+	pipelines := [?]w.RenderPipeline{r.opaque, r.nearby, r.translucent, r.post, r.window_post}
 	for pipeline in pipelines {
 		if pipeline != nil {
 			w.RenderPipelineRelease(pipeline)

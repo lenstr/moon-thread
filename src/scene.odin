@@ -50,7 +50,7 @@ make_camera :: proc(f: ^Frame, eye, target: V3, width, height: u32, fov: f32, ti
 	f.right = {right.x, right.y, right.z, f32(width)}
 	f.up = {up.x, up.y, up.z, f32(height)}
 	f.forward = {forward.x, forward.y, forward.z, math.tan(fov * 0.5)}
-	near, far := f32(0.055), f32(175)
+	near, far := f32(0.055), f32(320)
 	projection: Mat4
 	projection[0, 0] = f32(height) / f32(width) / f.forward.w
 	projection[1, 1] = 1 / f.forward.w
@@ -195,7 +195,7 @@ quad :: proc(b: ^Builder, material: f32, pos: V3, size: f32, seed: f32, solid :=
 	append(indices, base, base+1, base+2, base, base+2, base+3)
 }
 
-assemble :: proc(b: ^Builder, ocean, actors: []byte) -> bool {
+assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> bool {
 	reef_data, actor_data := ocean, actors
 	reef, reef_ok := read_mesh(&reef_data)
 	hero, hero_ok := read_mesh(&actor_data)
@@ -205,11 +205,12 @@ assemble :: proc(b: ^Builder, ocean, actors: []byte) -> bool {
 		return false
 	}
 	reserve(&b.verts, len(reef.vertices) + len(hero.vertices) + len(ray.vertices) +
-	        JELLIES * len(jelly.vertices) + gpu.SWARM_COUNT * 4 + 248000)
+	        JELLIES * len(jelly.vertices) + gpu.SWARM_COUNT * 4 + 500000)
 	reserve(&b.solid, 6 * cap(b.verts))
 	reserve(&b.glass, 6 * len(jelly.vertices) * JELLIES + 200000)
 	index_reef(reef)
 	place(b, reef, 0)
+	gpu.partition(world, b.verts[:], b.solid[:])
 	if !place_file(b, "assets/whale.mesh", WHALE) {
 		return false
 	}
@@ -222,15 +223,13 @@ assemble :: proc(b: ^Builder, ocean, actors: []byte) -> bool {
 	place(b, ray, RAY)
 	place(b, hero, HERO)
 	quad(b, 11, {}, 1, 0, true)
-	for i in 0 ..< 6800 {
+	for i in 0 ..< 4100 {
 		k := f32(i)
-		p := V3{11 * math.sin(k * 83.44), 4 + 9 * math.cos(k * 37.44), -17 + 23 * math.sin(k * 54.23)}
+		p := V3{18 * math.sin(k * 83.44), 16 * math.cos(k * 37.44), 18 * math.sin(k * 54.23)}
 		quad(b, 12, p, 0.007 + 0.02 * math.pow(math.sin(k * 2.76), 8), k)
 	}
-	for i in 0 ..< 420 {
-		k := f32(i)
-		p := V3{5.7 * math.sin(k * 3.84), 0, -16 + 17 * math.cos(k * 4.13)}
-		quad(b, 17, p, 0.014 + 0.044 * math.pow(math.sin(k * 5.23), 4), k)
+	for i in 0 ..< 1560 {
+		quad(b, 31, {SEA_CENTER.x, 0, SEA_CENTER.y}, SEA_RADIUS, f32(i))
 	}
 	for i in 0 ..< gpu.SWARM_COUNT {
 		quad(b, 18, {}, 0.024, f32(i))
@@ -267,6 +266,31 @@ place_file :: proc(b: ^Builder, path: string, id: int) -> bool {
 	return true
 }
 
+load_grove :: proc(b: ^Builder, r: ^gpu.Renderer) -> bool {
+	bytes, err := os.read_entire_file("assets/grove.mesh", context.allocator)
+	if err != nil {
+		return false
+	}
+	defer delete(bytes)
+	data := bytes
+	for &model, i in r.world.models {
+		plant, valid := read_mesh(&data)
+		if !valid || len(plant.glass) > 0 {
+			return false
+		}
+		model = {u32(len(b.solid)), u32(len(plant.solid))}
+		place(b, plant, FISH_ID + 1 + i)
+	}
+	size :: size_of([gpu.SPECIES]u32)
+	if len(data) < size || (len(data) - size) % size_of(V4) != 0 {
+		return false
+	}
+	counts := (^ [gpu.SPECIES]u32)(raw_data(data))^
+	points := data[size:]
+	poses := ([^]V4)(raw_data(points))[:len(points)/size_of(V4)]
+	return gpu.register_plants(r, counts, poses)
+}
+
 load_world :: proc(r: ^gpu.Renderer) -> bool {
 	ocean, err := os.read_entire_file("assets/reef.mesh", context.allocator)
 	if err != nil {
@@ -287,7 +311,7 @@ load_world :: proc(r: ^gpu.Renderer) -> bool {
 	defer delete(b.verts)
 	defer delete(b.solid)
 	defer delete(b.glass)
-	if !assemble(&b, ocean, actors) {
+	if !assemble(&b, &r.world, ocean, actors) {
 		return false
 	}
 	if !place_file(&b, "assets/hud.mesh", 0) {
@@ -303,13 +327,21 @@ load_world :: proc(r: ^gpu.Renderer) -> bool {
 	}
 	end_of_scene := u32(len(b.solid))
 	place(&b, school, FISH_ID)
+	if !load_grove(&b, r) {
+		return false
+	}
 	gpu.upload(r, b.verts[:], b.solid[:], opaque)
 	r.indices = end_of_scene
 	r.fish_first_index = end_of_scene
 	r.fish_index_count = u32(len(school.solid))
 	r.fish_instances = FISH
 	triangles := (end_of_scene + FISH * r.fish_index_count) / 3
-	fmt.eprintln("scene:", len(b.verts), "vertices,", triangles, "triangles")
+	for &cell in r.world.cells {
+		for span, i in cell.plants {
+			triangles += span.count * r.world.models[i].count / 3
+		}
+	}
+	fmt.eprintln("scene:", len(b.verts), "vertices,", triangles, "triangles before culling")
 	return true
 }
 

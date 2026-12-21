@@ -1,0 +1,171 @@
+package gpu
+
+import w "deps:wgpu"
+
+Vec3 :: [3]f32
+Vec4 :: [4]f32
+Matrix :: matrix[4, 4]f32
+GRID :: 18
+TILE_SIZE :: 24
+CELL_COUNT :: GRID * GRID
+SPECIES :: 6
+PLANT_COUNT :: 49152
+GARDEN_BYTES :: PLANT_COUNT * size_of(Vec4)
+
+Range :: struct {
+	first, count: u32,
+}
+
+Cell :: struct {
+	low, high: Vec3,
+	terrain: Range,
+	plants: [SPECIES]Range,
+	view, sun, near, cutaway: bool,
+}
+
+Landscape :: struct {
+	cells: [CELL_COUNT]Cell,
+	models: [SPECIES]Range,
+	terrain_count: u32,
+	instances: w.Buffer,
+}
+
+cell_for :: proc(p: Vec3) -> int {
+	col := clamp(int((p.x + 216) / TILE_SIZE), 0, GRID - 1)
+	row := clamp(int((p.z + 288) / TILE_SIZE), 0, GRID - 1)
+	return col + GRID * row
+}
+
+extend :: proc(c: ^Cell, p: Vec3) {
+	for v, i in p {
+		c.low[i] = min(c.low[i], v)
+		c.high[i] = max(c.high[i], v)
+	}
+}
+
+// Two linear passes at load time. Keep every triangle intact, extending
+// the bounding box even for long bridges that cross several cell borders.
+partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
+	world.terrain_count = u32(len(indices))
+	for &cell in world.cells {
+		cell.low = {1e5, 1e5, 1e5}
+		cell.high = -cell.low
+	}
+	for i := 0; i < len(indices); i += 3 {
+		p := vertices[indices[i]].position
+		cell := &world.cells[cell_for(p)]
+		cell.terrain.count += 3
+		extend(cell, p)
+		extend(cell, vertices[indices[i+1]].position)
+		extend(cell, vertices[indices[i+2]].position)
+	}
+	offset: u32
+	write: [CELL_COUNT]u32
+	for &cell, i in world.cells {
+		cell.terrain.first = offset
+		write[i] = offset
+		offset += cell.terrain.count
+	}
+	sorted := make([]u32, len(indices))
+	defer delete(sorted)
+	for i := 0; i < len(indices); i += 3 {
+		p := vertices[indices[i]].position
+		cursor := &write[cell_for(p)]
+		copy(sorted[cursor^:][:3], indices[i:i+3])
+		cursor^ += 3
+	}
+	copy(indices, sorted)
+}
+
+register_plants :: proc(r: ^Renderer, counts: [SPECIES]u32, plants: []Vec4) -> bool {
+	start := 0
+	// Instances are sorted by species and then tile by the asset baker.
+	for count, species in counts {
+		end := start + int(count)
+		if end > len(plants) {
+			return false
+		}
+		for &cell, id in r.world.cells {
+			first := start
+			for start < end && cell_for(plants[start].xyz) == id {
+				pos := plants[start]
+				extent := Vec3{2.1, 3.1, 2.1} * pos.w
+				extend(&cell, pos.xyz - extent)
+				extend(&cell, pos.xyz + extent)
+				start += 1
+			}
+			cell.plants[species] = {u32(first), u32(start - first)}
+		}
+		if start != end {
+			return false
+		}
+	}
+	if start != len(plants) || start > PLANT_COUNT {
+		return false
+	}
+	w.QueueWriteBuffer(r.queue, r.world.instances, 0, raw_data(plants), uint(start * size_of(Vec4)))
+	return true
+}
+
+// WebGPU NDC uses -w..w on x/y and 0..w on z. Testing the positive
+// support vertex of the box against each plane is sufficient for rejection.
+planes :: proc(m: Matrix) -> [6]Vec4 {
+	rows: [4]Vec4
+	for &row, y in rows {
+		for &v, x in row {
+			v = m[y, x]
+		}
+	}
+	return {
+		rows[3] + rows[0], rows[3] - rows[0],
+		rows[3] + rows[1], rows[3] - rows[1],
+		rows[2], rows[3] - rows[2],
+	}
+}
+
+intersects :: proc(c: ^Cell, clip: [6]Vec4) -> bool {
+	for plane in clip {
+		d := plane.w
+		for i in 0 ..< 3 {
+			d += plane[i] * (c.high[i] + .42 if plane[i] >= 0 else c.low[i] - .42)
+		}
+		if d < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3) {
+	view, sun := planes(camera), planes(light)
+	for &cell in r.world.cells {
+		cell.view = intersects(&cell, view)
+		cell.sun = intersects(&cell, sun)
+		dx := max(0, cell.low.x - eye.x, eye.x - cell.high.x)
+		dz := max(0, cell.low.z - eye.z, eye.z - cell.high.z)
+		distance_squared := dx * dx + dz * dz
+		cell.near = distance_squared < 72 * 72
+		// Maximum arm length plus the shoulder offset and the foliage margin.
+		cell.cutaway = distance_squared < 17 * 17
+	}
+}
+
+draw_landscape :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow: bool, cutaway := false) {
+	for &cell in r.world.cells {
+		if !(cell.sun if shadow else cell.view && cell.cutaway == cutaway) {
+			continue
+		}
+		if cell.terrain.count > 0 {
+			w.RenderPassEncoderDrawIndexed(pass, cell.terrain.count, 1, cell.terrain.first, 0, 0)
+		}
+		if !cell.near {
+			continue
+		}
+		for span, i in cell.plants {
+			if span.count != 0 {
+				model := r.world.models[i]
+				w.RenderPassEncoderDrawIndexed(pass, model.count, span.count, model.first, 0, span.first)
+			}
+		}
+	}
+}

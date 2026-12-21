@@ -67,13 +67,14 @@ make_scene_group :: proc(
 ) -> w.BindGroup {
 	sampler := make_sampler(r.device, .Repeat)
 	defer w.SamplerRelease(sampler)
-	entries := [8]w.BindGroupEntry{
+	entries := [9]w.BindGroupEntry{
 		{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES},
 		{binding = 1, sampler = sampler},
 		{}, {}, {},
 		{binding = 8, textureView = r.shadow.depth},
 		{binding = 9, sampler = r.shadow.pcf},
 		{binding = 10, buffer = r.swarm.poses, size = SWARM_BYTES},
+		{binding = 11, buffer = r.world.instances, size = GARDEN_BYTES},
 	}
 	defer {
 		for entry in entries[2:5] {

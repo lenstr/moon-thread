@@ -18,7 +18,7 @@ make_sampler :: proc(device: w.Device, address: w.AddressMode) -> w.Sampler {
 }
 
 make_bindings :: proc(r: ^Renderer, post: bool) -> w.BindGroupLayout {
-	entries := [8]w.BindGroupLayoutEntry{
+	entries := [9]w.BindGroupLayoutEntry{
 		{
 			binding = 0,
 			visibility = {.Vertex, .Fragment},
@@ -40,6 +40,11 @@ make_bindings :: proc(r: ^Renderer, post: bool) -> w.BindGroupLayout {
 			binding = 10,
 			visibility = {.Vertex},
 			buffer = {type = .ReadOnlyStorage, minBindingSize = SWARM_BYTES},
+		},
+		{
+			binding = 11,
+			visibility = {.Vertex},
+			buffer = {type = .ReadOnlyStorage, minBindingSize = GARDEN_BYTES},
 		},
 	}
 	count :: 3
@@ -68,7 +73,7 @@ make_layout :: proc(device: w.Device, group: w.BindGroupLayout) -> w.PipelineLay
 	})
 }
 
-Scene_Phase :: enum {Opaque, Translucent, Shadow}
+Scene_Phase :: enum {Opaque, Nearby, Translucent, Shadow}
 
 make_scene_pipeline :: proc(
 	r: ^Renderer, module: w.ShaderModule, layout: w.PipelineLayout, phase: Scene_Phase,
@@ -99,7 +104,15 @@ make_scene_pipeline :: proc(
 	fragment := w.FragmentState{
 		module = module, entryPoint = "fs_main", targetCount = 1, targets = &target,
 	}
-	labels := [Scene_Phase]string{.Opaque = "Opaque", .Translucent = "Translucent", .Shadow = "Shadow"}
+	if phase == .Nearby {
+		fragment.entryPoint = "fs_nearby"
+	}
+	labels := [Scene_Phase]string{
+		.Opaque = "Opaque",
+		.Nearby = "Nearby reef",
+		.Translucent = "Translucent",
+		.Shadow = "Shadow",
+	}
 	return w.DeviceCreateRenderPipeline(r.device, &{
 		label = labels[phase],
 		layout = layout,
@@ -160,6 +173,7 @@ setup_pipelines :: proc(r: ^Renderer, shader: string, textures: [3]cstring) -> b
 	if intrinsics.atomic_load(&r.failed) {
 		return false
 	}
+	r.nearby = make_scene_pipeline(r, module, scene_layout, .Nearby)
 	r.translucent = make_scene_pipeline(r, module, scene_layout, .Translucent)
 	setup_shadow(r, module, strings.contains(shader, "fn vs_shadow"))
 	r.post_layout = make_bindings(r, true)

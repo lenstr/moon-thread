@@ -3,6 +3,7 @@ package main
 import "core:math"
 import la "core:math/linalg"
 import "core:mem"
+import "core:os"
 import "core:testing"
 import sdl "deps:sdl3"
 import "gpu"
@@ -110,7 +111,7 @@ bounded_simulation_and_frame_storage :: proc(t: ^testing.T) {
 		step(&g, {move = {1, -1, -1}, fast = true, look = {0.003, -0.02}}, i < 1800)
 		f := new(Frame, context.temp_allocator)
 		populate_frame(f, &g, 1280, 720, 0, true)
-		valid := g.player.y >= floor_y(g.player.z) && la.length(g.velocity) < 6.81
+		valid := g.player.y >= floor_y(g.player) && la.length(g.velocity) < 6.81
 		valid = valid && f.forward.w > 0 && !math.is_nan(f.world_clip[0, 0])
 		testing.expect(t, valid)
 		free_all(context.temp_allocator)
@@ -150,7 +151,6 @@ sound_mix :: proc(t: ^testing.T) {
 	testing.expect(t, m.out == {})
 }
 
-
 @(test)
 school_scatter :: proc(t: ^testing.T) {
 	still := wakeup()
@@ -179,6 +179,9 @@ school_scatter :: proc(t: ^testing.T) {
 
 @(test)
 free_swim :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
 	g := wakeup()
 	for _ in 0 ..< 78 {
 		step(&g, {}, false)
@@ -218,5 +221,41 @@ bells_have_distinct_pitches :: proc(t: ^testing.T) {
 		testing.expect(t, one.voices == split.voices)
 		testing.expect(t, one.out[959] == split.out[224] && one.out[959] != 0)
 		last = one.voices[2].cursor
+	}
+}
+
+// Always use the authored collision geometry for the two reference journeys.
+// The built-in CPU test runner uses a single thread.
+load_test_reef :: proc(t: ^testing.T) -> bool {
+	if terrain.used != 0 {
+		return true
+	}
+	bytes, err := os.read_entire_file("assets/reef.mesh", context.allocator)
+	if !testing.expect(t, err == nil) {
+		return false
+	}
+	defer delete(bytes)
+	data := bytes
+	reef, ok := read_mesh(&data)
+	if !testing.expect(t, ok) {
+		return false
+	}
+	index_reef(reef)
+	return testing.expect(t, terrain.used > 0 && terrain.used < len(terrain.bits))
+}
+
+@(test)
+outer_current :: proc(t: ^testing.T) {
+	for angle in 0 ..< 72 {
+		a := 2 * math.PI * f32(angle) / 72
+		outward := V3{math.sin(a), 0, math.cos(a)}
+		center := V3{SEA_CENTER.x, 0, SEA_CENTER.y}
+		start := center + outward * (SEA_RADIUS - 12)
+		edge := center + outward * SEA_RADIUS
+		fast := outward * 34.5
+		testing.expect(t, edge_current(start, fast) == fast)
+		testing.expect(t, la.dot(edge_current(edge, fast), outward) < 0)
+		testing.expect(t, la.dot(edge_current(edge, -fast), outward) < -34)
+		testing.expect(t, edge_current(edge, {0, 5, 0}).y == 5)
 	}
 }
