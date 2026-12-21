@@ -650,12 +650,25 @@ fn visibility(p: vec3f, n: vec3f) -> f32 {
     let l = f.light_clip * vec4f(p + n * .013, 1.);
     let uv = l.xy * vec2f(.5, -.5) + .5;
     let edge = 1. - smoothstep(.90, .998, max(abs(l.x), abs(l.y)));
-    var light = 0.;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            light += textureSampleCompareLevel(shadow_map, compare, uv + vec2f(f32(x), f32(y)) / 2048., l.z - 0.00028);
-        }
+    if (edge == 0.) {
+        return 1.;
     }
+    // Three adjacent bilinear comparisons give four texel weights along
+    // each axis: (1 - t, 1, 1, t). Fold each pair into one filtered lookup.
+    let size = vec2f(textureDimensions(shadow_map));
+    let texel = uv * size - .5;
+    let center = floor(texel) + .5;
+    let t = fract(texel);
+    let left = 2. - t;
+    let right = 1. + t;
+    let a = (center - 1. + 1. / left) / size;
+    let b = (center + 1. + t / right) / size;
+    let z = l.z - .00028;
+    let lo = textureSampleCompareLevel(shadow_map, compare, a, z) * left.x
+           + textureSampleCompareLevel(shadow_map, compare, vec2f(b.x, a.y), z) * right.x;
+    let hi = textureSampleCompareLevel(shadow_map, compare, vec2f(a.x, b.y), z) * left.x
+           + textureSampleCompareLevel(shadow_map, compare, b, z) * right.x;
+    let light = lo * left.y + hi * right.y;
     return mix(1., light / 9., edge);
 }
 
