@@ -1,0 +1,5 @@
+/.deps/
+/build/
+/assets/*.mesh
+__pycache__/
+.DS_Store

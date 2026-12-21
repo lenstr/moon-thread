@@ -1,0 +1,43 @@
+[tools]
+odin = "dev-2026-12"
+
+[tasks.setup]
+run = "uv run --script tools/prepare.py"
+
+[tasks.assets]
+run = [
+    "uv run --script tools/reef.py",
+    "uv run --script tools/characters.py",
+    "uv run --script tools/fish.py",
+    "uv run --script tools/whale.py",
+    "uv run --script tools/leviathan.py",
+    "uv run --script tools/hud.py",
+]
+
+[tasks.build]
+depends = ["setup", "assets"]
+run = "uv run --script tools/build.py build"
+
+[tasks.test]
+depends = ["setup"]
+run = "uv run --script tools/build.py test"
+
+[tasks.dev]
+depends = ["build"]
+run = "build/moon"
+
+[tasks.test-gpu]
+depends = ["setup"]
+run = "uv run --script tools/build.py test-gpu"
+
+[tasks.verify]
+depends = ["build", "test", "test-gpu"]
+run = "uv run --script tools/verify.py"
+
+[tasks.film]
+depends = ["build"]
+run = "uv run --script tools/film.py"
+
+[tasks.app]
+depends = ["build"]
+run = "uv run --script tools/bundle.py"

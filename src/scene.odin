@@ -1,0 +1,325 @@
+package main
+
+import "core:fmt"
+import "core:math"
+import la "core:math/linalg"
+import "core:os"
+import "gpu"
+
+HERO :: 1
+STAFF :: 2
+RAY :: 3
+JELLY_START :: 4
+WHALE :: JELLY_START + JELLIES
+LEVIATHAN :: WHALE + 1
+OBJECTS :: LEVIATHAN + 1
+FISH_ID :: OBJECTS
+
+// Frame layout shared with ocean.wgsl. All members start on a vec4 boundary.
+Frame :: struct {
+	world_clip: Mat4,
+	eye_time:   V4,
+	right:      V4,
+	up:         V4,
+	forward:    V4,
+	hero:       V4,
+	star:       V4,
+	goal:       V4,
+	pulse:      V4,
+	state:      V4,
+	linked:     V4,
+	model:      [OBJECTS]Mat4,
+	light_clip: Mat4,
+	school_position: [FISH]V4,
+	school_motion: [FISH]V4,
+}
+#assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
+
+transform :: proc(p: V3, yaw: f32, pitch: f32 = 0, scale: f32 = 1) -> Mat4 {
+	return la.matrix4_translate_f32(p) *
+	       la.matrix4_rotate_f32(yaw, {0, 1, 0}) *
+	       la.matrix4_rotate_f32(pitch, {1, 0, 0}) *
+	       la.matrix4_scale_f32({scale, scale, scale})
+}
+
+make_camera :: proc(f: ^Frame, eye, target: V3, width, height: u32, fov: f32, time: f32) {
+	forward := la.normalize(target - eye)
+	right := la.normalize(la.cross(forward, V3{0, 1, 0}))
+	up := la.cross(right, forward)
+	f.eye_time = {eye.x, eye.y, eye.z, time}
+	f.right = {right.x, right.y, right.z, f32(width)}
+	f.up = {up.x, up.y, up.z, f32(height)}
+	f.forward = {forward.x, forward.y, forward.z, math.tan(fov * 0.5)}
+	near, far := f32(0.055), f32(175)
+	projection: Mat4
+	projection[0, 0] = f32(height) / f32(width) / f.forward.w
+	projection[1, 1] = 1 / f.forward.w
+	projection[2, 2] = far / (near - far)
+	projection[2, 3] = near * projection[2, 2]
+	projection[3, 2] = -1
+	f.world_clip = projection * la.matrix4_look_at_f32(eye, target, {0, 1, 0})
+}
+
+populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: bool) {
+	t := f32(g.tick) * TICK
+	waking := g.phase == .Waking || g.phase == .Answer
+	sway := 0.048 * math.sin(t * 1.65)
+	p := g.player + V3{0, sway, 0}
+	p.y -= 0.155 * (1 - ease((t - 0.21) * 1.15))
+	a := g.yaw
+	side := V3{math.cos(a), 0, -math.sin(a)}
+	back := V3{math.sin(a), 0, math.cos(a)}
+	swim := ease(f32(g.tick - g.swim_tick) / 80) if !waking else f32(0)
+	finale := ease(f32(g.tick - g.home_tick) / 152) if g.phase == .Home else f32(0)
+	follow_camera(f, g, side, back, swim, finale, width, height)
+	f.light_clip = shadow_camera(p)
+	f.model[0] = la.matrix4_translate_f32({})
+	// A wide loop over the valley, well above the smaller fish.
+	whale_angle := (t - 9.65) * 0.147
+	whale_center := whale_position(t)
+	whale_yaw := math.atan2(-10.8 * math.cos(whale_angle), 6.05 * math.sin(whale_angle))
+	f.model[WHALE] = transform(whale_center, whale_yaw, 0.06 * math.cos(t*0.69))
+	// Beyond the viaduct the sea serpent briefly crosses an opening in
+	// the distant ridge. Its return leg stays hidden behind the spires.
+	orbit := (t - 17.65) * .064
+	deep := V3{
+		-36 * math.sin(orbit),
+		10.8 + .6 * math.sin(t * .62),
+		-64 + 19.8 * math.cos(orbit),
+	}
+	drift := math.atan2(36 * math.cos(orbit), 19.8 * math.sin(orbit))
+	f.model[LEVIATHAN] = transform(deep, drift, .061 * math.cos(t * .59))
+	tilt := clamp(g.velocity.y * 0.09 - la.length(g.velocity.xz) * 0.115, -0.75, 0.45)
+	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
+	f.model[STAFF] = f.model[HERO]
+	pickup := ease(f32(g.tick - g.pickup_tick) / 38) if g.pickup_tick > 0 else f32(0)
+	if pickup < 1 {
+		hand := (f.model[HERO] * V4{STAR.x, STAR.y, STAR.z, 1}).xyz
+		pos := WAND + (hand - WAND) * pickup
+		pos.y += 0.70 * math.sin(pickup * math.PI)
+		yaw := 1.25 + pickup * (g.heading + 2 * math.PI - 1.25)
+		f.model[STAFF] = transform(pos, yaw, -0.18 * (1 - pickup) + tilt * pickup)
+		f.model[STAFF] *= la.matrix4_translate_f32(-STAR)
+	}
+	bob := 0.14 * math.sin(t * 2.55)
+	shore := V3{1.02, 1.24 + bob, 0.52}
+	alongside := p + side * 1.48 + V3{0, bob - 0.29, 0} - back * (0.70 + 0.7 * math.sin(t*0.9))
+	ray := shore + swim * (alongside - shore)
+	ray_yaw := -3.65 * (1 - swim) + g.heading * swim
+	f.model[RAY] = transform(ray, ray_yaw + math.sin(t * 1.9) * 0.17, 0.065 * math.sin(t * 3.2), 1.04)
+	f.hero = {p.x, p.y, p.z, f32(g.phase)}
+	f.star = f.model[STAFF] * V4{STAR.x, STAR.y, STAR.z, 1}
+	f.star.w = g.pulse
+	next := destination(g)
+	f.goal = {next.x, next.y, next.z, finale}
+	f.pulse = {g.pulse_start.x, g.pulse_start.y, g.pulse_start.z, g.pulse}
+	f.state = {f32(mode), f32(g.count), f32(prompt(g)) if hud && mode == 0 else 0, la.length(g.velocity)}
+	f.linked = {
+		f32(int(g.linked[0])), f32(int(g.linked[1])), f32(int(g.linked[2])), swim,
+	}
+
+	for i in 0 ..< JELLIES {
+		k := f32(i)
+		size := f32(0.55) + 0.4 * (1 + math.sin(k * 14.2))
+		if i < STITCHES {
+			size = 2.48
+		}
+		f.model[JELLY_START + i] = transform(jelly_pos(i, t), k + t * 0.14, 0.13 * math.cos(k + t), size)
+	}
+	for pos, i in g.school.position {
+		v := g.school.velocity[i]
+		f.school_position[i] = {pos.x, pos.y, pos.z, g.school.scale[i]}
+		f.school_motion[i] = {v.x, v.y, v.z, g.school.phase[i]}
+	}
+}
+
+Mesh :: struct {
+	vertices: []gpu.Vertex,
+	solid, glass: []u32,
+}
+
+read_mesh :: proc(bytes: ^[]byte) -> (mesh: Mesh, ok: bool) {
+	if len(bytes^) < 12 {
+		return
+	}
+	counts := (^ [3]u32)(raw_data(bytes^))^
+	v, s, a := int(counts[0]), int(counts[1]), int(counts[2])
+	end := 12 + v * size_of(gpu.Vertex) + (s + a) * size_of(u32)
+	if end > len(bytes^) || v == 0 || s % 3 != 0 || a % 3 != 0 {
+		return
+	}
+	mesh.vertices = ([^]gpu.Vertex)(raw_data(bytes^[12:]))[:v]
+	indices := ([^]u32)(raw_data(bytes^[12 + v * size_of(gpu.Vertex):]))[:s+a]
+	for index in indices {
+		if int(index) >= v {
+			return
+		}
+	}
+	mesh.solid = indices[:s]
+	mesh.glass = indices[s:]
+	bytes^ = bytes^[end:]
+	return mesh, true
+}
+
+// Only used while baking the static GPU buffers on scene load.
+Builder :: struct {
+	verts: [dynamic]gpu.Vertex,
+	solid, glass: [dynamic]u32,
+}
+
+place :: proc(b: ^Builder, mesh: Mesh, id: int) {
+	base := u32(len(b.verts))
+	append(&b.verts, ..mesh.vertices)
+	for &vertex in b.verts[base:] {
+		tag := STAFF if id == HERO && vertex.data.w == 1 else id
+		vertex.data.w = f32(tag)
+	}
+	for i in mesh.solid {
+		append(&b.solid, i + base)
+	}
+	for i in mesh.glass {
+		append(&b.glass, i + base)
+	}
+}
+
+quad :: proc(b: ^Builder, material: f32, pos: V3, size: f32, seed: f32, solid := false) {
+	base := u32(len(b.verts))
+	corners := [4][2]f32{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}
+	for corner in corners {
+		append(&b.verts, gpu.Vertex{
+			position = pos, normal = {0, 1, 0}, uv = corner,
+			tint = {1, 1, 1, 1}, data = {material, size, seed, 0},
+		})
+	}
+	indices := &b.solid if solid else &b.glass
+	append(indices, base, base+1, base+2, base, base+2, base+3)
+}
+
+assemble :: proc(b: ^Builder, ocean, actors: []byte) -> bool {
+	reef_data, actor_data := ocean, actors
+	reef, reef_ok := read_mesh(&reef_data)
+	hero, hero_ok := read_mesh(&actor_data)
+	ray, ray_ok := read_mesh(&actor_data)
+	jelly, jelly_ok := read_mesh(&actor_data)
+	if !reef_ok || !hero_ok || !ray_ok || !jelly_ok {
+		return false
+	}
+	reserve(&b.verts, len(reef.vertices) + len(hero.vertices) + len(ray.vertices) +
+	        JELLIES * len(jelly.vertices) + gpu.SWARM_COUNT * 4 + 248000)
+	reserve(&b.solid, 6 * cap(b.verts))
+	reserve(&b.glass, 6 * len(jelly.vertices) * JELLIES + 200000)
+	index_reef(reef)
+	place(b, reef, 0)
+	if !place_file(b, "assets/whale.mesh", WHALE) {
+		return false
+	}
+	if !place_file(b, "assets/leviathan.mesh", LEVIATHAN) {
+		return false
+	}
+	for i in 0 ..< JELLIES {
+		place(b, jelly, JELLY_START + JELLIES - 1 - i)
+	}
+	place(b, ray, RAY)
+	place(b, hero, HERO)
+	quad(b, 11, {}, 1, 0, true)
+	for i in 0 ..< 6800 {
+		k := f32(i)
+		p := V3{11 * math.sin(k * 83.44), 4 + 9 * math.cos(k * 37.44), -17 + 23 * math.sin(k * 54.23)}
+		quad(b, 12, p, 0.007 + 0.02 * math.pow(math.sin(k * 2.76), 8), k)
+	}
+	for i in 0 ..< 420 {
+		k := f32(i)
+		p := V3{5.7 * math.sin(k * 3.84), 0, -16 + 17 * math.cos(k * 4.13)}
+		quad(b, 17, p, 0.014 + 0.044 * math.pow(math.sin(k * 5.23), 4), k)
+	}
+	for i in 0 ..< gpu.SWARM_COUNT {
+		quad(b, 18, {}, 0.024, f32(i))
+	}
+	for i in 0 ..< 380 {
+		quad(b, 13, {}, 0, f32(i) / 379)
+	}
+	for i in 0 ..< 400 {
+		quad(b, 19, {}, 0, f32(i))
+	}
+	quad(b, 14, {}, 0.55, 0)
+	for i in 0 ..< STITCHES {
+		quad(b, 15, {}, 2.25, f32(i))
+	}
+	quad(b, 16, BEACON, 5, 0)
+	for i in 0 ..< 930 {
+		quad(b, 21, BEACON, 0, f32(i))
+	}
+	return true
+}
+
+place_file :: proc(b: ^Builder, path: string, id: int) -> bool {
+	bytes, err := os.read_entire_file(path, context.allocator)
+	if err != nil {
+		return false
+	}
+	defer delete(bytes)
+	data := bytes
+	mesh, ok := read_mesh(&data)
+	if !ok || len(data) != 0 {
+		return false
+	}
+	place(b, mesh, id)
+	return true
+}
+
+load_world :: proc(r: ^gpu.Renderer) -> bool {
+	ocean, err := os.read_entire_file("assets/reef.mesh", context.allocator)
+	if err != nil {
+		return false
+	}
+	defer delete(ocean)
+	actors, actor_err := os.read_entire_file("assets/characters.mesh", context.allocator)
+	if actor_err != nil {
+		return false
+	}
+	defer delete(actors)
+	fish, fish_err := os.read_entire_file("assets/fish.mesh", context.allocator)
+	if fish_err != nil {
+		return false
+	}
+	defer delete(fish)
+	b: Builder
+	defer delete(b.verts)
+	defer delete(b.solid)
+	defer delete(b.glass)
+	if !assemble(&b, ocean, actors) {
+		return false
+	}
+	if !place_file(&b, "assets/hud.mesh", 0) {
+		return false
+	}
+	opaque := u32(len(b.solid))
+	append(&b.solid, ..b.glass[:])
+	// One indexed fish mesh, drawn with a different pose per instance.
+	school_bytes := fish
+	school, fish_ok := read_mesh(&school_bytes)
+	if !fish_ok || len(school.glass) != 0 || len(school_bytes) != 0 {
+		return false
+	}
+	end_of_scene := u32(len(b.solid))
+	place(&b, school, FISH_ID)
+	gpu.upload(r, b.verts[:], b.solid[:], opaque)
+	r.indices = end_of_scene
+	r.fish_first_index = end_of_scene
+	r.fish_index_count = u32(len(school.solid))
+	r.fish_instances = FISH
+	triangles := (end_of_scene + FISH * r.fish_index_count) / 3
+	fmt.eprintln("scene:", len(b.verts), "vertices,", triangles, "triangles")
+	return true
+}
+
+shadow_camera :: proc(p: V3) -> Mat4 {
+	center := p + V3{0, 0, -4}
+	sun := center + V3{0.353, 0.842, -0.408} * 42
+	ortho: Mat4
+	ortho[0, 0] = 1.0 / 14
+	ortho[1, 1] = 1.0 / 14
+	ortho[2, 2] = -1.0 / 85
+	ortho[3, 3] = 1
+	return ortho * la.matrix4_look_at_f32(sun, center, {0, 1, 0})
+}

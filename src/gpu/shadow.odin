@@ -1,0 +1,88 @@
+package gpu
+
+import w "deps:wgpu"
+
+SHADOW_SIZE :: 2048
+
+Shadow :: struct {
+	depth:    w.TextureView,
+	pcf:      w.Sampler,
+	pipeline: w.RenderPipeline,
+	group:    w.BindGroup,
+}
+
+setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
+	texture := make_texture(
+		r, .Depth32Float, {.RenderAttachment, .TextureBinding},
+		"Sun shadow", SHADOW_SIZE, SHADOW_SIZE,
+	)
+	defer w.TextureRelease(texture)
+	r.shadow.depth = w.TextureCreateView(texture)
+	r.shadow.pcf = w.DeviceCreateSampler(r.device, &{
+		addressModeU = .ClampToEdge,
+		addressModeV = .ClampToEdge,
+		addressModeW = .ClampToEdge,
+		magFilter = .Linear,
+		minFilter = .Linear,
+		mipmapFilter = .Nearest,
+		compare = .LessEqual,
+		maxAnisotropy = 1,
+	})
+	if !enabled {
+		return
+	}
+
+	// Only the frame uniforms are required in the depth pass. Binding the
+	// same texture as sampled and writable here would violate WebGPU usage.
+	entry := w.BindGroupLayoutEntry{
+		binding = 0,
+		visibility = {.Vertex},
+		buffer = {type = .Uniform, minBindingSize = UNIFORM_BYTES},
+	}
+	group := w.DeviceCreateBindGroupLayout(r.device, &{entries = &entry, entryCount = 1})
+	defer w.BindGroupLayoutRelease(group)
+	buffer := w.BindGroupEntry{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES}
+	r.shadow.group = w.DeviceCreateBindGroup(r.device, &{
+		label = "Shadow uniforms", layout = group, entries = &buffer, entryCount = 1,
+	})
+	layout := make_layout(r.device, group)
+	defer w.PipelineLayoutRelease(layout)
+	r.shadow.pipeline = make_scene_pipeline(r, module, layout, .Shadow)
+}
+
+release_shadow :: proc(shadow: ^Shadow) {
+	if shadow.group != nil {
+		w.BindGroupRelease(shadow.group)
+	}
+	if shadow.pipeline != nil {
+		w.RenderPipelineRelease(shadow.pipeline)
+	}
+	if shadow.depth != nil {
+		w.TextureViewRelease(shadow.depth)
+	}
+	if shadow.pcf != nil {
+		w.SamplerRelease(shadow.pcf)
+	}
+}
+
+shadow_pass :: proc(r: ^Renderer, encoder: w.CommandEncoder) {
+	pass := w.CommandEncoderBeginRenderPass(encoder, &{
+		label = "Shadow",
+		timestampWrites = mark(r, .Shadow),
+		depthStencilAttachment = &{
+			view = r.shadow.depth,
+			depthClearValue = 1,
+			depthLoadOp = .Clear,
+			depthStoreOp = .Store,
+		},
+	})
+	defer w.RenderPassEncoderRelease(pass)
+	if r.shadow_enabled && r.shadow.pipeline != nil {
+		w.RenderPassEncoderSetPipeline(pass, r.shadow.pipeline)
+		w.RenderPassEncoderSetBindGroup(pass, 0, r.shadow.group)
+		w.RenderPassEncoderSetVertexBuffer(pass, 0, r.vertex_buffer, 0, w.WHOLE_SIZE)
+		w.RenderPassEncoderSetIndexBuffer(pass, r.index_buffer, .Uint32, 0, w.WHOLE_SIZE)
+		draw_solids(r, pass)
+	}
+	w.RenderPassEncoderEnd(pass)
+}

@@ -1,0 +1,103 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.13"
+# ///
+"""Capture the same 60 Hz simulation, renderer and music mix as the game."""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+MOON = Path("build") / ("moon.exe" if sys.platform == "win32" else "moon")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hud", action="store_true")
+    parser.add_argument("--frames", type=int, default=1488)
+    parser.add_argument("--output", type=Path, default=Path("build/moon-thread.mp4"))
+    args = parser.parse_args()
+    if not 60 <= args.frames <= 100000:
+        parser.error("Choose between 60 and 100000 frames")
+    game = [
+        MOON,
+        "--headless",
+        "--replay",
+        "--width=1920",
+        "--height=1080",
+        f"--record={args.frames}",
+    ]
+    if not args.hud:
+        game.append("--no-hud")
+    common = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    with TemporaryDirectory(dir="build") as directory:
+        video = Path(directory) / "silent.mp4"
+        encode = [
+            *common,
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+            "1920x1080",
+            "-framerate",
+            "60",
+            "-i",
+            "pipe:0",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "16",
+            "-an",
+            video,
+        ]
+        with subprocess.Popen(game, stdout=subprocess.PIPE) as replay:
+            try:
+                subprocess.run(encode, stdin=replay.stdout, check=True)
+            finally:
+                if replay.stdout:
+                    replay.stdout.close()
+            if replay.wait():
+                raise RuntimeError("Game capture failed")
+        audio = Path("build/soundtrack.f32le")
+        if audio.stat().st_size != args.frames * 735 * 4:
+            raise RuntimeError("Audio duration does not match the animation")
+        fade = args.frames / 60 - 1
+        subprocess.run(
+            [
+                *common,
+                "-i",
+                video,
+                "-f",
+                "f32le",
+                "-ar",
+                "44100",
+                "-ac",
+                "1",
+                "-i",
+                audio,
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-af",
+                f"afade=t=out:st={fade}:d=1",
+                "-movflags",
+                "+faststart",
+                args.output,
+            ],
+            check=True,
+        )
+    print(args.output)
+
+
+if __name__ == "__main__":
+    main()

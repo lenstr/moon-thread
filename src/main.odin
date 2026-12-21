@@ -1,0 +1,374 @@
+package main
+
+import "core:fmt"
+import "core:mem"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import sdl "deps:sdl3"
+import "gpu"
+
+Options :: struct {
+	width, height: u32,
+	frame, bench, debug: int,
+	shot, snapshot: cstring,
+	replay, headless, hud, silence: bool,
+	inspect: bool,
+	eye, target: V3,
+	window_frames, record: int,
+}
+
+parse_options :: proc() -> (opt: Options, valid: bool) {
+	opt = {width = 1360, height = 820, hud = true, snapshot = "build/snapshot.png"}
+	for arg in os.args[1:] {
+		key, value := arg, ""
+		if split := strings.index(arg, "="); split >= 0 {
+			key, value = arg[:split], arg[split+1:]
+		}
+		switch key {
+		case "--camera":
+			params := strings.split(value, ",", context.temp_allocator)
+			if len(params) != 6 {
+				return
+			}
+			for param, i in params {
+				x, ok := strconv.parse_f32(param)
+				if !ok || !(x > -1000 && x < 1000) {
+					return
+				}
+				if i < 3 {
+					opt.eye[i] = x
+				} else {
+					opt.target[i - 3] = x
+				}
+			}
+			if opt.eye.xz == opt.target.xz {
+				return
+			}
+			opt.inspect = true
+		case "--replay":
+			opt.replay = true
+		case "--headless":
+			opt.headless = true
+		case "--no-hud":
+			opt.hud = false
+		case "--silent":
+			opt.silence = true
+		case "--shot":
+			if len(value) == 0 {
+				return
+			}
+			opt.shot = strings.clone_to_cstring(value, context.temp_allocator)
+		case "--width", "--height", "--frame", "--window-frames", "--record", "--bench", "--debug":
+			n, ok := strconv.parse_int(value, 10)
+			if !ok || n < 0 || n > 100000 {
+				return
+			}
+			switch key {
+			case "--record":
+				opt.record = n
+			case "--window-frames":
+				opt.window_frames = n
+			case "--frame":
+				opt.frame = n
+			case "--bench":
+				opt.bench = n
+			case "--debug":
+				opt.debug = n
+			case "--width":
+				opt.width = u32(n)
+			case "--height":
+				opt.height = u32(n)
+			}
+		case:
+			return
+		}
+	}
+	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil) {
+		return
+	}
+	if opt.shot != nil && (string(opt.shot) == "-" || !opt.headless && opt.window_frames == 0) {
+		return
+	}
+	valid = opt.width >= 256 && opt.height >= 144 && opt.width <= 7680 && opt.height <= 4320 && opt.debug <= 4
+	return
+}
+
+Scratch :: struct {
+	arena: mem.Arena,
+	bytes: [64 * 1024]u8,
+}
+
+render :: proc(r: ^gpu.Renderer, g: ^Game, opt: Options, scratch: ^Scratch, capture: cstring = nil) -> bool {
+	context.temp_allocator = mem.arena_allocator(&scratch.arena)
+	defer free_all(context.temp_allocator)
+	context.allocator = mem.panic_allocator()
+	frame := new(Frame, context.temp_allocator)
+	populate_frame(frame, g, r.width, r.height, opt.debug, opt.hud)
+	if opt.inspect {
+		make_camera(frame, opt.eye, opt.target, r.width, r.height, 0.90, f32(g.tick) * TICK)
+		frame.light_clip = shadow_camera(opt.target)
+	}
+	return gpu.draw(r, frame, size_of(Frame), capture)
+}
+
+step :: proc(g: ^Game, input: Input, replay: bool) {
+	context.allocator = mem.panic_allocator()
+	context.temp_allocator = mem.panic_allocator()
+	tick(g, pilot(g) if replay else input)
+}
+
+// Export the same fixed-step simulation and mixer without a sound device.
+// Stream RGBA to the encoder and retain only one tick of PCM on the CPU.
+record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
+	m: Mixer
+	defer stop_sound(&m)
+	if !load_clips(&m) {
+		return false
+	}
+	file, err := os.create("build/soundtrack.f32le")
+	if err != nil {
+		return false
+	}
+	defer os.close(file)
+	g := wakeup()
+	SAMPLES :: 44100 / 60
+	for i in 0 ..< opt.frame + opt.record {
+		step(&g, {}, opt.replay)
+		play_events(&m, g.events)
+		g.events = {}
+		mix_samples(&m, SAMPLES)
+		if i < opt.frame {
+			continue
+		}
+		pcm := mem.slice_to_bytes(m.out[:SAMPLES])
+		n, write_error := os.write(file, pcm)
+		if write_error != nil || n != len(pcm) || !render(r, &g, opt, scratch, "-") {
+			return false
+		}
+	}
+	return true
+}
+
+offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
+	g := wakeup()
+	for _ in 0 ..< opt.frame {
+		step(&g, {}, opt.replay)
+	}
+	if opt.shot != nil || opt.bench == 0 {
+		if !render(r, &g, opt, scratch, opt.shot) {
+			return false
+		}
+	}
+	elapsed_ms: f64
+	times: gpu.Timings
+	has_times := false
+	if opt.bench > 0 {
+		for _ in 0 ..< 24 {
+			if !render(r, &g, opt, scratch) {
+				return false
+			}
+		}
+		gpu.wait_idle(r)
+		has_times = gpu.profile_next_frame(r)
+		start := sdl.GetTicksNS()
+		for _ in 0 ..< opt.bench {
+			step(&g, {}, opt.replay)
+			if !render(r, &g, opt, scratch) {
+				return false
+			}
+		}
+		gpu.wait_idle(r)
+		elapsed_ms = f64(sdl.GetTicksNS() - start) / 1e6
+		if has_times {
+			times, has_times = gpu.read_profile(r)
+		}
+	}
+	fmt.printf(
+		`%s"tick":%d,"phase":"%v","stitches":%d,"position":[%.3f,%.3f,%.3f],"width":%d,"height":%d,`,
+		"{", g.tick, g.phase, g.count, g.player.x, g.player.y, g.player.z, r.width, r.height,
+	)
+	fmt.printf(
+		`"frame_arena_peak":%d,"frames":%d,"ms_per_frame":%.3f,"profile":%t,`,
+		scratch.arena.peak_used, opt.bench, elapsed_ms/f64(max(1, opt.bench)), has_times,
+	)
+	fmt.printf(
+		`"cpu_fish":%d,"gpu_fish":%d,"gpu_ms":%s"swarm":%.3f,"shadow":%.3f,"scene":%.3f,`,
+		FISH, gpu.SWARM_COUNT, "{", times.swarm_ms, times.shadow_ms, times.scene_ms,
+	)
+	fmt.printf(
+		`"bloom":%.3f,"post":%.3f,"total":%.3f%s` + "\n",
+		times.bloom_ms, times.post_ms, times.total_ms, "}}",
+	)
+	return true
+}
+
+interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> bool {
+	opt := settings
+	g := wakeup()
+	mixer: Mixer
+	defer stop_sound(&mixer)
+	sound := !opt.silence && start_sound(&mixer)
+	if !sound && !opt.silence {
+		fmt.eprintln("No audio device or missing WAV file:", sdl.GetError())
+	}
+	last := sdl.GetTicksNS()
+	lag: f64
+	input: Input
+	grab := false
+	fullscreen := false
+	for i := 1; ; i += 1 {
+		save: cstring
+		event: sdl.Event
+		for sdl.PollEvent(&event) {
+			#partial switch event.type {
+			case .QUIT, .WINDOW_CLOSE_REQUESTED:
+				return true
+			case .MOUSE_MOTION:
+				if grab {
+					input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * 0.004
+				}
+			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+				grab = event.button.down
+			case .MOUSE_WHEEL:
+				input.zoom += event.wheel.y * 0.28
+			case .KEY_DOWN:
+				if event.key.repeat {
+					continue
+				}
+				#partial switch event.key.scancode {
+				case .ESCAPE:
+					return true
+				case .E, .RETURN:
+					input.action = true
+				case .R:
+					opt.replay = false
+					g = wakeup()
+					input = {}
+					reset_mix(&mixer)
+				case .F:
+					if sdl.SetWindowFullscreen(r.window, !fullscreen) {
+						fullscreen = !fullscreen
+					}
+				case .H:
+					opt.hud = !opt.hud
+				case .M:
+					mixer.muted = !mixer.muted
+				case .F1:
+					opt.debug = (opt.debug + 1) % 5
+				case .F2:
+					save = opt.snapshot
+				case .F3, .P:
+					opt.replay = !opt.replay
+					if opt.replay {
+						g = wakeup()
+						input = {}
+						reset_mix(&mixer)
+					}
+				}
+			}
+		}
+		keys := sdl.GetKeyboardState(nil)
+		input.move = {
+			f32(int(keys[sdl.Scancode.D])) - f32(int(keys[sdl.Scancode.A])),
+			f32(int(keys[sdl.Scancode.SPACE])) - f32(int(keys[sdl.Scancode.C])),
+			f32(int(keys[sdl.Scancode.S])) - f32(int(keys[sdl.Scancode.W])),
+		}
+		input.fast = keys[sdl.Scancode.LSHIFT] || keys[sdl.Scancode.RSHIFT]
+		if input.move != {} || input.action || input.look != {} || input.zoom != 0 {
+			opt.replay = false
+		}
+		now := sdl.GetTicksNS()
+		lag += min(0.1, f64(now - last) * 1e-9)
+		last = now
+		for lag >= f64(TICK) {
+			step(&g, input, opt.replay)
+			input.action = false
+			input.look = {}
+			input.zoom = 0
+			lag -= f64(TICK)
+		}
+		if sound {
+			pump_sound(&mixer, g.events)
+		}
+		g.events = {}
+		if i == opt.window_frames {
+			save = opt.shot
+		}
+		if !render(r, &g, opt, scratch, save) {
+			return false
+		}
+		if i == opt.window_frames {
+			return true
+		}
+	}
+}
+
+run :: proc(opt: Options) -> bool {
+	window: ^sdl.Window
+	if !opt.headless {
+		if !sdl.Init({.VIDEO}) {
+			fmt.eprintln(sdl.GetError())
+			return false
+		}
+	}
+	defer if !opt.headless {
+		sdl.Quit()
+	}
+	if !opt.headless {
+		flags: sdl.WindowFlags = {.RESIZABLE}
+		when ODIN_OS == .Darwin {
+			flags += {.METAL, .HIGH_PIXEL_DENSITY}
+		}
+		window = sdl.CreateWindow("Лунная нить", i32(opt.width), i32(opt.height), flags)
+		if window == nil {
+			fmt.eprintln(sdl.GetError())
+			return false
+		}
+	}
+	defer if window != nil {
+		sdl.DestroyWindow(window)
+	}
+	renderer: gpu.Renderer
+	shader :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
+	paths := [3]cstring{"assets/textures/knit.png", "assets/textures/basalt.png", "assets/textures/sand.png"}
+	if !gpu.init(&renderer, window, opt.width, opt.height, shader, paths) {
+		return false
+	}
+	defer gpu.destroy(&renderer)
+	if !load_world(&renderer) {
+		fmt.eprintln("Invalid or missing scene. Run mise run assets.")
+		return false
+	}
+	scratch: Scratch
+	mem.arena_init(&scratch.arena, scratch.bytes[:])
+	if opt.record > 0 {
+		return record(&renderer, opt, &scratch)
+	}
+	if opt.headless {
+		return offline(&renderer, opt, &scratch)
+	}
+	return interactive(&renderer, opt, &scratch)
+}
+
+main :: proc() {
+	opt, ok := parse_options()
+	if !ok {
+		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
+		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
+		fmt.eprintln("  [--window-frames=N] [--record=N]")
+		os.exit(2)
+	}
+	when ODIN_OS == .Darwin {
+		if enter_bundle_resources() {
+			home, err := os.user_home_dir(context.temp_allocator)
+			if err == nil {
+				path := strings.concatenate({home, "/Pictures/Moon Thread.png"}, context.temp_allocator)
+				opt.snapshot = strings.clone_to_cstring(path, context.temp_allocator)
+			}
+		}
+	}
+	if !run(opt) {
+		os.exit(1)
+	}
+}

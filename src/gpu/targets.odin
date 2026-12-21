@@ -1,0 +1,108 @@
+package gpu
+
+import "base:intrinsics"
+import w "deps:wgpu"
+
+Frame_Targets :: struct {
+	hdr, depth:      w.TextureView,
+	multisample:     w.TextureView,
+	output:          w.Texture,
+	output_view:     w.TextureView,
+	readback:        Readback,
+	post_group:      w.BindGroup,
+	bloom:           Bloom_Targets,
+}
+
+make_texture :: proc(
+	r: ^Renderer, format: w.TextureFormat, usage: w.TextureUsageFlags, label: string,
+	width, height: u32, samples: u32 = 1,
+) -> w.Texture {
+	return w.DeviceCreateTexture(r.device, &{
+		label = label,
+		usage = usage,
+		dimension = ._2D,
+		size = {width, height, 1},
+		format = format,
+		mipLevelCount = 1,
+		sampleCount = samples,
+	})
+}
+
+make_attachment :: proc(
+	r: ^Renderer, format: w.TextureFormat, label: string, samples: u32 = 1,
+) -> w.TextureView {
+	usage := w.TextureUsageFlags{.RenderAttachment}
+	if samples == 1 || format == .Depth32Float {
+		usage += {.TextureBinding}
+	}
+	texture := make_texture(r, format, usage, label, r.width, r.height, samples)
+	defer w.TextureRelease(texture)
+	return w.TextureCreateView(texture)
+}
+
+set_size :: proc(r: ^Renderer, width, height: u32) -> bool {
+	if width == 0 || height == 0 || width > 8192 || height > 8192 {
+		return false
+	}
+	release_targets(&r.frame)
+	r.width, r.height = width, height
+	if r.surface != nil {
+		w.SurfaceConfigure(r.surface, &{
+			device = r.device,
+			format = r.format,
+			usage = {.RenderAttachment},
+			width = width,
+			height = height,
+			alphaMode = .Auto,
+			presentMode = .Fifo,
+		})
+		r.reconfigure = false
+	}
+	frame := &r.frame
+	frame.hdr = make_attachment(r, .RGBA16Float, "Scene HDR")
+	frame.depth = make_attachment(r, .Depth32Float, "Scene depth", r.samples)
+	if r.samples > 1 {
+		frame.multisample = make_attachment(r, .RGBA16Float, "MSAA color", r.samples)
+	}
+	frame.output = make_texture(
+		r, .RGBA8Unorm, {.RenderAttachment, .CopySrc}, "Capture", width, height,
+	)
+	frame.output_view = w.TextureCreateView(frame.output)
+	frame.readback = make_readback(r)
+	make_bloom_targets(r)
+
+	entries := [?]w.BindGroupEntry{
+		{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES},
+		{binding = 1, sampler = r.post_sampler},
+		{binding = 5, textureView = frame.hdr},
+		{binding = 6, textureView = frame.depth},
+		{binding = 7, textureView = frame.bloom.levels[0]},
+		{binding = 8, textureView = r.shadow.depth},
+		{binding = 9, sampler = r.shadow.pcf},
+	}
+	frame.post_group = w.DeviceCreateBindGroup(r.device, &{
+		label = "Post bindings", layout = r.post_layout,
+		entries = raw_data(entries[:]), entryCount = len(entries),
+	})
+	return !intrinsics.atomic_load(&r.failed)
+}
+
+release_targets :: proc(frame: ^Frame_Targets) {
+	release_bloom_targets(&frame.bloom)
+	if frame.post_group != nil {
+		w.BindGroupRelease(frame.post_group)
+	}
+	views := [?]w.TextureView{frame.hdr, frame.depth, frame.output_view, frame.multisample}
+	for view in views {
+		if view != nil {
+			w.TextureViewRelease(view)
+		}
+	}
+	if frame.output != nil {
+		w.TextureRelease(frame.output)
+	}
+	if frame.readback.buffer != nil {
+		w.BufferRelease(frame.readback.buffer)
+	}
+	frame^ = {}
+}

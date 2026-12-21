@@ -1,0 +1,80 @@
+[
+  {
+    "file": "water.wav",
+    "provider": "ElevenLabs",
+    "endpoint": "/v1/sound-generation",
+    "request": {
+      "text": "Quiet peaceful submerged underwater ocean ambience. Deep and vast, soft distant rolling water currents like slow muffled ocean waves, subtle distant whale song, an immense meditative blue emptiness. Smooth low-passed textures, no distinct close bubbles, no gurgling, no melody.",
+      "duration_seconds": 12,
+      "loop": true,
+      "model_id": "eleven_text_to_sound_v2"
+    }
+  },
+  {
+    "file": "bell.wav",
+    "provider": "ElevenLabs",
+    "endpoint": "/v1/sound-generation",
+    "request": {
+      "text": "One single delicate bright ding of a small brass bell on a sailboat, precisely one strike, high and clear, short glistening decay into silence. Clean isolated sound effect, no background ambience.",
+      "duration_seconds": 1.55,
+      "model_id": "eleven_text_to_sound_v2"
+    }
+  },
+  {
+    "file": "star.wav",
+    "provider": "ElevenLabs",
+    "endpoint": "/v1/sound-generation",
+    "request": {
+      "text": "A warm soft ascending glissando from a delicate magical harp, sparkling little glints of celesta, fading into a lush deep dreamy reverb cloud. Gentle long attack, very soft, hopeful and otherworldly.",
+      "duration_seconds": 2.9,
+      "model_id": "eleven_text_to_sound_v2"
+    }
+  },
+  {
+    "file": "echo.wav",
+    "provider": "ElevenLabs",
+    "endpoint": "/v1/text-to-speech/cgSgspJ2msm6clMCkdW9",
+    "request": {
+      "text": "[softly] Я здесь! [curious] Слышишь? Нам кто-то отвечает...",
+      "model_id": "eleven_v3",
+      "language_code": "ru",
+      "voice_settings": {
+        "stability": 0.5
+      }
+    }
+  },
+  {
+    "file": "moon.wav",
+    "provider": "ElevenLabs",
+    "endpoint": "/v1/music",
+    "request": {
+      "prompt": "Moon Thread. A tender instrumental underwater fantasy game score. A distant celesta plays a memorable two high note call answered by a warm rising harp arpeggio. Gentle wide legato strings and very soft glass harmonics swell like moonlit ocean currents. Slow waltz in D major, 72 bpm, delicate dynamics, long reverb tails. A feeling of wonder, solitude and finding a friend, with a calm ending that resolves back into the opening chord. Absolutely no vocals, no drums, no sound effects. Sparse intimate cinematic arrangement.",
+      "music_length_ms": 36000,
+      "force_instrumental": true,
+      "model_id": "music_v1"
+    },
+    "processing": "mono PCM s16le at 44100 Hz; fade in 1.5 s, fade out from 33 s to 36 s"
+  },
+  {
+    "file": "whale.wav",
+    "provider": "ElevenLabs",
+    "endpoint": "/v1/sound-generation",
+    "request": {
+      "text": "A single gentle, slightly rising humpback whale song under the ocean. Warm rounded sonar moan with a soft second harmonic, swimming by in the distance then fading away, tender and alive. Clean underwater field recording, no bubbles, no percussion or music.",
+      "duration_seconds": 5.5,
+      "loop": false,
+      "model_id": "eleven_text_to_sound_v2"
+    }
+  },
+  {
+    "file": "deep.wav",
+    "provider": "ElevenLabs",
+    "endpoint": "/v1/sound-generation",
+    "request": {
+      "text": "A gigantic mysterious leviathan calls far away in deep ocean water. A single melodious deep plaintive infrasonic whale-like bellow swells out of silence, rich resonant sub-bass, two ethereal shimmering overtones, an immense tail of slowly decaying sonar reverberation drifting in vast water. A beautiful living presence, awe and curiosity, not scary. No musical backing, no bubbles.",
+      "duration_seconds": 7.8,
+      "loop": false,
+      "model_id": "eleven_text_to_sound_v2"
+    }
+  }
+]

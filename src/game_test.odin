@@ -1,0 +1,167 @@
+package main
+
+import "core:math"
+import la "core:math/linalg"
+import "core:mem"
+import "core:testing"
+import "gpu"
+
+@(test)
+replay_to_observatory :: proc(t: ^testing.T) {
+	g := wakeup()
+	heard: [Sound]int
+	visited: [Phase]bool
+	last_count := 0
+	for _ in 0 ..< 1800 {
+		step(&g, {}, true)
+		visited[g.phase] = true
+		for event in g.events {
+			heard[event] += 1
+		}
+		g.events = {}
+		testing.expect(t, g.count >= last_count && g.count <= last_count + 1)
+		last_count = g.count
+	}
+	for value in visited {
+		testing.expect(t, value)
+	}
+	testing.expect(t, g.phase == .Home && prompt(&g) == 9)
+	testing.expect(t, g.count == STITCHES && g.linked == [STITCHES]bool{true, true, true})
+	testing.expect(t, heard[.Whale] == 1 && heard[.Deep] == 1)
+	testing.expect(t, heard[.Star] == 5 && heard[.Call] == 6 && heard[.Voice] == 1)
+}
+
+@(test)
+two_bells_and_reply :: proc(t: ^testing.T) {
+	g := wakeup()
+	for i in 1 ..= 80 {
+		tick(&g, {})
+		testing.expect(t, (.Call in g.events) == (i == 40 || i == 63))
+		g.events = {}
+	}
+	testing.expect(t, g.phase == .Answer)
+	tick(&g, {action = true})
+	testing.expect(t, .Star in g.events && g.phase == .Swim)
+	g.events = {}
+	for _ in 0 ..< 53 {
+		tick(&g, {})
+	}
+	testing.expect(t, g.events == {.Voice})
+}
+
+@(test)
+no_distant_or_duplicate_pickup :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Swim
+	tick(&g, {action = true})
+	testing.expect(t, g.count == 0)
+	g.player = MOONS[0]
+	tick(&g, {action = true})
+	testing.expect(t, g.count == 0)
+	for _ in 0 ..< 135 {
+		tick(&g, {action = true})
+	}
+	testing.expect(t, g.count == 1 && g.linked[0])
+	g.player = BEACON
+	g.pulse = 0
+	tick(&g, {action = true})
+	testing.expect(t, g.phase == .Swim && g.count == 1)
+}
+
+@(test)
+bounded_simulation_and_frame_storage :: proc(t: ^testing.T) {
+	g := wakeup()
+	scratch: Scratch
+	mem.arena_init(&scratch.arena, scratch.bytes[:])
+	context.temp_allocator = mem.arena_allocator(&scratch.arena)
+	for i in 0 ..< 10000 {
+		step(&g, {move = {1, -1, -1}, fast = true, look = {0.003, -0.02}}, i < 1800)
+		f := new(Frame, context.temp_allocator)
+		populate_frame(f, &g, 1280, 720, 0, true)
+		valid := g.player.y >= floor_y(g.player.z) && la.length(g.velocity) < 6.81
+		valid = valid && f.forward.w > 0 && !math.is_nan(f.world_clip[0, 0])
+		testing.expect(t, valid)
+		free_all(context.temp_allocator)
+	}
+	// An aligned allocation can include a few bytes of leading padding.
+	testing.expect(t, scratch.arena.peak_used >= size_of(Frame))
+	testing.expect(t, scratch.arena.peak_used < size_of(Frame) + mem.DEFAULT_ALIGNMENT)
+}
+
+@(test)
+bad_mesh :: proc(t: ^testing.T) {
+	bytes: [128]byte
+	data := bytes[:]
+	_, ok := read_mesh(&data)
+	testing.expect(t, !ok)
+	bytes[0] = 1
+	bytes[4] = 3
+	bytes[12 + size_of(gpu.Vertex)] = 1
+	_, ok = read_mesh(&data)
+	testing.expect(t, !ok)
+}
+
+@(test)
+sound_mix :: proc(t: ^testing.T) {
+	m: Mixer
+	samples := [2]i16{5000, -5000}
+	for &clip in m.sounds {
+		clip.samples = samples[:]
+	}
+	reset_mix(&m)
+	play_events(&m, {.Call, .Star, .Voice})
+	mix_samples(&m)
+	testing.expect(t, m.out[0] > m.out[2] && m.out[2] > 0 && m.out[3] < 0)
+	testing.expect(t, m.voices[0].playing && m.voices[1].playing && !m.voices[2].playing)
+	m.muted = true
+	mix_samples(&m)
+	testing.expect(t, m.out == {})
+}
+
+
+@(test)
+school_scatter :: proc(t: ^testing.T) {
+	still := wakeup()
+	normal := still
+	magic := still
+	visitor := still
+	center := still.school.position[0]
+	magic.pulse_start = center
+	magic.pulse = .9
+	visitor.player = center
+	for _ in 0 ..< 20 {
+		step(&still, {}, false)
+		step(&normal, {}, false)
+		step(&magic, {}, false)
+		step(&visitor, {}, false)
+	}
+	testing.expect(t, still.school.position == normal.school.position)
+	testing.expect(t, still.school.velocity == normal.school.velocity)
+	testing.expect(t, still.school.position != magic.school.position)
+	testing.expect(t, still.school.velocity != visitor.school.velocity)
+	testing.expect(t, still.school.position[FISH-1] == magic.school.position[FISH-1])
+	for velocity in magic.school.velocity {
+		testing.expect(t, la.length(velocity) < 5.21)
+	}
+}
+
+@(test)
+free_swim :: proc(t: ^testing.T) {
+	g := wakeup()
+	for _ in 0 ..< 78 {
+		step(&g, {}, false)
+	}
+	step(&g, {action = true}, false)
+	for _ in 0 ..< 240 {
+		step(&g, {move = {0, 0, -1}, fast = true}, false)
+	}
+	testing.expect(t, g.player.z < -20)
+	for _ in 0 ..< 80 {
+		step(&g, {move = {0, -1, 0}}, false)
+	}
+	testing.expect(t, g.player.y < -1)
+	for _ in 0 ..< 140 {
+		step(&g, {move = {0, 1, 0}}, false)
+	}
+	testing.expect(t, g.player.y > 2)
+}

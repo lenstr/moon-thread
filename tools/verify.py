@@ -1,0 +1,109 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["pillow==12.2.0"]
+# ///
+"""Exercise the actual wgpu renderer with deterministic simulation inputs."""
+
+import json
+import statistics
+import subprocess
+import sys
+import wave
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageStat
+
+MOON = Path("build") / ("moon.exe" if sys.platform == "win32" else "moon")
+OUTPUT = Path("build/checks")
+
+
+def run(*options: str) -> dict[str, Any]:
+    result = subprocess.run(
+        [MOON, "--headless", "--replay", *options],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    state = json.loads(result.stdout)
+    if not 0 < state["frame_arena_peak"] <= 16384:
+        raise RuntimeError(f"Unexpected frame storage: {state}")
+    return state
+
+
+def shot(name: str, tick: int, *options: str) -> dict[str, Any]:
+    path = OUTPUT / f"{name}.png"
+    state = run(
+        "--width=1216", "--height=684", f"--shot={path}", f"--frame={tick}", *options
+    )
+    with Image.open(path) as image:
+        if image.size != (1216, 684) or image.mode != "RGBA":
+            raise RuntimeError(f"Bad framebuffer format for {path}")
+        luma = image.convert("L")
+        light = ImageStat.Stat(luma)
+        if light.stddev[0] < 9 or not 11 < light.mean[0] < 247:
+            raise RuntimeError(f"Flat or blank image at {path}")
+        debug = any(opt.startswith("--debug") for opt in options)
+        black_pixels = sum(luma.histogram()[:3])
+        if not debug and black_pixels > 0.06 * image.width * image.height:
+            raise RuntimeError(f"Black regions in {path}")
+    if state["tick"] != tick or state["frames"]:
+        raise RuntimeError(f"Replay ended on the wrong tick: {state}")
+    return state
+
+
+def check_sound() -> None:
+    for source in json.loads(Path("assets/audio/production.json").read_text()):
+        path = Path("assets/audio") / source["file"]
+        with wave.open(str(path)) as clip:
+            if (clip.getnchannels(), clip.getframerate(), clip.getsampwidth()) != (
+                1,
+                44100,
+                2,
+            ):
+                raise RuntimeError(f"Unsupported WAV format: {path}")
+            if clip.getnframes() < 44100:
+                raise RuntimeError(f"Truncated audio: {path}")
+
+
+def main() -> None:
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    check_sound()
+    report = {}
+    scenes = [
+        ("awakening", 6, "Waking", 0),
+        ("star", 117, "Answer", 0),
+        ("reef", 355, "Swim", 0),
+        ("whale", 600, "Swim", 1),
+        ("school", 870, "Swim", 2),
+        ("leviathan", 1059, "Beacon", 3),
+        ("beacon", 1145, "Beacon", 3),
+        ("home", 1430, "Home", 3),
+    ]
+    for name, tick, phase, count in scenes:
+        state = shot(name, tick, "--no-hud")
+        if (state["phase"], state["stitches"]) != (phase, count):
+            raise RuntimeError(f"Unexpected state at {name}: {state}")
+        report[name] = state
+    shot("hud", 117)
+    shot("repeat", 600, "--no-hud")
+    if (OUTPUT / "repeat.png").read_bytes() != (OUTPUT / "whale.png").read_bytes():
+        raise RuntimeError("Two local renders of the same view produced different PNGs")
+    if (OUTPUT / "hud.png").read_bytes() == (OUTPUT / "star.png").read_bytes():
+        raise RuntimeError("No visible UI")
+    for mode, name in enumerate(("normals", "albedo", "shadows", "depth"), 1):
+        shot(name, 117, f"--debug={mode}")
+    shot("portrait", 117, "--camera=0.63,1.58,1.91,-0.43,1.51,0", "--no-hud")
+    runs = [run("--width=1920", "--height=1080", "--bench=1500") for _ in range(3)]
+    if not all(item["phase"] == "Home" for item in runs):
+        raise RuntimeError("The benchmark failed to finish the game")
+    median = statistics.median(item["ms_per_frame"] for item in runs)
+    report["runs"] = runs
+    report["median_ms"] = median
+    (OUTPUT / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Replay and captures OK. Median at 1920 × 1080: {median:.3f} ms/frame.")
+
+
+if __name__ == "__main__":
+    main()
