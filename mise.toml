@@ -36,6 +36,10 @@ run = "uv run --script tools/build.py test-gpu"
 depends = ["setup", "assets"]
 run = "uv run --script tools/build.py profile"
 
+[tasks.power]
+depends = ["setup", "assets"]
+run = "uv run --script tools/power.py"
+
 [tasks.verify]
 depends = ["build", "test", "test-gpu"]
 run = "uv run --script tools/verify.py"
