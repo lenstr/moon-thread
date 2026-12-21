@@ -666,6 +666,65 @@ def lantern_wood():
         r.coral(p, uniform(3.2, 8.6), PINK, a, 4)
 
 
+def singing_harp():
+    """Five playable threads lie in the same vertical plane as the frame."""
+    x, y, z = CHART["harp"]
+    palette = [PINK, SUN, LAGOON, LILAC, ICE]
+    for side in (-1, 1):
+        p = (x + side * 11, y - 5, z)
+        column(*p, 3.16)
+        lotus(p, 4.1, LILAC)
+        path = []
+        for j in range(33):
+            t = j / 32
+            s = (11 + 3.74 * sin(t * pi)) * side
+            path.append((x + s, y - 8 + t * 21, z))
+        tube(path, [0.83 - j * 0.016 for j in range(33)], PATINA, STONE, 16)
+        for off in (-1, 1):
+            border = [
+                add(q, (0, 0, off * (0.84 - 0.016 * i))) for i, q in enumerate(path)
+            ]
+            tube(border, [0.136] * len(border), GILT, GOLD, 9)
+        r.coral(path[-1], 6, PINK, 2.5 * side, 4)
+    for upper in (False, True):
+        beam = []
+        for i in range(65):
+            t = (i - 32) / 32
+            height = (
+                13 - 5.28 * cos(1.57 * t) + sin(4.4 * t)
+                if upper
+                else -8 - 1.6 * cos(1.57 * t)
+            )
+            beam.append((x + t * 11, y + height, z))
+        tube(beam, [0.68] * len(beam), GILT, GOLD, 12)
+        for j in range(65):
+            bulb(
+                add(beam[j], (0, 0, 0.63)),
+                (0.13, 0.13, 0.13),
+                SUN,
+                LIGHT,
+                6,
+                emission=2.7,
+            )
+    for i, tint in enumerate(palette):
+        v = (i - 2) * 4
+        h = 13 - 5.28 * cos(1.57 * v / 11) + sin(4.4 * v / 11)
+        high = (x + v, y + h, z)
+        low = (x + v, y - 8 - 1.6 * cos(1.57 * v / 11), z)
+        tube([high, low], [0.055, 0.055], tint, LIGHT, 8, emission=3.68)
+        for anchor in (high, low):
+            bulb(anchor, (0.97, 1.17, 0.97), GILT, GOLD, 13)
+            for sign in (-1, 1):
+                bulb(
+                    add(anchor, (0, 0, 0.84 * sign)),
+                    (0.51, 0.51, 0.39),
+                    tint,
+                    LIGHT,
+                    10,
+                    emission=3.4,
+                )
+
+
 def main():
     for part in (
         r.lagoon,
@@ -679,6 +738,7 @@ def main():
         shelters,
         wild_reef,
         lantern_wood,
+        singing_harp,
     ):
         part()
         print(part.__name__, mesh.count, len(mesh.indices) // 3)

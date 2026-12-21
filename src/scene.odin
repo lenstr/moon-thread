@@ -216,8 +216,16 @@ prepare_exploration :: proc(f: ^Frame, g: ^Game) {
 	}
 	gain := ease(1 - f32(g.tick - g.song_tick) / 270) if g.song_tick > 0 else f32(0)
 	f.echo = {g.echo.x, g.echo.y, g.echo.z, gain}
-	f.motion = {g.velocity.x, g.velocity.y, g.velocity.z, f32(g.sonar) / f32(SONAR_TICKS)}
-
+	f.motion = {g.velocity.x, g.velocity.y, g.velocity.z, f32(g.sonar) / f32(sonar_duration(g))}
+	f.harp = {chart.harp.x, chart.harp.y, chart.harp.z, 0}
+	for active, i in g.strings {
+		if active {
+			f.harp.w += f32(int(1) << uint(i))
+		}
+		if g.plucked[i] > 0 && g.plucked[i] + 45 > g.tick {
+			f.accents.x += f32(int(1) << uint(i))
+		}
+	}
 }
 
 Mesh :: struct {
@@ -332,6 +340,11 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	}
 	for i in 0 ..< 680 {
 		quad(b, 27, chart.manta, 0, f32(i))
+	}
+	for i in 0 ..< STRINGS {
+		for j in 0 ..< 103 {
+			quad(b, 28, chart.harp, f32(i), f32(j))
+		}
 	}
 	for p, i in chart.passages {
 		for j in 0 ..< 270 {

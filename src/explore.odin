@@ -331,6 +331,7 @@ explore :: proc(g: ^Game) {
 		}
 	}
 	collect_pearls(g)
+	play_harp(g)
 	visit_gates(g)
 	listen(g)
 	if g.dash > 0 {
@@ -350,7 +351,7 @@ explore :: proc(g: ^Game) {
 }
 
 spell_near_site :: proc(g: ^Game) {
-	g.sonar = SONAR_TICKS
+	g.sonar = sonar_duration(g)
 	if g.phase == .Beacon && la.length(g.player - BEACON) < 6.1 {
 		g.phase = .Home
 		g.home_tick = g.tick
@@ -539,6 +540,9 @@ prompt :: proc(g: ^Game) -> int {
 		if _, near := nearest(g.player, chart.gates[:], g.gates[:]); near < 12 {
 			return 10 + tally(g.gates[:])
 		}
+	}
+	if tally(g.strings[:]) < STRINGS && la.length(g.player - chart.harp) < 18 {
+		return 149 + tally(g.strings[:])
 	}
 	if g.escorting {
 		return 16

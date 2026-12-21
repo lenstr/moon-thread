@@ -23,3 +23,30 @@ manta_responds_only_after_a_visit :: proc(t: ^testing.T) {
 	tick(&g, {ride = true})
 	testing.expect(t, !g.riding && g.manta_bond)
 }
+
+@(test)
+harp_rings_once_per_crossing :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Swim
+	g.tick = 100
+	g.player = chart.harp + V3{0, 0, 2}
+	play_harp(&g)
+	testing.expect(t, tally(g.strings[:]) == 0 && g.events == {})
+	for i in 0 ..< STRINGS {
+		g.player = chart.harp + V3{f32(i - 2) * 4, 0, 0}
+		g.events = {}
+		play_harp(&g)
+		testing.expect(t, Sound(int(Sound.Root) + i) in g.events)
+		testing.expect(t, tally(g.strings[:]) == i + 1)
+		g.events = {}
+		for _ in 0 ..< 45 {
+			g.tick += 1
+			play_harp(&g)
+		}
+		testing.expect(t, g.events == {})
+	}
+	testing.expect(t, g.sonar == 2 * SONAR_TICKS)
+	g.tick += 30
+	play_harp(&g)
+	testing.expect(t, g.events == {.Sixth})
+}
