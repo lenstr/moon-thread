@@ -3,6 +3,22 @@ package main
 import "core:fmt"
 import sdl "deps:sdl3"
 
+when ODIN_OS != .Darwin {
+	Frame_Timer :: struct {}
+
+	open_frame_timer :: proc() -> Frame_Timer {
+		return {}
+	}
+
+	close_frame_timer :: proc(timer: Frame_Timer) {}
+
+	wait_for_frame :: proc(timer: Frame_Timer, deadline: u64) {
+		if now := sdl.GetTicksNS(); now < deadline {
+			sdl.DelayNS(deadline - now)
+		}
+	}
+}
+
 Frame_Clock :: struct {
 	display:    sdl.DisplayID,
 	period:     u64,

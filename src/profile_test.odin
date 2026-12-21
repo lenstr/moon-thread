@@ -4,6 +4,7 @@ package main
 
 import "core:fmt"
 import "core:mem"
+import "core:slice"
 import "core:testing"
 import sdl "deps:sdl3"
 import "gpu"
@@ -37,6 +38,11 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 	TICKS :: 300
 	rate := fps if fps > 0 else TICK_HZ
 	frames := TICKS * rate / TICK_HZ
+	intervals: [TICKS * 2]u64
+	assert(frames >= 2 && frames <= len(intervals))
+	timer := open_frame_timer()
+	defer close_frame_timer(timer)
+	previous: u64
 	simulation, prepare, submit, draw_wall: u64
 	motion: Motion
 	fmt.eprintln("Starting", route.name, r.width, r.height, "cap", fps)
@@ -45,9 +51,7 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 	for i in 0 ..< frames {
 		if fps > 0 {
 			deadline := start + u64(i) * sdl.NS_PER_SECOND / u64(fps)
-			if now := sdl.GetTicksNS(); now < deadline {
-				sdl.DelayNS(deadline - now)
-			}
+			wait_for_frame(timer, deadline)
 		}
 		before_step := cpu_ns(.THREAD_CPUTIME_ID)
 		target := route.start + (i + 1) * TICK_HZ / rate
@@ -69,7 +73,12 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 		if !gpu.draw(r, &frame, size_of(Frame)) {
 			return false
 		}
-		draw_wall += sdl.GetTicksNS() - wall
+		now := sdl.GetTicksNS()
+		if i > 0 {
+			intervals[i - 1] = now - previous
+		}
+		previous = now
+		draw_wall += now - wall
 		simulation += before_frame - before_step
 		prepare += before_draw - before_frame
 		submit += cpu_ns(.THREAD_CPUTIME_ID) - before_draw
@@ -82,6 +91,10 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 		return false
 	}
 	unit := 1e-6 / f64(frames)
+	samples := intervals[:frames - 1]
+	slice.sort(samples)
+	p95 := f64(samples[(len(samples) * 95 - 1) / 100]) * 1e-6
+	p99 := f64(samples[(len(samples) * 99 - 1) / 100]) * 1e-6
 	fmt.printf(
 		"%s,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,",
 		route.name, r.width, r.height, fps, frames, f64(elapsed) * unit,
@@ -89,9 +102,9 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 		f64(submit) * unit, f64(draw_wall) * unit,
 	)
 	fmt.printf(
-		"%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+		"%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
 		times.swarm_ms, times.shadow_ms, times.scene_ms,
-		times.bloom_ms, times.shafts_ms, times.post_ms, times.total_ms,
+		times.bloom_ms, times.shafts_ms, times.post_ms, times.total_ms, p95, p99,
 	)
 	return true
 }
@@ -118,7 +131,8 @@ run_profiles :: proc(t: ^testing.T) {
 	}
 	fmt.println(
 		"route,width,height,cap,frames,wall_ms,process_cpu_ms,step_cpu_ms,prepare_cpu_ms," +
-		"draw_cpu_ms,draw_wall_ms,swarm_ms,shadow_ms,scene_ms,bloom_ms,shafts_ms,post_ms,gpu_span_ms",
+		"draw_cpu_ms,draw_wall_ms,swarm_ms,shadow_ms,scene_ms,bloom_ms,shafts_ms,post_ms," +
+		"gpu_span_ms,p95_ms,p99_ms",
 	)
 	for route in routes {
 		if !testing.expect(t, measure_route(&r, route, 0)) {

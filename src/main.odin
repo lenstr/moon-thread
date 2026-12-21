@@ -351,6 +351,8 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 	if !sound && !opt.silence {
 		fmt.eprintln("No audio device or missing WAV file:", sdl.GetError())
 	}
+	timer := open_frame_timer()
+	defer close_frame_timer(timer)
 	start := sdl.GetTicksNS()
 	last := start
 	clock: Frame_Clock
@@ -377,9 +379,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			timeout := i32(20) if sound || !was_on_map || opt.window_frames > 0 else i32(250)
 			_ = sdl.WaitEventTimeout(nil, timeout)
 		}
-		if now := sdl.GetTicksNS(); now < clock.next_frame {
-			sdl.DelayNS(clock.next_frame - now)
-		}
+		wait_for_frame(timer, clock.next_frame)
 		save: cstring
 		event: sdl.Event
 		for sdl.PollEvent(&event) {

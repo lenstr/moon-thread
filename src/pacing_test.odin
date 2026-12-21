@@ -4,6 +4,27 @@ import "core:testing"
 import sdl "deps:sdl3"
 
 @(test)
+frame_timer_waits_only_for_the_remaining_interval :: proc(t: ^testing.T) {
+	timer := open_frame_timer()
+	defer close_frame_timer(timer)
+	when ODIN_OS == .Darwin {
+		testing.expect(t, timer >= 0)
+	}
+	wait_for_frame(timer, 0)
+	for _ in 0 ..< 3 {
+		deadline := sdl.GetTicksNS() + sdl.NS_PER_MS
+		wait_for_frame(timer, deadline)
+		testing.expect(t, sdl.GetTicksNS() >= deadline)
+	}
+	when ODIN_OS == .Darwin {
+		// Exhaustion of file descriptors must not disable the rate limit.
+		deadline := sdl.GetTicksNS() + sdl.NS_PER_MS
+		wait_for_frame(-1, deadline)
+		testing.expect(t, sdl.GetTicksNS() >= deadline)
+	}
+}
+
+@(test)
 display_modes_preserve_fractional_rates :: proc(t: ^testing.T) {
 	mode := sdl.DisplayMode{
 		refresh_rate = 60,
