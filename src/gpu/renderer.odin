@@ -34,6 +34,8 @@ Renderer :: struct {
 	format:         w.TextureFormat,
 	samples:        u32,
 	reconfigure:    bool,
+	submitted:      int,
+	presented:      int,
 	frame:          Frame_Targets,
 	world:          Landscape,
 

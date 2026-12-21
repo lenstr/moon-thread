@@ -172,8 +172,13 @@ draw :: proc(r: ^Renderer, uniforms: rawptr, size: int, capture: cstring = nil) 
 	defer w.CommandBufferRelease(command)
 	slot^ = w.RawQueueSubmitForIndex(r.queue, 1, &command)
 	r.next_slot = (r.next_slot + 1) % len(r.in_flight)
-	if surface_view != nil && w.SurfacePresent(r.surface) != .Success {
-		r.reconfigure = true
+	r.submitted += 1
+	if surface_view != nil {
+		if w.SurfacePresent(r.surface) == .Success {
+			r.presented += 1
+		} else {
+			r.reconfigure = true
+		}
 	}
 	if capture != nil && !save_frame(r, r.frame.readback, capture) {
 		return false

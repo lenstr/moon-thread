@@ -272,18 +272,36 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 	if !sound && !opt.silence {
 		fmt.eprintln("No audio device or missing WAV file:", sdl.GetError())
 	}
-	last := sdl.GetTicksNS()
+	start := sdl.GetTicksNS()
+	last := start
+	clock: Frame_Clock
+	ticks: int
+	defer if opt.trace {
+		elapsed := f64(sdl.GetTicksNS() - start) * 1e-9
+		fmt.eprintf(
+			"Window %dx%d submitted=%d presented=%d ticks=%d elapsed=%.3f s fps=%.2f\n",
+			r.width, r.height, r.submitted, r.presented, ticks,
+			elapsed, f64(r.presented) / max(elapsed, 1e-9),
+		)
+	}
 	lag: f64
 	input: Input
 	grab := false
 	fullscreen := false
 	for i := 1; ; i += 1 {
+		if now := sdl.GetTicksNS(); now < clock.next_frame {
+			sdl.DelayNS(clock.next_frame - now)
+		}
 		save: cstring
 		event: sdl.Event
 		for sdl.PollEvent(&event) {
 			#partial switch event.type {
 			case .QUIT, .WINDOW_CLOSE_REQUESTED:
 				return true
+			case .WINDOW_DISPLAY_CHANGED, .WINDOW_DISPLAY_SCALE_CHANGED,
+			     .DISPLAY_CURRENT_MODE_CHANGED, .DISPLAY_DESKTOP_MODE_CHANGED,
+			     .WINDOW_ENTER_FULLSCREEN, .WINDOW_LEAVE_FULLSCREEN, .WINDOW_RESTORED:
+				clock.next_query = 0
 			case .MOUSE_MOTION:
 				if grab && !g.map_open {
 					input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * 0.004
@@ -384,6 +402,8 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			opt.replay = false
 		}
 		now := sdl.GetTicksNS()
+		refresh_display(&clock, r.window, now, opt.trace)
+		schedule_frame(&clock, now)
 		lag += min(0.1, f64(now - last) * 1e-9)
 		last = now
 		if g.map_open {
@@ -391,6 +411,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 		}
 		for lag >= f64(TICK) {
 			step(&g, input, opt.replay)
+			ticks += 1
 			input.action = false
 			input.dash = false
 			input.ride = false
