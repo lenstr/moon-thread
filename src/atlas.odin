@@ -38,11 +38,17 @@ course_icon :: proc(g: ^Game, goal: V3) -> [2]f32 {
 // Check the small symbols in the same order as the layers on the map.
 // Only an unlocked or currently revealed symbol can supply a precise depth.
 atlas_target :: proc(g: ^Game, point: [2]f32) -> (V3, bool) {
-	gifts := [3]V3{chart.manta, chart.cavern, chart.harp}
-	earned := [3]bool{g.manta_bond, g.crystal, tally(g.strings[:]) == STRINGS}
-	for p, i in gifts {
-		if earned[i] && la.length(point - atlas_point(p)) <= 10 {
-			return p, true
+	gifts := [?]struct {
+		position: V3,
+		earned: bool,
+	}{
+		{chart.manta, g.manta_bond},
+		{chart.cavern, g.crystal},
+		{chart.harp, tally(g.strings[:]) == STRINGS},
+	}
+	for gift in gifts {
+		if gift.earned && la.length(point - atlas_point(gift.position)) <= 10 {
+			return gift.position, true
 		}
 	}
 	for p, i in chart.passages {
@@ -50,10 +56,10 @@ atlas_target :: proc(g: ^Game, point: [2]f32) -> (V3, bool) {
 			return p, true
 		}
 	}
-	for p, i in chart.pearls {
-		revealed := g.whale_song && g.sonar > 0 && la.length(g.player - p) < 70
-		if (g.pearls[i] || revealed) && la.length(point - pearl_icon(i)) <= 6 {
-			return p, true
+	for pearl, i in pearls(g) {
+		revealed := g.whale_song && g.sonar > 0 && la.length(g.player - pearl.position) < 70
+		if (pearl.collected || revealed) && la.length(point - pearl_icon(i)) <= 6 {
+			return pearl.position, true
 		}
 	}
 	for p in chart.gates[1:] {

@@ -169,29 +169,33 @@ place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time: f32) {
 	}
 }
 
+pack_mark :: proc(position: V3, done: bool) -> V4 {
+	return {position.x, position.y, position.z, f32(int(done))}
+}
+
+pack_marks :: proc(output: []V4, positions: ^[$N]V3, flags: ^[N]bool) {
+	marks := soa_zip(position = positions[:], done = flags[:])
+	for mark, i in marks {
+		output[i] = pack_mark(mark.position, mark.done)
+	}
+}
+
 prepare_exploration :: proc(f: ^Frame, g: ^Game) {
-	for p, i in chart.pearls {
-		f.marks[i] = {p.x, p.y, p.z, f32(int(g.pearls[i]))}
-	}
-	for p, i in chart.gates {
-		f.marks[PEARLS + i] = {p.x, p.y, p.z, f32(int(g.gates[i]))}
-	}
-	offset := PEARLS + GATE_COUNT
-	for p, i in chart.seals {
-		f.marks[offset + i] = {p.x, p.y, p.z, f32(int(g.seals[i]))}
-	}
+	SEAL_START :: PEARLS + GATE_COUNT
+	CHIME_START :: SEAL_START + NOTES
+	pack_marks(f.marks[:PEARLS], &chart.pearls, &g.pearls)
+	pack_marks(f.marks[PEARLS:SEAL_START], &chart.gates, &g.gates)
+	pack_marks(f.marks[SEAL_START:CHIME_START], &chart.seals, &g.seals)
 	for p, i in chart.chimes {
 		played := g.lit[.Chimes]
 		for j in 0 ..< g.tune {
 			played = played || i == SONG[j]
 		}
-		f.marks[offset + NOTES + i] = {p.x, p.y, p.z, f32(int(played))}
+		f.marks[CHIME_START + i] = pack_mark(p, played)
 	}
-	other := [3]V3{chart.conch, g.child_pos, chart.mother}
-	for p, i in other {
-		done := g.lit[.Spiral] if i == 0 else g.lit[.Turtles] || (i == 1 && g.escorting)
-		f.marks[MARKS - 3 + i] = {p.x, p.y, p.z, f32(int(done))}
-	}
+	f.marks[MARKS - 3] = pack_mark(chart.conch, g.lit[.Spiral])
+	f.marks[MARKS - 2] = pack_mark(g.child_pos, g.lit[.Turtles] || g.escorting)
+	f.marks[MARKS - 1] = pack_mark(chart.mother, g.lit[.Turtles])
 	total := tally(g.pearls[:])
 	charges := int(g.recharge[0] == 0) + int(total >= 3 && g.recharge[1] == 0)
 	hint := ease(f32(g.sonar) / 58)
@@ -207,12 +211,12 @@ prepare_exploration :: proc(f: ^Frame, g: ^Game) {
 		}
 	}
 	f.discoveries = {}
-	for lit, i in g.lit {
-		weight := f32(int(1) << uint(i))
-		if lit {
+	for site in Site {
+		weight := f32(int(1) << uint(site))
+		if g.lit[site] {
 			f.discoveries.x += weight
 		}
-		if g.found[i] {
+		if g.found[site] {
 			f.discoveries.y += weight
 		}
 	}

@@ -307,6 +307,29 @@ curiosity_rewards :: proc(t: ^testing.T) {
 }
 
 @(test)
+exploration_marks_follow_journal :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.player = chart.pearls[PEARLS - 1]
+	collect_pearls(&g)
+	g.player = chart.gates[0]
+	visit_gates(&g)
+	g.player = chart.seals[1]
+	break_seals(&g)
+
+	reset_dive(&g, g.book)
+	frame: Frame
+	prepare_exploration(&frame, &g)
+	pearl := frame.marks[PEARLS - 1]
+	gate := frame.marks[PEARLS]
+	seal := frame.marks[PEARLS + GATE_COUNT + 1]
+	testing.expect(t, pearl.xyz == chart.pearls[PEARLS - 1] && pearl.w == 1)
+	testing.expect(t, gate.xyz == chart.gates[0] && gate.w == 1)
+	testing.expect(t, seal.xyz == chart.seals[1] && seal.w == 1)
+	testing.expect(t, frame.marks[0].w == 0 && frame.marks[PEARLS + 1].w == 0)
+	testing.expect(t, frame.marks[PEARLS + GATE_COUNT].w == 0)
+}
+
+@(test)
 order_and_wrong_note :: proc(t: ^testing.T) {
 	g := wakeup()
 	g.phase = .Swim

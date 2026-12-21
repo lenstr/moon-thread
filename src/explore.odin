@@ -222,12 +222,21 @@ earn :: proc(g: ^Game, site: Site) {
 	notify(g, 40 + int(site), 180)
 }
 
+Pearl :: struct {
+	position: V3,
+	collected: bool,
+}
+
+pearls :: proc(g: ^Game) -> #soa[]Pearl {
+	return soa_zip(position = chart.pearls[:], collected = g.pearls[:])
+}
+
 collect_pearls :: proc(g: ^Game) {
-	for p, i in chart.pearls {
-		if g.pearls[i] || la.length(p - g.player) > 2.25 {
+	for &pearl in pearls(g) {
+		if pearl.collected || la.length(pearl.position - g.player) > 2.25 {
 			continue
 		}
-		g.pearls[i] = true
+		pearl.collected = true
 		pulse(g)
 		switch tally(g.pearls[:]) {
 		case 3:
@@ -264,21 +273,25 @@ visit_gates :: proc(g: ^Game) {
 	if g.lit[.Rings] {
 		return
 	}
-	for p, i in chart.gates {
-		if g.gates[i] {
+	gates := soa_zip(position = chart.gates[:], crossed = g.gates[:])
+	for &gate, i in gates {
+		if gate.crossed {
 			continue
 		}
-		axis := chart.gates[min(i + 1, GATE_COUNT - 1)] - chart.gates[max(0, i - 1)]
+		previous := gates[max(0, i - 1)].position
+		next := gates[min(i + 1, len(gates) - 1)].position
+		axis := next - previous
 		axis.y = 0
-		across := g.player - p
+		across := g.player - gate.position
 		if math.abs(la.dot(across, la.normalize(axis))) < .96 && la.length(across) < 4.1 {
-			g.gates[i] = true
+			gate.crossed = true
 			g.recharge = {}
 			pulse(g)
-			if tally(g.gates[:]) == GATE_COUNT {
+			count := tally(gates.crossed)
+			if count == GATE_COUNT {
 				earn(g, .Rings)
 			} else {
-				notify(g, 10 + tally(g.gates[:]), 93)
+				notify(g, 10 + count, 93)
 			}
 		}
 	}
@@ -312,6 +325,24 @@ swim_turtle :: proc(g: ^Game) {
 	}
 }
 
+break_seals :: proc(g: ^Game) {
+	seals := soa_zip(position = chart.seals[:], broken = g.seals[:])
+	for &seal in seals {
+		if seal.broken || la.length(seal.position - g.player) >= 3.25 {
+			continue
+		}
+		seal.broken = true
+		g.recharge = {}
+		pulse(g)
+		count := tally(seals.broken)
+		if count == NOTES {
+			earn(g, .Wreck)
+		} else {
+			notify(g, 18 + count, 117)
+		}
+	}
+}
+
 explore :: proc(g: ^Game) {
 	swim_turtle(g)
 	if g.phase == .Waking || g.phase == .Answer {
@@ -339,18 +370,7 @@ explore :: proc(g: ^Game) {
 	visit_gates(g)
 	listen(g)
 	if g.dash > 0 {
-		for p, i in chart.seals {
-			if !g.seals[i] && la.length(p - g.player) < 3.25 {
-				g.seals[i] = true
-				g.recharge = {}
-				pulse(g)
-				if tally(g.seals[:]) == NOTES {
-					earn(g, .Wreck)
-				} else {
-					notify(g, 18 + tally(g.seals[:]), 117)
-				}
-			}
-		}
+		break_seals(g)
 	}
 }
 
