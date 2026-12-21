@@ -39,6 +39,7 @@ Frame :: struct {
 	marks: [MARKS]V4,
 	travel, compass, atlas, discoveries, motion: V4,
 	secrets, echo, gifts, harp, accents: V4,
+	map_icons: V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -116,6 +117,10 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 	f.star.w = g.pulse
 	next := destination(g)
 	f.goal = {next.x, next.y, next.z, finale}
+	if g.map_open {
+		f.map_icons.xy = atlas_point(g.player)
+		f.map_icons.zw = course_icon(g, next)
+	}
 	f.pulse = {g.pulse_start.x, g.pulse_start.y, g.pulse_start.z, g.pulse}
 	caption := prompt(g) if (hud || g.map_open) && mode == 0 else 0
 	f.state = {f32(mode), f32(lights(g)), f32(caption), la.length(g.velocity)}

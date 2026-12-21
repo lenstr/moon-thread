@@ -515,9 +515,17 @@ def atlas(canvas: Canvas, font: TTFont):
     for x, _, z in chart["gates"][1:]:
         u, v = cx + scale * x, cy + scale * (z + 72)
         canvas.polygon([oval(u, v, 5, 5, 15), oval(u, v, 3.5, 3.5, 15)[::-1]], GOLD)
+    # A pearl can sit directly above a landmark. Displace only its symbol.
+    shifts = {item["index"]: item["offset"] for item in chart["pearl_labels"]}
     for i, (x, _, z) in enumerate(chart["pearls"]):
         canvas.prompt = 230 + i
-        canvas.polygon([star(cx + scale * x, cy + scale * (z + 72), 5)], GOLD)
+        dx, dy = shifts.get(i, (0, 0))
+        u, v = cx + scale * x, cy + scale * (z + 72)
+        if hypot(dx, dy) >= 10:
+            for fraction in (0.25, 0.5, 0.75):
+                dot = oval(u + fraction * dx, v + fraction * dy, 0.95, 0.95, 8)
+                canvas.polygon([dot], seam)
+        canvas.polygon([star(u + dx, v + dy, 5)], GOLD)
     canvas.prompt = 200
     title.text(canvas, 718, 104, "Лунный атлас", PAPER)
     small.text(canvas, 719, 141, "Зажгите маяк светом любых трёх мест", GOLD)

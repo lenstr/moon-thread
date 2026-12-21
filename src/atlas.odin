@@ -7,6 +7,68 @@ import sdl "deps:sdl3"
 MAP_CENTER :: [2]f32{388, 343}
 MAP_RADIUS :: f32(246)
 
+atlas_point :: proc(p: V3) -> [2]f32 {
+	return MAP_CENTER + (p.xz - SEA_CENTER) * (MAP_RADIUS / SEA_RADIUS)
+}
+
+pearl_icon :: proc(index: int) -> [2]f32 {
+	point := atlas_point(chart.pearls[index])
+	for label in chart.pearl_labels {
+		if index == label.index {
+			return point + label.offset
+		}
+	}
+	return point
+}
+
+course_icon :: proc(g: ^Game, goal: V3) -> [2]f32 {
+	if g.pin == FREE_PIN {
+		if g.marked_depth {
+			for pearl, i in chart.pearls {
+				if g.marker == pearl {
+					return pearl_icon(i)
+				}
+			}
+		}
+		return atlas_point(g.marker)
+	}
+	return atlas_point(goal)
+}
+
+// Check the small symbols in the same order as the layers on the map.
+// Only an unlocked or currently revealed symbol can supply a precise depth.
+atlas_target :: proc(g: ^Game, point: [2]f32) -> (V3, bool) {
+	gifts := [3]V3{chart.manta, chart.cavern, chart.harp}
+	earned := [3]bool{g.manta_bond, g.crystal, tally(g.strings[:]) == STRINGS}
+	for p, i in gifts {
+		if earned[i] && la.length(point - atlas_point(p)) <= 10 {
+			return p, true
+		}
+	}
+	for p, i in chart.passages {
+		if g.shortcuts[i/2] && la.length(point - atlas_point(p)) <= 10 {
+			return p, true
+		}
+	}
+	for p, i in chart.pearls {
+		revealed := g.whale_song && g.sonar > 0 && la.length(g.player - p) < 70
+		if (g.pearls[i] || revealed) && la.length(point - pearl_icon(i)) <= 6 {
+			return p, true
+		}
+	}
+	for p in chart.gates[1:] {
+		if la.length(point - atlas_point(p)) <= 6 {
+			return p, true
+		}
+	}
+	for p in chart.vents {
+		if la.length(point - atlas_point(p)) <= 5 {
+			return p, true
+		}
+	}
+	return {}, false
+}
+
 set_course :: proc(g: ^Game, pin: int) {
 	g.map_open = false
 	g.pin = pin
@@ -34,11 +96,10 @@ atlas_click :: proc(g: ^Game, point, size: [2]f32) {
 	if la.length(delta) > MAP_RADIUS {
 		return
 	}
-	world := SEA_CENTER + delta * (SEA_RADIUS / MAP_RADIUS)
-	closest, best := f32(9), 0
+	closest, best := f32(13), 0
 	for i in 1 ..= BEACON_PIN {
 		pos := BEACON if i == BEACON_PIN else site_center(Site(i - 1))
-		d := la.length(world - pos.xz)
+		d := la.length(p - atlas_point(pos))
 		if d < closest {
 			best, closest = i, d
 		}
@@ -48,29 +109,13 @@ atlas_click :: proc(g: ^Game, point, size: [2]f32) {
 		set_course(g, best)
 		return
 	}
-	// Charted shortcuts and pearls pin their depth as well. A free mark
-	// represents the water column, so the swimmer can reach it at any depth.
-	g.marked_depth = false
-	for p, i in chart.passages {
-		if g.shortcuts[i/2] && la.length(world - p.xz) < 6.5 {
-			g.marker = p
-			g.marked_depth = true
-			set_course(g, FREE_PIN)
-			return
-		}
+	g.marker, g.marked_depth = atlas_target(g, p)
+	if !g.marked_depth {
+		// In unmarked water the player can reach a pin at any depth.
+		world := SEA_CENTER + delta * (SEA_RADIUS / MAP_RADIUS)
+		g.marker = {world.x, g.player.y, world.y}
+		g.marker.y = max(g.marker.y, floor_y(g.marker) + 2.5)
 	}
-	for p, i in chart.pearls {
-		revealed := g.whale_song && g.sonar > 0 && la.length(g.player - p) < 70
-		if (g.pearls[i] || revealed) && la.length(world - p.xz) < 4.1 {
-			g.marker = p
-			g.marked_depth = true
-			set_course(g, FREE_PIN)
-			return
-		}
-	}
-	point_on_map := V3{world.x, g.player.y, world.y}
-	point_on_map.y = max(point_on_map.y, floor_y(point_on_map) + 2.5)
-	g.marker = point_on_map
 	set_course(g, FREE_PIN)
 }
 

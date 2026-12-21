@@ -728,7 +728,7 @@ aim_at_a_discovery :: proc(t: ^testing.T) {
 	g.sonar = SONAR_TICKS
 	point := chart.pearls[4]
 	g.player = point + V3{0, 20, 0}
-	click := MAP_CENTER + (point.xz - SEA_CENTER) * (MAP_RADIUS / SEA_RADIUS)
+	click := pearl_icon(4)
 	atlas_click(&g, click, {1280, 720})
 	testing.expect(t, g.pin == FREE_PIN && g.marked_depth && destination(&g) == point)
 	explore(&g)
@@ -741,7 +741,7 @@ aim_at_a_discovery :: proc(t: ^testing.T) {
 	testing.expect(t, g.sonar == SONAR_TICKS)
 	p := chart.passages[1]
 	g.shortcuts[0] = true
-	atlas_click(&g, MAP_CENTER + (p.xz - SEA_CENTER) * (MAP_RADIUS / SEA_RADIUS), {1280, 720})
+	atlas_click(&g, atlas_point(p), {1280, 720})
 	testing.expect(t, g.marked_depth && destination(&g) == p)
 }
 

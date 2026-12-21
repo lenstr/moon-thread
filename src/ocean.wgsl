@@ -25,6 +25,7 @@ struct Frame {
     gifts: vec4f,
     harp: vec4f,
     accents: vec4f,
+    map_icons: vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -432,8 +433,7 @@ fn hud_position(v: Vertex) -> vec4f {
     } else if (code >= 280u && code < 284u) {
         visible = (u32(f.atlas.z) & (1u << (code - 280u))) != 0u;
     } else if (code == 270u || code == 271u) {
-        let position = select(f.hero.xz, f.goal.xz, code == 271u);
-        let center = vec2f(388., 343.) + (position - vec2f(0., -72.)) * (246. / 172.);
+        let center = select(f.map_icons.xy, f.map_icons.zw, code == 271u);
         let yaw = f.compass.x;
         xy = center + vec2f(xy.x * cos(yaw) + xy.y * sin(yaw), xy.y * cos(yaw) - xy.x * sin(yaw));
         visible = code == 270u || f.compass.w > 0.;

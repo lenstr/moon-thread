@@ -21,6 +21,10 @@ Chart :: struct {
 	weavers: [WEAVERS]V3,
 	vents: [VENTS]V3,
 	passages: [4]V3,
+	pearl_labels: [10]struct {
+		index: int,
+		offset: [2]f32,
+	},
 	pearls: [PEARLS]V3,
 }
 chart: Chart
