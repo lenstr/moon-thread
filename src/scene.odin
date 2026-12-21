@@ -226,12 +226,13 @@ prepare_exploration :: proc(f: ^Frame, g: ^Game) {
 	f.echo = {g.echo.x, g.echo.y, g.echo.z, gain}
 	f.motion = {g.velocity.x, g.velocity.y, g.velocity.z, f32(g.sonar) / f32(sonar_duration(g))}
 	f.harp = {chart.harp.x, chart.harp.y, chart.harp.z, 0}
-	for active, i in g.strings {
-		if active {
-			f.harp.w += f32(int(1) << uint(i))
+	for wire, i in harp_strings(g) {
+		bit := f32(int(1) << uint(i))
+		if wire.struck {
+			f.harp.w += bit
 		}
-		if g.plucked[i] > 0 && g.plucked[i] + 45 > g.tick {
-			f.accents.x += f32(int(1) << uint(i))
+		if wire.last_touch > 0 && wire.last_touch + 45 > g.tick {
+			f.accents.x += bit
 		}
 	}
 }

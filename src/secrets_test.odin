@@ -52,6 +52,23 @@ harp_rings_once_per_crossing :: proc(t: ^testing.T) {
 }
 
 @(test)
+harp_remembers_notes_but_resets_glow :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.tick = 100
+	g.player = chart.harp
+	play_harp(&g)
+
+	frame: Frame
+	populate_frame(&frame, &g, 1280, 720, 0, true)
+	middle_string :: 1 << (STRINGS / 2)
+	testing.expect(t, frame.harp.w == middle_string && frame.accents.x == middle_string)
+
+	reset_dive(&g, g.book)
+	populate_frame(&frame, &g, 1280, 720, 0, true)
+	testing.expect(t, frame.harp.w == middle_string && frame.accents.x == 0)
+}
+
+@(test)
 crystal_stays_lit_after_returning_to_the_shell :: proc(t: ^testing.T) {
 	g := wakeup()
 	g.phase = .Swim

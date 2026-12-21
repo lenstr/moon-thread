@@ -88,20 +88,30 @@ sonar_duration :: proc(g: ^Game) -> int {
 	return 2 * SONAR_TICKS if tally(g.strings[:]) == STRINGS else SONAR_TICKS
 }
 
+Harp_String :: struct {
+	struck: bool,
+	last_touch: int,
+}
+
+// The journal remembers which strings have sounded. Touch times belong to this dive.
+harp_strings :: proc(g: ^Game) -> #soa[]Harp_String {
+	return soa_zip(struck = g.strings[:], last_touch = g.plucked[:])
+}
+
 play_harp :: proc(g: ^Game) {
 	p := g.player - chart.harp
 	if math.abs(p.z) > 1.26 || math.abs(p.x) > 9.5 || math.abs(p.y) > 7.7 {
 		return
 	}
-	for &struck, i in g.strings {
+	for &wire, i in harp_strings(g) {
 		x := f32(i - 2) * 4
 		if math.abs(p.x - x) > 1.25 {
 			continue
 		}
-		if g.plucked[i] == 0 || g.tick - g.plucked[i] > 28 {
+		if wire.last_touch == 0 || g.tick - wire.last_touch > 28 {
 			g.events += {Sound(int(Sound.Root) + i)}
-			if !struck {
-				struck = true
+			if !wire.struck {
+				wire.struck = true
 				g.recharge = {}
 				if tally(g.strings[:]) == STRINGS {
 					notify(g, 154, 216)
@@ -110,7 +120,7 @@ play_harp :: proc(g: ^Game) {
 				}
 			}
 		}
-		g.plucked[i] = g.tick
+		wire.last_touch = g.tick
 	}
 }
 
