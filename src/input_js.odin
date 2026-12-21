@@ -81,9 +81,9 @@ moon_update :: proc "c" (elapsed_ms, period_ms: f64) -> u32 {
 	context = runtime.default_context()
 	m := &web.scratch.metrics
 	period := u64(period_ms * 1.0e6 + .5)
-	if web.options.stats && period != m.period {
-		reset_metrics(m, &web.renderer, period)
-	}
+	// A browser can change its callback interval as the GPU load varies.
+	// Keep the full graph, including the slow frames that changed the estimate.
+	m.period = period
 	smooth := period > 0 && period * TICK_HZ < 1_000_000_000
 	advance_session(
 		&web.session, raw_data(web.keys[:]), elapsed_ms * .001, smooth, web.was_on_map,

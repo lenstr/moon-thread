@@ -261,6 +261,18 @@ function checkInterface() {
         state: engine.state,
         audio: () => sound?.sample(),
         memory: () => engine.game.memory.buffer.byteLength,
+        timestamps: engine.device.features.has("timestamp-query"),
+        readyMs: performance.now(),
+        replay(route, tick, pixelsX, pixelsY) {
+            if (phase !== "playing" || !engine.game.moon_replay(route, tick, false, true)) {
+                throw new Error("Сначала начните погружение.");
+            }
+            width = pixelsX;
+            height = pixelsY;
+            lastFrame = 0;
+            count = 0;
+            redraw();
+        },
         async shot(route, tick, atlas, hud) {
             stopFrames();
             phase = "still";

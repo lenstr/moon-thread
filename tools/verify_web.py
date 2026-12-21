@@ -1,0 +1,464 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = ["pillow==12.2.0", "playwright==1.66.1", "selenium==4.55.0"]
+# ///
+"""Verify the shipped web build on a real WebGPU adapter in a disposable profile."""
+
+import argparse
+import json
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Thread
+from typing import Any
+
+from PIL import Image, ImageStat
+from playwright.sync_api import Browser, Page, Playwright, sync_playwright
+from web_checks import (
+    HEIGHT,
+    OUTPUT,
+    PLAYER_BOOK,
+    SAMPLE,
+    TEST_BOOK,
+    WIDTH,
+    compare_scene,
+    expect,
+    profile_routes,
+)
+from web_firefox import check_firefox
+from web_server import server
+
+
+@contextmanager
+def temporary_site() -> Iterator[str]:
+    with server(0) as http:
+        worker = Thread(target=http.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{http.server_port}/?verify"
+        finally:
+            http.shutdown()
+            worker.join()
+
+
+def browser_binary(pw: Playwright) -> Path:
+    location = os.environ.get("MOON_BROWSER")
+    if location:
+        return Path(location).expanduser()
+    for path in [
+        Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        Path("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
+        Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+        Path(pw.chromium.executable_path),
+    ]:
+        if path.is_file():
+            return path
+    raise SystemExit(
+        "Install Chrome or Brave, or set MOON_BROWSER to a Chromium executable."
+    )
+
+
+def state(page: Page) -> dict[str, Any]:
+    return page.evaluate("moonCheck.state()")
+
+
+def frames(page: Page, count: int) -> None:
+    page.evaluate(
+        """count => new Promise(resolve => {
+            function next() {
+                if (--count === 0) {
+                    resolve();
+                } else {
+                    requestAnimationFrame(next);
+                }
+            }
+            requestAnimationFrame(next);
+        })""",
+        count,
+    )
+
+
+def wait_for_game(page: Page) -> None:
+    page.wait_for_function(
+        "window.moonCheck || !document.querySelector('#problem').hidden",
+        timeout=45000,
+    )
+    expect(page.is_hidden("#problem"), page.inner_text("#message"))
+    page.evaluate("document.fonts.ready")
+    frames(page, 3)
+
+
+def hold(page: Page, key: str, ticks: int) -> None:
+    page.keyboard.down(key)
+    end = state(page)["tick"] + ticks
+    page.wait_for_function("tick => moonCheck.state().tick >= tick", arg=end)
+    page.keyboard.up(key)
+
+
+def check_controls(page: Page) -> None:
+    keyboard = page.keyboard
+    page.screenshot(path=OUTPUT / "title.png")
+    page.click("#help")
+    expect(page.is_visible("#guide"), "Missing keyboard help")
+    keyboard.press("Escape")
+    audio = page.evaluate("moonCheck.audio()")
+    expect(audio["state"] == "idle" and audio["voices"] == 0, "Audio before a gesture")
+    expect(audio["files"] == 7, "Some audio assets failed to decode")
+    page.click("#play")
+    page.wait_for_function("moonCheck.state().tick >= 70")
+    page.wait_for_function(
+        "moonCheck.audio().state === 'running' && moonCheck.audio().rms > 0.0001"
+    )
+    expect(
+        page.evaluate("moonCheck.audio().starts.slice(0, 3)") == [1, 1, 2],
+        "Music or calls missing",
+    )
+    keyboard.press("e")
+    page.wait_for_function("moonCheck.state().phase === 'Swim'")
+    page.wait_for_function("moonCheck.audio().starts[4] === 1")
+    expect(page.evaluate("moonCheck.audio().starts[3]") == 1, "Missing wand sound")
+    keyboard.press("m")
+    page.wait_for_function("moonCheck.audio().muted && moonCheck.audio().rms < 0.00001")
+    keyboard.press("m")
+    page.wait_for_function("!moonCheck.audio().muted && moonCheck.audio().rms > 0.0001")
+    hold(page, "w", 16)
+    expect(state(page)["position"][2] < -0.5, "W did not move forward")
+    hold(page, "ArrowRight", 20)
+    expect(state(page)["position"][0] > 0, "ArrowRight did not move right")
+    hold(page, "Space", 24)
+    expect(state(page)["position"][1] > 2, "Space did not ascend")
+    hold(page, "c", 30)
+    expect(state(page)["position"][1] < 2, "C did not dive")
+    page.mouse.move(350, 240)
+    page.mouse.down()
+    page.mouse.move(442, 280, steps=4)
+    page.mouse.up()
+    page.mouse.wheel(0, -70)
+    frames(page, 8)
+    view = state(page)
+    expect(view["yaw"] < -0.3 and view["pitch"] > 0.2, "Camera drag was lost")
+    expect(view["zoom"] < 3.8, "Mouse wheel did not change camera distance")
+    keyboard.press("q")
+    page.wait_for_function("moonCheck.state().dash > 0")
+    keyboard.press("h")
+    expect(not state(page)["hud"], "HUD was not hidden")
+    keyboard.press("h")
+    keyboard.press("F1")
+    expect(state(page)["debug"] == 1, "Debug render mode was not enabled")
+    keyboard.press("Tab")
+    frames(page, 3)
+    atlas = state(page)
+    expect(atlas["map_open"] and atlas["debug"] == 0, "Atlas did not open")
+    frames(page, 12)
+    expect(atlas == state(page), "Idle atlas advanced or redrew")
+    keyboard.press("ArrowRight")
+    expect(state(page)["selection"] == 1, "Atlas selection failed")
+    keyboard.press("s")
+    keyboard.press("Enter")
+    expect(state(page)["pin"] == 2, "Atlas course was not set")
+    keyboard.press("Tab")
+    page.mouse.click(285, 340)
+    expect(state(page)["pin"] == 8, "Mouse did not place a free pin")
+    keyboard.press("x")
+    expect(state(page)["pin"] == 0, "X did not clear the course")
+    keyboard.press("Escape")
+    paused = state(page)
+    page.wait_for_function("moonCheck.audio().state === 'suspended'")
+    frames(page, 6)
+    expect(page.is_visible("#menu") and paused == state(page), "Esc did not pause")
+    keyboard.press("Escape")
+    frames(page, 8)
+    expect(state(page)["tick"] > paused["tick"], "Esc did not resume")
+    page.wait_for_function("moonCheck.audio().state === 'running'")
+    keyboard.press("f")
+    page.wait_for_function("document.fullscreenElement !== null")
+    keyboard.press("f")
+    page.wait_for_function("document.fullscreenElement === null")
+    keyboard.press("r")
+    frames(page, 5)
+    expect(abs(state(page)["position"][2]) < 0.01, "R did not reset the dive")
+
+
+def check_demos(page: Page) -> None:
+    for key, deep, wander in [
+        ("p", False, False),
+        ("Shift+p", True, False),
+        ("Alt+p", False, True),
+    ]:
+        original = state(page)
+        page.keyboard.press(key)
+        frames(page, 8)
+        demo = state(page)
+        expect(demo["replay"] and (demo["deep"], demo["wander"]) == (deep, wander), key)
+        page.keyboard.press("p")
+        restored = state(page)
+        expect(not restored["replay"], f"Could not leave {key}")
+        expect(restored["position"] == original["position"], "Manual dive was lost")
+    page.keyboard.press("p")
+    page.keyboard.down("ArrowUp")
+    page.wait_for_function("!moonCheck.state().replay")
+    frames(page, 5)
+    page.keyboard.up("ArrowUp")
+    expect(not state(page)["replay"], "Movement did not interrupt the demonstration")
+
+
+def check_panel(page: Page) -> dict[str, Any]:
+    page.keyboard.press("F4")
+    frames(page, 200)
+    stats = state(page)
+    expect(
+        stats["stats"]
+        and stats["frames"]["mean"]["interval"] > 0
+        and stats["intervals"] == 180,
+        "Missing F4 frame history",
+    )
+    expect(stats["frame_arena_peak"] <= 16384, "Frame arena grew unexpectedly")
+    if page.evaluate("moonCheck.timestamps"):
+        expect(stats["gpu_samples"] > 0, "No GPU timestamp pairs")
+    page.screenshot(path=OUTPUT / "stats.png")
+    page.keyboard.press("Tab")
+    frames(page, 3)
+    with page.expect_download(timeout=15000) as captured:
+        page.keyboard.press("F2")
+    path = OUTPUT / "atlas-stats.png"
+    captured.value.save_as(path)
+    with Image.open(path) as image:
+        expect(image.size == (WIDTH, HEIGHT), "F2 used a different resolution")
+        expect(
+            ImageStat.Stat(image.convert("L")).stddev[0] > 10,
+            "F2 produced a blank frame",
+        )
+    page.set_viewport_size({"width": 1051, "height": 619})
+    page.wait_for_function("moonCheck.state().width === 1051")
+    expect(state(page)["map_open"], "Resize closed the atlas")
+    page.set_viewport_size({"width": WIDTH, "height": HEIGHT})
+    page.wait_for_function("moonCheck.state().width === 1216")
+    page.keyboard.press("Escape")
+    page.keyboard.press("F4")
+    expect(not state(page)["stats"], "F4 did not turn off")
+    return stats
+
+
+def collect_pearl(page: Page) -> None:
+    keyboard = page.keyboard
+    keyboard.press("r")
+    keyboard.down("s")
+    keyboard.down("a")
+    page.wait_for_function("moonCheck.state().position[0] < -2.35")
+    keyboard.up("a")
+    page.wait_for_function("moonCheck.state().pearls > 0")
+    keyboard.up("s")
+
+
+def check_journal(page: Page) -> None:
+    keyboard = page.keyboard
+    collect_pearl(page)
+    saved = page.evaluate("key => localStorage.getItem(key)", TEST_BOOK)
+    expect(json.loads(saved)["pearls"][0], "Pearl behind the shell was not saved")
+    expect(
+        page.evaluate("key => localStorage.getItem(key)", PLAYER_BOOK) is None,
+        "Check mode wrote the player journal",
+    )
+    page.reload()
+    wait_for_game(page)
+    restored = state(page)
+    expect(restored["writable"] and restored["pearls"] == 1, "Reload lost the pearl")
+    expect(
+        restored["tick"] == 0 and restored["position"][2] == 0,
+        "Reload did not start at the shell",
+    )
+    keyboard.press("Enter")
+    frames(page, 5)
+    keyboard.press("p")
+    page.wait_for_function("moonCheck.state().tick >= 245")
+    expect(
+        state(page)["replay"] and state(page)["pearls"] == 0, "Demo inherited progress"
+    )
+    expect(
+        page.evaluate("key => localStorage.getItem(key)", TEST_BOOK) == saved,
+        "Demo overwrote progress",
+    )
+    keyboard.press("p")
+    expect(state(page)["pearls"] == 1, "Leaving the demo lost the pearl")
+
+
+def check_read_only(page: Page) -> None:
+    # A different tab changed the journal. Make a discovery and confirm
+    # that the old tab cannot overwrite the more recent value.
+    newer = page.evaluate("key => localStorage.getItem(key)", TEST_BOOK)
+    page.evaluate("key => localStorage.removeItem(key)", TEST_BOOK)
+    page.reload()
+    wait_for_game(page)
+    expect(state(page)["pearls"] == 0, "Stale profile setup failed")
+    page.evaluate(
+        "([key, value]) => localStorage.setItem(key, value)", [TEST_BOOK, newer]
+    )
+    page.click("#play")
+    collect_pearl(page)
+    expect(not state(page)["writable"], "Unexpected overwrite of a concurrent save")
+    expect(
+        page.evaluate("key => localStorage.getItem(key)", TEST_BOOK) == newer,
+        "The more recent journal was lost",
+    )
+
+    # A broken entry is left intact even after another discovery.
+    page.evaluate("key => localStorage.setItem(key, '{broken')", TEST_BOOK)
+    page.reload()
+    wait_for_game(page)
+    expect(not state(page)["writable"], "Invalid journal accepted")
+    page.click("#play")
+    collect_pearl(page)
+    expect(state(page)["phase"] == "Swim", "Unavailable storage blocked swimming")
+    expect(
+        page.evaluate("key => localStorage.getItem(key)", TEST_BOOK) == "{broken",
+        "Invalid journal was overwritten",
+    )
+
+
+def capture_scene(
+    page: Page, name: str, route: int, tick: int, atlas: bool = False, hud: bool = False
+) -> float:
+    actual = page.evaluate("args => moonCheck.shot(...args)", [route, tick, atlas, hud])
+    frames(page, 2)
+    page.screenshot(path=OUTPUT / f"{name}.png")
+    return compare_scene(name, actual, route, tick, atlas, hud)
+
+
+def check_failure_modes(browser: Browser, url: str) -> None:
+    page = browser.new_page()
+    page.add_init_script("Object.defineProperty(navigator, 'gpu', {value: undefined})")
+    page.goto(url)
+    page.wait_for_selector("#problem")
+    expect("WebGPU" in page.inner_text("#message"), "Missing WebGPU was not explained")
+    page.close()
+
+    page = browser.new_page()
+    page.route(
+        "**/assets/geometry.gz?*",
+        lambda route: route.fulfill(status=200, body=b"Corrupt geometry"),
+        times=1,
+    )
+    page.goto(url)
+    page.wait_for_selector("#problem")
+    expect(
+        "geometry" in page.inner_text("#message"), "Corrupt assets were not identified"
+    )
+    page.click("#retry")
+    wait_for_game(page)
+    page.close()
+
+    # Timestamp counters and persistent storage are both optional.
+    page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+    page.add_init_script(
+        """Object.defineProperty(window, 'localStorage', {
+            get() {
+                throw new Error('Storage disabled');
+            },
+        });
+        const requestDevice = GPUAdapter.prototype.requestDevice;
+        GPUAdapter.prototype.requestDevice = function() {
+            return requestDevice.call(this, { requiredFeatures: [] });
+        };"""
+    )
+    page.goto(url)
+    wait_for_game(page)
+    expect(not state(page)["writable"], "Blocked storage reported as writable")
+    expect(not page.evaluate("moonCheck.timestamps"), "Unexpected GPU timestamps")
+    page.keyboard.press("Enter")
+    page.keyboard.press("F4")
+    frames(page, 75)
+    data = state(page)
+    expect(data["gpu_samples"] == 0 and data["intervals"] > 0, "F4 fallback failed")
+    expect(page.is_hidden("#problem"), page.inner_text("#message"))
+    page.close()
+
+
+def check_game(browser: Browser, url: str, profile: bool) -> dict[str, Any]:
+    page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+    page.set_default_timeout(12000)
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on(
+        "console", lambda msg: errors.append(msg.text) if msg.type == "error" else None
+    )
+    page.goto(url)
+    wait_for_game(page)
+    memory = page.evaluate("moonCheck.memory()")
+    startup = page.evaluate("moonCheck.readyMs")
+    print(f"Chromium {browser.version}, Wasm {memory / 2**20:.2f} MiB")
+    if profile:
+        page.click("#play")
+        results = profile_routes(
+            lambda opts: page.evaluate(SAMPLE, opts), f"Chromium {browser.version}"
+        )
+        expect(not errors, "\n".join(errors))
+        page.close()
+        return {"runs": results, "ready_ms": startup}
+    check_controls(page)
+    check_demos(page)
+    stats = check_panel(page)
+    check_journal(page)
+    check_read_only(page)
+    scenes = {
+        "shell": capture_scene(page, "shell", 0, 117, hud=True),
+        "whale": capture_scene(page, "whale", 0, 600),
+        "home": capture_scene(page, "home", 0, 3900),
+        "trench": capture_scene(page, "trench", 1, 2750),
+        "deep-home": capture_scene(page, "deep-home", 1, 5450),
+        "passage": capture_scene(page, "passage", 2, 2480),
+        "manta": capture_scene(page, "manta", 2, 5150),
+        "gifts": capture_scene(page, "gifts", 2, 5400, atlas=True, hud=True),
+    }
+    expect(
+        memory == page.evaluate("moonCheck.memory()"), "Wasm memory grew during play"
+    )
+    expect(not errors, "\n".join(errors))
+    report = {
+        "browser": browser.version,
+        "ready_ms": startup,
+        "memory": memory,
+        "stats": stats,
+        "errors": scenes,
+    }
+    page.close()
+    check_failure_modes(browser, url)
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--window", action="store_true", help="Show the test browser")
+    parser.add_argument(
+        "--browser", choices=("chromium", "firefox", "all"), default="all"
+    )
+    parser.add_argument(
+        "--profile",
+        action="store_true",
+        help="Measure the visible game on three routes",
+    )
+    args = parser.parse_args()
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    report = {}
+    with temporary_site() as url:
+        if args.browser in {"chromium", "all"}:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(
+                    executable_path=browser_binary(pw),
+                    args=["--mute-audio"],
+                    headless=not (args.window or args.profile),
+                )
+                try:
+                    report["chromium"] = check_game(browser, url, args.profile)
+                finally:
+                    browser.close()
+        if args.browser in {"firefox", "all"}:
+            report["firefox"] = check_firefox(url, args.profile)
+    output = OUTPUT / ("profile.json" if args.profile else "report.json")
+    output.write_text(json.dumps(report, indent=2) + "\n")
+    print(f"WebGPU checks passed. Report in {output}.")
+
+
+if __name__ == "__main__":
+    main()

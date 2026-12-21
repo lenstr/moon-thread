@@ -87,3 +87,11 @@ run = "mise daemons stop web"
 
 [tasks.logs]
 run = "mise daemons logs web"
+
+[tasks.verify-web]
+depends = ["build", "web-build"]
+run = "uv run --script tools/verify_web.py"
+
+[tasks.profile-web]
+depends = ["web-build"]
+run = "uv run --script tools/verify_web.py --profile"

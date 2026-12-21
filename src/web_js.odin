@@ -45,8 +45,10 @@ moon_replay :: proc "c" (route, ticks: int, atlas, hud: bool) -> bool {
 	if !web.options.replay {
 		web.manual = g^
 	}
-	web.motion.valid = false
-	web.lag_ticks = 0
+	moon_blur()
+	web.was_on_map = false
+	m := &web.scratch.metrics
+	reset_metrics(m, &web.renderer, m.period)
 	g^ = wakeup()
 	g.demo.deep = route == 1
 	g.demo.wander = route == 2
