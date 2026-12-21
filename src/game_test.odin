@@ -197,3 +197,26 @@ free_swim :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, g.player.y > 2)
 }
+
+@(test)
+bells_have_distinct_pitches :: proc(t: ^testing.T) {
+	samples: [4096]i16
+	for &sample, i in samples {
+		sample = i16((i % 31) * 389)
+	}
+	last := 0
+	for i in 0 ..< STRINGS {
+		sound := Sound(int(Sound.Root) + i)
+		one: Mixer
+		one.sounds[.Call].samples = samples[:]
+		play_events(&one, {sound})
+		split := one
+		mix_samples(&one, 960)
+		mix_samples(&split, 735)
+		mix_samples(&split, 225)
+		testing.expect(t, one.voices[2].cursor > last)
+		testing.expect(t, one.voices == split.voices)
+		testing.expect(t, one.out[959] == split.out[224] && one.out[959] != 0)
+		last = one.voices[2].cursor
+	}
+}

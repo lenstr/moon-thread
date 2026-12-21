@@ -35,7 +35,10 @@ Input :: struct {
 	action, fast: bool,
 }
 
-Sound :: enum {Sea, Music, Call, Star, Voice, Whale, Deep}
+Sound :: enum {
+	Sea, Music, Call, Star, Voice, Whale, Deep,
+	Root, Second, Third, Fifth, Sixth,
+}
 Events :: bit_set[Sound]
 
 Game :: struct {
