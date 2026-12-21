@@ -55,3 +55,10 @@ run = "uv run --script tools/bundle.py"
 [tasks.verify-app]
 depends = ["build"]
 run = "uv run --script tools/bundle.py --verify"
+
+[tasks.web-assets]
+depends = ["setup", "assets"]
+run = [
+    "uv run --script tools/build.py bake-web",
+    "uv run --script tools/web_assets.py",
+]

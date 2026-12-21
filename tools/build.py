@@ -15,7 +15,7 @@ from prepare import host_target
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", choices=["build", "test", "test-gpu", "check", "profile"]
+        "command", choices=["build", "test", "test-gpu", "check", "profile", "bake-web"]
     )
     parser.add_argument("--target")
     args = parser.parse_args()
@@ -25,6 +25,8 @@ def main() -> None:
     if profile and platform.system() != "Darwin":
         parser.error("The Metal profiling suite requires macOS.")
     action = "test" if gpu_test or profile else args.command
+    if args.command == "bake-web":
+        action = "build"
     package = "src/gpu" if gpu_test else "src"
     command = [
         "odin",
@@ -55,6 +57,9 @@ def main() -> None:
     if args.command == "build":
         binary = "moon.exe" if platform.system() == "Windows" else "moon"
         command += ["-o:speed", f"-out:build/{binary}"]
+    if args.command == "bake-web":
+        Path("build/web-raw").mkdir(exist_ok=True)
+        command += ["-o:speed", "-define:MOON_BAKE_WEB=true", "-out:build/bake-web"]
     if action == "test":
         command += [
             "-o:speed",
@@ -77,6 +82,8 @@ def main() -> None:
         if libs.strip():
             command.append(f"-extra-linker-flags:{libs.strip()}")
     subprocess.run(command, check=True)
+    if args.command == "bake-web":
+        subprocess.run(["build/bake-web"], check=True)
 
 
 if __name__ == "__main__":

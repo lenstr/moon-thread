@@ -49,7 +49,7 @@ setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
 	defer w.BindGroupLayoutRelease(group)
 	buffers := [2]w.BindGroupEntry{
 		{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES},
-		{binding = 11, buffer = r.world.instances, size = GARDEN_BYTES},
+		{binding = 11, buffer = r.instances, size = GARDEN_BYTES},
 	}
 	r.shadow.group = w.DeviceCreateBindGroup(r.device, &{
 		label = "Shadow uniforms", layout = group, entries = &buffers[0], entryCount = len(buffers),

@@ -27,8 +27,17 @@ Landscape :: struct {
 	cells: [CELL_COUNT]Cell,
 	models: [SPECIES]Range,
 	terrain_count: u32,
-	instances: w.Buffer,
 }
+
+// No handles, pointers or machine-sized integers. The native baker and the
+// WebAssembly player share the same cell ranges and instanced draw counts.
+Geometry :: struct {
+	world: Landscape,
+	indices, opaque_count: u32,
+	fish_first_index, fish_index_count, fish_instances: u32,
+}
+#assert(size_of(Cell) == 84)
+#assert(size_of(Geometry) == CELL_COUNT * size_of(Cell) + SPECIES * size_of(Range) + 24)
 
 cell_for :: proc(p: Vec3) -> int {
 	col := clamp(int((p.x + 216) / TILE_SIZE), 0, GRID - 1)
@@ -77,7 +86,7 @@ partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
 	copy(indices, sorted)
 }
 
-register_plants :: proc(r: ^Renderer, counts: [SPECIES]u32, plants: []Vec4) -> bool {
+register_plants :: proc(world: ^Landscape, counts: [SPECIES]u32, plants: []Vec4) -> bool {
 	start := 0
 	// Instances are sorted by species and then tile by the asset baker.
 	for count, species in counts {
@@ -85,7 +94,7 @@ register_plants :: proc(r: ^Renderer, counts: [SPECIES]u32, plants: []Vec4) -> b
 		if end > len(plants) {
 			return false
 		}
-		for &cell, id in r.world.cells {
+		for &cell, id in world.cells {
 			first := start
 			for start < end && cell_for(plants[start].xyz) == id {
 				pos := plants[start]
@@ -103,7 +112,6 @@ register_plants :: proc(r: ^Renderer, counts: [SPECIES]u32, plants: []Vec4) -> b
 	if start != len(plants) || start > PLANT_COUNT {
 		return false
 	}
-	w.QueueWriteBuffer(r.queue, r.world.instances, 0, raw_data(plants), uint(start * size_of(Vec4)))
 	return true
 }
 

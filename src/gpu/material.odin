@@ -1,69 +1,63 @@
 package gpu
 
-import "core:fmt"
-import "core:c"
-import stbi "vendor:stb/image"
 import w "deps:wgpu"
 
-// The CPU scratch pixels exist during loading only. QueueWriteTexture copies
-// them before returning, so each level reuses the previous level's storage.
-load_material :: proc(r: ^Renderer, path: cstring) -> w.TextureView {
-	width, height, channels: c.int
-	pixels := stbi.load(path, &width, &height, &channels, 4)
-	if pixels == nil {
-		fmt.eprintln("Cannot load", path, stbi.failure_reason())
+// The desktop game and the web baker use the same sRGB resampling.
+// Each level follows the preceding one without row padding.
+mip_count :: proc(width, height: u32) -> u32 {
+	count: u32 = 1
+	for extent := max(width, height); extent > 1; extent /= 2 {
+		count += 1
+	}
+	return count
+}
+
+mip_bytes :: proc(width, height: u32) -> int {
+	w, h := int(width), int(height)
+	size := 0
+	for _ in 0 ..< mip_count(width, height) {
+		size += w * h * 4
+		w, h = max(1, w / 2), max(1, h / 2)
+	}
+	return size
+}
+
+upload_material :: proc(r: ^Renderer, dimensions: [2]u32, pixels: []byte) -> w.TextureView {
+	width, height := dimensions.x, dimensions.y
+	if width == 0 || height == 0 || width > 8192 || height > 8192 ||
+	   len(pixels) != mip_bytes(width, height) {
 		return nil
 	}
-	defer stbi.image_free(pixels)
-
-	mip_levels: u32 = 1
-	for extent := max(width, height); extent > 1; extent /= 2 {
-		mip_levels += 1
-	}
+	levels := mip_count(width, height)
 	texture := w.DeviceCreateTexture(r.device, &{
-		label = string(path),
+		label = "Ocean material",
 		dimension = ._2D,
 		usage = {.CopyDst, .TextureBinding},
-		size = {u32(width), u32(height), 1},
+		size = {width, height, 1},
 		format = .RGBA8UnormSrgb,
-		mipLevelCount = mip_levels,
+		mipLevelCount = levels,
 		sampleCount = 1,
 	})
 	defer w.TextureRelease(texture)
 
-	scratch := make([]u8, int(max(1, width / 2)) * int(max(1, height / 2)) * 4)
-	defer delete(scratch)
-	current := pixels
-	next := raw_data(scratch)
-	for level in 0 ..< mip_levels {
+	offset := 0
+	for level in 0 ..< levels {
+		size := width * height * 4
 		w.QueueWriteTexture(
 			r.queue,
 			&{texture = texture, mipLevel = level, aspect = .All},
-			current,
-			uint(width) * uint(height) * 4,
-			&{bytesPerRow = u32(width) * 4, rowsPerImage = u32(height)},
-			&{u32(width), u32(height), 1},
+			&pixels[offset], uint(size),
+			&{bytesPerRow = width * 4, rowsPerImage = height},
+			&{width, height, 1},
 		)
-		if level + 1 == mip_levels {
-			break
-		}
-		next_w := max(1, width / 2)
-		next_h := max(1, height / 2)
-		if stbi.resize_uint8_srgb(
-			current, i64(width), i64(height), 0,
-			next, i64(next_w), i64(next_h), 0, .RGBA,
-		) == nil {
-			fmt.eprintln("Could not downsample", path)
-			return nil
-		}
-		width, height = next_w, next_h
-		current, next = next, current
+		offset += int(size)
+		width, height = max(1, width / 2), max(1, height / 2)
 	}
 	return w.TextureCreateView(texture)
 }
 
 make_scene_group :: proc(
-	r: ^Renderer, layout: w.BindGroupLayout, paths: [3]cstring,
+	r: ^Renderer, layout: w.BindGroupLayout, textures: [3]w.TextureView,
 ) -> w.BindGroup {
 	sampler := make_sampler(r.device, .Repeat)
 	defer w.SamplerRelease(sampler)
@@ -74,20 +68,9 @@ make_scene_group :: proc(
 		{binding = 8, textureView = r.shadow.depth},
 		{binding = 9, sampler = r.shadow.pcf},
 		{binding = 10, buffer = r.swarm.poses, size = SWARM_BYTES},
-		{binding = 11, buffer = r.world.instances, size = GARDEN_BYTES},
+		{binding = 11, buffer = r.instances, size = GARDEN_BYTES},
 	}
-	defer {
-		for entry in entries[2:5] {
-			if entry.textureView != nil {
-				w.TextureViewRelease(entry.textureView)
-			}
-		}
-	}
-	for path, i in paths {
-		view := load_material(r, path)
-		if view == nil {
-			return nil
-		}
+	for view, i in textures {
 		entries[i + 2] = {binding = u32(i + 2), textureView = view}
 	}
 	return w.DeviceCreateBindGroup(r.device, &{

@@ -65,29 +65,6 @@ mark_triangle :: proc(a, b, c: V3) {
 	}
 }
 
-index_reef :: proc(reef: Mesh) {
-	for &v in reef.vertices {
-		if v.data.x != 9 {
-			continue
-		}
-		x, z := int(v.position.x) + 200, int(v.position.z) + 272
-		if x >= 0 && x <= 400 && z >= 0 && z <= 400 {
-			terrain.sand[z][x] = v.position.y
-		}
-	}
-	for i := 0; i < len(reef.solid); i += 3 {
-		a := reef.vertices[reef.solid[i]]
-		if a.data.x != 8 {
-			continue
-		}
-		b := reef.vertices[reef.solid[i+1]]
-		c := reef.vertices[reef.solid[i+2]]
-		if la.length(a.position.xz - SEA_CENTER) < SEA_RADIUS + 17 {
-			mark_triangle(a.position, b.position, c.position)
-		}
-	}
-}
-
 blocked :: proc(p: V3) -> bool {
 	word, mask := voxel(p, false)
 	return word != nil && word^ & mask != 0

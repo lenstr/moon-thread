@@ -590,8 +590,7 @@ run :: proc(opt: Options) -> bool {
 	}
 	renderer: gpu.Renderer
 	shader :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
-	paths := [3]cstring{"assets/textures/knit.png", "assets/textures/basalt.png", "assets/textures/sand.png"}
-	if !gpu.init(&renderer, window, opt.width, opt.height, shader, paths) {
+	if !gpu.init(&renderer, window, opt.width, opt.height, shader, MATERIAL_PATHS) {
 		return false
 	}
 	defer gpu.destroy(&renderer)
@@ -615,6 +614,12 @@ run :: proc(opt: Options) -> bool {
 }
 
 main :: proc() {
+	when #config(MOON_BAKE_WEB, false) {
+		if !bake_web() {
+			os.exit(1)
+		}
+		return
+	}
 	opt, ok := parse_options()
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")

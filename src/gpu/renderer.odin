@@ -39,18 +39,12 @@ Renderer :: struct {
 	submitted:      int,
 	presented:      int,
 	frame:          Frame_Targets,
-	world:          Landscape,
+	using geometry: Geometry,
 
 	uniforms:       w.Buffer,
 	vertex_buffer:  w.Buffer,
 	index_buffer:   w.Buffer,
-	indices:        u32,
-	opaque_count:   u32,
-
-	// Optional instanced geometry appended after the scene's transparent indices.
-	fish_first_index: u32,
-	fish_index_count: u32,
-	fish_instances:   u32,
+	instances:      w.Buffer,
 
 	scene_group:    w.BindGroup,
 	post_layout:    w.BindGroupLayout,
@@ -194,12 +188,35 @@ init :: proc(
 	if !setup_device(r) {
 		return false
 	}
+	views: [3]w.TextureView
+	for path, i in textures {
+		views[i] = load_material(r, path)
+		if views[i] == nil {
+			release_materials(views)
+			return false
+		}
+	}
+	defer release_materials(views)
+	return setup_scene(r, width, height, shader, views)
+}
+
+release_materials :: proc(views: [3]w.TextureView) {
+	for view in views {
+		if view != nil {
+			w.TextureViewRelease(view)
+		}
+	}
+}
+
+setup_scene :: proc(
+	r: ^Renderer, width, height: u32, shader: string, textures: [3]w.TextureView,
+) -> bool {
 	r.uniforms = w.DeviceCreateBuffer(r.device, &{
 		label = "Frame data",
 		size = UNIFORM_BYTES,
 		usage = {.Uniform, .CopyDst},
 	})
-	r.world.instances = w.DeviceCreateBuffer(r.device, &{
+	r.instances = w.DeviceCreateBuffer(r.device, &{
 		label = "Static plant placements",
 		size = GARDEN_BYTES,
 		usage = {.Storage, .CopyDst},
@@ -210,8 +227,9 @@ init :: proc(
 	return set_size(r, width, height)
 }
 
-upload :: proc(r: ^Renderer, vertices: []Vertex, indices: []u32, opaque_count: u32) {
-	assert(len(vertices) > 0 && len(indices) > 0 && opaque_count <= u32(len(indices)))
+upload :: proc(r: ^Renderer, vertices: []Vertex, indices: []u32, plants: []Vec4) {
+	assert(len(vertices) > 0 && len(indices) > 0)
+	assert(r.opaque_count <= r.indices && r.indices <= u32(len(indices)))
 	release_mesh(r)
 	r.vertex_buffer = w.DeviceCreateBufferWithDataSlice(
 		r.device, &{label = "Scene vertices", usage = {.Vertex}}, vertices,
@@ -219,8 +237,7 @@ upload :: proc(r: ^Renderer, vertices: []Vertex, indices: []u32, opaque_count: u
 	r.index_buffer = w.DeviceCreateBufferWithDataSlice(
 		r.device, &{label = "Scene indices", usage = {.Index}}, indices,
 	)
-	r.indices = u32(len(indices))
-	r.opaque_count = opaque_count
+	w.QueueWriteBuffer(r.queue, r.instances, 0, raw_data(plants), uint(len(plants) * size_of(Vec4)))
 }
 
 release_mesh :: proc(r: ^Renderer) {
@@ -246,8 +263,8 @@ destroy :: proc(r: ^Renderer) {
 	release_profile(&r.profile)
 	release_overlay(&r.overlay)
 	release_swarm(&r.swarm)
-	if r.world.instances != nil {
-		w.BufferRelease(r.world.instances)
+	if r.instances != nil {
+		w.BufferRelease(r.instances)
 	}
 	release_shadow(&r.shadow)
 	release_mesh(r)

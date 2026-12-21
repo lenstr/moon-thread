@@ -1,0 +1,98 @@
+#+build !js
+
+package main
+
+import "core:fmt"
+import "core:mem"
+import "core:os"
+import "core:slice"
+import "gpu"
+
+MATERIAL_PATHS := [3]cstring{
+	"assets/textures/knit.png",
+	"assets/textures/basalt.png",
+	"assets/textures/sand.png",
+}
+
+write_asset :: proc(name: string, bytes: []byte) -> bool {
+	path := fmt.tprintf("build/web-raw/%s", name)
+	if err := os.write_entire_file(path, bytes); err != nil {
+		fmt.eprintln("Could not write", path, err)
+		return false
+	}
+	return true
+}
+
+pack_mesh_block :: proc(packed: []byte, words: []u32, components: int) {
+	rows := len(words) / components
+	for column in 0 ..< components {
+		plane := packed[column * 4 * rows:]
+		previous: u32
+		for row in 0 ..< rows {
+			value := words[row * components + column]
+			delta := value - previous
+			code := (delta << 1) ~ (0 - (delta >> 31))
+			plane[row] = u8(code)
+			plane[rows + row] = u8(code >> 8)
+			plane[2 * rows + row] = u8(code >> 16)
+			plane[3 * rows + row] = u8(code >> 24)
+			previous = value
+		}
+	}
+}
+
+// These buffers belong to the baker. Check every decoded block against
+// the actual GPU input before reusing its storage for the compressed file.
+write_mesh :: proc(name: string, values: []$T) -> bool {
+	#assert(size_of(T) % size_of(u32) == 0 && MESH_BLOCK_BYTES % size_of(T) == 0)
+	components :: size_of(T) / size_of(u32)
+	packed := make([]byte, MESH_BLOCK_BYTES)
+	defer delete(packed)
+	scratch := make([]u32, MESH_BLOCK_BYTES / size_of(u32))
+	defer delete(scratch)
+	data := mem.slice_to_bytes(values)
+	for offset := 0; offset < len(data); offset += MESH_BLOCK_BYTES {
+		block := data[offset:min(offset + MESH_BLOCK_BYTES, len(data))]
+		words := ([^]u32)(raw_data(block))[:len(block) / size_of(u32)]
+		output := packed[:len(block)]
+		pack_mesh_block(output, words, components)
+		decoded := scratch[:len(words)]
+		unpack_mesh_block(decoded, output, components)
+		if !slice.equal(words, decoded) {
+			fmt.eprintln("Invalid mesh block", name, offset)
+			return false
+		}
+		copy(block, output)
+	}
+	return write_asset(name, data)
+}
+
+// Run only in the build tool. The browser uploads these buffers directly,
+// without holding every source mesh or voxelizing the rocks on the main thread.
+bake_web :: proc() -> bool {
+	#assert(ODIN_ENDIAN == .Little)
+	layout: gpu.Geometry
+	builder: Builder
+	defer release_builder(&builder)
+	if !build_geometry(&builder, &layout) {
+		return false
+	}
+	// Page zero is empty. The remainder of the fixed capacity is already
+	// zero-initialized in WebAssembly and never read by the collision code.
+	used := int(offset_of(Terrain, bits)) + (terrain.used + 1) * size_of(terrain.bits[0])
+	if !write_asset("terrain", mem.ptr_to_bytes(&terrain)[:used]) ||
+	   !write_asset("geometry", mem.ptr_to_bytes(&layout)) ||
+	   !write_mesh("vertices", builder.verts[:]) ||
+	   !write_mesh("indices", builder.solid[:]) ||
+	   !write_asset("plants", mem.slice_to_bytes(builder.plants)) {
+		return false
+	}
+	for path, i in MATERIAL_PATHS {
+		data := gpu.bake_material(path)
+		defer delete(data)
+		if len(data) == 0 || !write_asset(fmt.tprintf("material-%d", i), data) {
+			return false
+		}
+	}
+	return true
+}

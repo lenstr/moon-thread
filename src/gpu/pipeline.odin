@@ -156,7 +156,7 @@ make_post_pipeline :: proc(
 	})
 }
 
-setup_pipelines :: proc(r: ^Renderer, shader: string, textures: [3]cstring) -> bool {
+setup_pipelines :: proc(r: ^Renderer, shader: string, textures: [3]w.TextureView) -> bool {
 	source := w.ShaderSourceWGSL{chain = {sType = .ShaderSourceWGSL}, code = shader}
 	module := w.DeviceCreateShaderModule(
 		r.device, &{label = "Ocean WGSL", nextInChain = &source.chain},
