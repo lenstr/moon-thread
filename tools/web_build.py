@@ -23,7 +23,9 @@ def tracked_files() -> Iterator[Path]:
     yield Path("mise.toml")
     for folder in ("src", "tools", "assets", "web", WEB):
         for path in sorted(Path(folder).rglob("*")):
-            if path.name.startswith(".") or path.suffix in {".mesh", ".atlas", ".pyc"}:
+            if any(part.startswith(".") for part in path.parts):
+                continue
+            if path.suffix in {".mesh", ".atlas", ".pyc"}:
                 continue
             if path.is_file():
                 yield path

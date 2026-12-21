@@ -8,6 +8,7 @@ from math import cos, pi, sin, sqrt, tau
 from pathlib import Path
 
 from characters import EYE, GLINT, LIGHT, Mesh, Paint, Vec, add, arch
+from prepare import atomic_output
 
 SKIN = Paint(0x50C9B0)
 JADE = Paint(0x229886)
@@ -120,9 +121,8 @@ def main():
     head(m)
     for side in (-1, 1):
         flippers(m, side)
-    with (Path(__file__).resolve().parents[1] / "assets" / "turtle.mesh").open(
-        "wb"
-    ) as stream:
+    target = Path(__file__).resolve().parents[1] / "assets" / "turtle.mesh"
+    with atomic_output(target) as stream:
         m.write(stream, 48000)
 
 

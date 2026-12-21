@@ -8,6 +8,7 @@ from math import cos, exp, pi, sin, tau
 from pathlib import Path
 
 from characters import EYE, GLINT, Mesh, Paint, Vec
+from prepare import atomic_output
 
 SILVER = Paint(0xD5F9FF, 1)
 SUN = Paint(0xFFBD27, 1)
@@ -107,8 +108,7 @@ def reef_fish() -> Mesh:
 
 def main() -> None:
     target = Path(__file__).resolve().parents[1] / "assets" / "fish.mesh"
-    target.parent.mkdir(exist_ok=True)
-    with target.open("wb") as stream:
+    with atomic_output(target) as stream:
         reef_fish().write(stream, 1300)
 
 

@@ -24,6 +24,7 @@ from characters import Mesh, Paint
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
+from prepare import atomic_output
 
 type Point = tuple[float, float]
 type Ring = list[Point]
@@ -640,7 +641,7 @@ def performance_atlas() -> None:
                 font.getlength(character),
             )
         )
-    with (ASSETS / "performance.atlas").open("wb") as stream:
+    with atomic_output(ASSETS / "performance.atlas") as stream:
         stream.write(
             struct.pack("<4s4I", b"MTA1", *atlas_image.size, em, len(alphabet))
         )
@@ -657,7 +658,7 @@ def main() -> None:
         prompts(canvas, font)
         instruments(canvas, font)
         atlas(canvas, font)
-    with (ASSETS / "hud.mesh").open("wb") as stream:
+    with atomic_output(ASSETS / "hud.mesh") as stream:
         canvas.mesh.write(stream, 630_000)
     performance_atlas()
 

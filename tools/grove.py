@@ -6,6 +6,7 @@ from random import Random
 from struct import pack
 
 import reef as r
+from prepare import atomic_output
 
 type Instance = tuple[float, float, float, float]
 
@@ -195,7 +196,7 @@ def bake(reef: r.Mesh, path: Path):
     models = (sponge, grass, shelves, rays, lanterns, starfish)
     sets = placements(reef, len(models))
     assert sum(map(len, sets)) <= 49152
-    with path.open("wb") as stream:
+    with atomic_output(path) as stream:
         for generate in models:
             r.mesh = r.Mesh()
             generate()

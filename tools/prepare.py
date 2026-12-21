@@ -8,8 +8,11 @@ import argparse
 import hashlib
 import platform
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import TemporaryDirectory
+from typing import BinaryIO
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -52,18 +55,23 @@ def host_target() -> str:
     return f"{platform.system().lower()}_{arch}"
 
 
+@contextmanager
+def atomic_output(path: Path) -> Iterator[BinaryIO]:
+    """Publish a complete file, even when the game is reading the previous build."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent, prefix=".building-") as directory:
+        temporary = Path(directory) / path.name
+        with temporary.open("wb") as stream:
+            yield stream
+        temporary.replace(path)
+
+
 def install(path: Path, data: bytes) -> None:
-    """Replace only changed files. Parallel builds never see partial content."""
+    """Replace only changed files."""
     if path.is_file() and path.read_bytes() == data:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-        temporary = Path(handle.name)
-        handle.write(data)
-    try:
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    with atomic_output(path) as stream:
+        stream.write(data)
 
 
 def vendor_bindings() -> Path:

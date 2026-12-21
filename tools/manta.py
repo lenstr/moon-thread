@@ -20,6 +20,7 @@ from characters import (
     add,
     arch,
 )
+from prepare import atomic_output
 
 DUSK = Paint(0x31468C)
 OCEAN = Paint(0x247D9B)
@@ -121,7 +122,7 @@ def main():
     face(m)
     tail(m)
     path = Path(__file__).resolve().parents[1] / "assets" / "manta.mesh"
-    with path.open("wb") as stream:
+    with atomic_output(path) as stream:
         m.write(stream, 42000)
 
 

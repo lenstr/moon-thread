@@ -11,6 +11,8 @@ from random import Random
 from struct import Struct, pack
 from sys import byteorder
 
+from prepare import atomic_output
+
 type Vec = tuple[float, float, float]
 
 PEARL = 1
@@ -126,8 +128,7 @@ class Mesh:
         assert self.indices.itemsize == 4 and max(self.indices) < self.count
         if byteorder != "little":
             self.indices.byteswap()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("wb") as target:
+        with atomic_output(path) as target:
             target.write(pack("<III", self.count, len(self.indices), 0))
             target.write(self.data)
             self.indices.tofile(target)

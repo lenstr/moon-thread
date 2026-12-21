@@ -14,6 +14,7 @@ from pathlib import Path
 from random import Random
 
 from characters import Mesh, Paint, Vec, add, arch, lerp
+from prepare import atomic_output
 
 NIGHT = Paint(0x151C4A)
 SIDE = Paint(0x19436C)
@@ -363,6 +364,5 @@ def leviathan() -> Mesh:
 
 if __name__ == "__main__":
     target = Path(__file__).resolve().parents[1] / "assets" / "leviathan.mesh"
-    target.parent.mkdir(exist_ok=True)
-    with target.open("wb") as stream:
+    with atomic_output(target) as stream:
         leviathan().write(stream, 75_000)

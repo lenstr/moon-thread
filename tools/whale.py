@@ -13,6 +13,7 @@ from pathlib import Path
 from random import Random
 
 from characters import EYE, GLINT, Mesh, Paint, Vec, add, cross, lerp, scale, sub, unit
+from prepare import atomic_output
 
 BACK = Paint(0x28559B)
 BLUE = Paint(0x468DCD)
@@ -244,6 +245,5 @@ def whale() -> Mesh:
 
 if __name__ == "__main__":
     target = Path(__file__).resolve().parents[1] / "assets" / "whale.mesh"
-    target.parent.mkdir(exist_ok=True)
-    with target.open("wb") as stream:
+    with atomic_output(target) as stream:
         whale().write(stream, 40_000)

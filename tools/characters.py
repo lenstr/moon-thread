@@ -17,6 +17,8 @@ from pathlib import Path
 from struct import pack
 from typing import BinaryIO
 
+from prepare import atomic_output
+
 type Vec = tuple[float, float, float]
 type Curve = Callable[[float], Vec]
 type Surface = Callable[[float, float], Vec]
@@ -984,8 +986,7 @@ def moon_jelly() -> Mesh:
 
 def main() -> None:
     target = Path(__file__).resolve().parents[1] / "assets" / "characters.mesh"
-    target.parent.mkdir(exist_ok=True)
-    with target.open("wb") as stream:
+    with atomic_output(target) as stream:
         hero = sorceress()
         assert len(hero.solid) + len(hero.translucent) <= 230_000 * 3
         hero.write(stream, 150_000)
