@@ -79,6 +79,10 @@ jelly_pos :: proc(i: int, t: f32) -> V3 {
 		return chart.moons[i] + V3{0.32 * math.sin(t * 0.42 + f32(i)), 0.31 * math.sin(t * 1.4 + f32(i)), 0}
 	}
 	k := f32(i)
+	if i >= JELLIES - WEAVERS {
+		p := chart.weavers[i - (JELLIES - WEAVERS)]
+		return p + V3{3.1 * math.sin(.17*t + k), 1.24 * math.cos(.53*t + k), 2.4 * math.cos(.17*t + k)}
+	}
 	side: f32 = 1 if i % 2 == 0 else -1
 	if i == 6 {
 		return {7.7 + math.sin(t * 0.21), 9.0 + math.sin(t * 0.51), -17.5}

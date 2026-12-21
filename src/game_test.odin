@@ -508,6 +508,90 @@ bells_have_distinct_pitches :: proc(t: ^testing.T) {
 	}
 }
 
+// A clear geometric sightline is necessary even when the player turns the
+// camera. Sample the shallow and middle water layers independently of replays.
+visible_landmarks :: proc(point: V3) -> int {
+	seen := 0
+	look :: proc(p, target: V3, reach: f32) -> int {
+		if la.length(target - p) > reach {
+			return 0
+		}
+		return int(la.length(line_of_sight(p, target, 0) - target) < .3)
+	}
+	for q in chart.pearls {
+		seen += look(point, q, 38)
+	}
+	for q in chart.weavers {
+		seen += look(point, q, 74)
+	}
+	for q in chart.passages {
+		seen += look(point, q, 86)
+	}
+	for q in chart.gates {
+		seen += look(point, q, 77)
+	}
+	landmarks := [?]V3{
+		BEACON, chart.child, chart.mother, chart.moons[0], chart.conch,
+		chart.harp, chart.manta + V3{0, 10, 0}, chart.seals[2], chart.chimes[1],
+	}
+	for q in landmarks {
+		seen += look(point, q, 78)
+	}
+	return seen
+}
+
+@(test)
+landmark_coverage :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	heights := [?]f32{1, 17}
+	for height in heights {
+		samples, gaps, multiple := 0, 0, 0
+		for x in -16 ..= 16 {
+			for z in -16 ..= 16 {
+				p := V3{f32(x * 10), height, f32(z * 10 - 72)}
+				if la.length(p.xz - SEA_CENTER) > SEA_RADIUS - 7 || floor_y(p) > height - 1 || blocked(p) {
+					continue
+				}
+				n := visible_landmarks(p)
+				samples += 1
+				multiple += int(n >= 2)
+				gaps += int(n == 0)
+			}
+		}
+		// Occlusion of a centre is expected immediately behind a column or
+		// among the branches of the lantern tree. Preserve sheltered pockets.
+		testing.expect(t, samples >= 800)
+		testing.expectf(t, gaps * 30 < samples, "%d of %d points without a landmark at y=%v", gaps, samples, height)
+		testing.expectf(t, multiple * 100 > samples * 85, "Only %d choices at y=%v", multiple, height)
+	}
+}
+
+@(test)
+weavers_and_knit :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	g := wakeup()
+	g.phase = .Swim
+	for p, i in chart.weavers {
+		g.player = p + V3{0, 5, 0}
+		g.tick = (i + 1) * 600
+		testing.expectf(t, !blocked(g.player) && prompt(&g) == 156, "Blocked weaver at %v", g.player)
+		tick(&g, {action = true})
+		testing.expect(t, g.color == i + 1 && g.dyes[i] && lights(&g) == 0)
+	}
+	for i in 0 ..= WEAVERS {
+		change_yarn(&g)
+		testing.expect(t, g.color == i && valid_journal(g.book))
+	}
+	g.dyes[WEAVERS - 1] = false
+	testing.expect(t, !valid_journal(g.book))
+	g.color = WEAVERS + 1
+	testing.expect(t, !valid_journal(g.book))
+}
+
 @(test)
 charged_current_and_dash :: proc(t: ^testing.T) {
 	if !load_test_reef(t) {

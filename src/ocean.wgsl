@@ -823,6 +823,11 @@ fn shade(v: Surface, view: vec3f, dist: f32) -> vec4f {
         if (id >= 4 && id < 7 && f.linked[u32(id)-4u] > 0.) {
             lit = mix(lit, vec3f(2.1,.64,.19)*glow, .34);
         }
+        if (id >= 18 && id < WHALE) {
+            let strand = weave(u32(id) - 17u);
+            let sheen = dot(albedo, vec3f(.43,.29,.28));
+            lit = strand * (sheen * glow * 1.28 + rim) + .13 * lit;
+        }
         let vein = .5 + .5 * pow(clamp(1. - abs(sin(29. * v.uv.x + 5. * v.uv.y)), 0., 1.), 4.);
         lit += vec3f(.51,.21,.23) * vein * glow * .32;
         alpha = min(.91, alpha*.82 + .25*rim) * smoothstep(.55, 2.6, dist);

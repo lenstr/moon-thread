@@ -321,6 +321,10 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 					input.action = true
 				case .Q:
 					input.dash = true
+				case .T:
+					if !opt.replay {
+						change_yarn(&g)
+					}
 				case .V:
 					input.ride = true
 				case .R:

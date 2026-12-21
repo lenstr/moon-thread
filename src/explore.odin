@@ -505,6 +505,9 @@ prompt :: proc(g: ^Game) -> int {
 	if g.tick < g.until_tick && (g.banner >= 40 || g.banner == 9) {
 		return g.banner
 	}
+	if weaver_nearby(g) >= 0 {
+		return 156
+	}
 	if !g.manta_bond && la.length(g.player - chart.manta) < 8.5 {
 		return 143
 	}

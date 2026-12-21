@@ -128,6 +128,8 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 		size := f32(0.55) + 0.4 * (1 + math.sin(k * 14.2))
 		if i < STITCHES {
 			size = 2.48
+		} else if i >= JELLIES - WEAVERS {
+			size = 10.74
 		}
 		f.model[JELLY_START + i] = transform(jelly_pos(i, t), k + t * 0.14, 0.13 * math.cos(k + t), size)
 	}
@@ -337,6 +339,11 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	}
 	for i in 0 ..< 1560 {
 		quad(b, 31, {SEA_CENTER.x, 0, SEA_CENTER.y}, SEA_RADIUS, f32(i))
+	}
+	for i in 0 ..< WEAVERS {
+		for j in 0 ..< 440 {
+			quad(b, 30, {}, f32(i), f32(j))
+		}
 	}
 	for i in 0 ..< 680 {
 		quad(b, 27, chart.manta, 0, f32(i))

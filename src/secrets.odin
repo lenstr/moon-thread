@@ -32,6 +32,13 @@ nearby_giant :: proc(g: ^Game) -> int {
 }
 
 hidden_response :: proc(g: ^Game) {
+	if i := weaver_nearby(g); i >= 0 {
+		g.dyes[i] = true
+		g.color = i + 1
+		g.events += {.Second, .Sixth}
+		notify(g, 157 + g.color, 207)
+		return
+	}
 	if !g.crystal && la.length(g.player - chart.cavern) < 5.8 {
 		g.crystal = true
 		g.events += {.Root, .Fifth}
@@ -127,3 +134,34 @@ call_manta :: proc(g: ^Game) {
 }
 
 WEAVERS :: 4
+
+weaver_nearby :: proc(g: ^Game) -> int {
+	for owned, i in g.dyes {
+		if owned {
+			continue
+		}
+		p := jelly_pos(JELLIES - WEAVERS + i, f32(g.tick) * TICK)
+		// The long tentacles can be reached from below as well as at the bell.
+		delta := g.player - p
+		delta.y -= clamp(delta.y, -10, 0)
+		if la.length(delta) < 9.2 {
+			return i
+		}
+	}
+	return -1
+}
+
+change_yarn :: proc(g: ^Game) {
+	if tally(g.dyes[:]) == 0 {
+		notify(g, 162)
+		return
+	}
+	for _ in 0 ..= WEAVERS {
+		g.color = (g.color + 1) % (WEAVERS + 1)
+		if g.color == 0 || g.dyes[g.color-1] {
+			g.events += {.Sixth}
+			notify(g, 157 + g.color)
+			return
+		}
+	}
+}
