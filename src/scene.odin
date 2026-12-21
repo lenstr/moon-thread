@@ -139,10 +139,11 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 		f.model[JELLY_START + i] = transform(jelly_pos(i, t), k + t * 0.14, 0.13 * math.cos(k + t), size)
 	}
 	prepare_exploration(f, g)
-	for pos, i in g.school.position {
-		v := g.school.velocity[i]
-		f.school_position[i] = {pos.x, pos.y, pos.z, g.school.scale[i]}
-		f.school_motion[i] = {v.x, v.y, v.z, g.school.phase[i]}
+	for fish, i in g.school.fish {
+		f.school_position[i].xyz = fish.position
+		f.school_position[i].w = fish.scale
+		f.school_motion[i].xyz = fish.velocity
+		f.school_motion[i].w = fish.phase
 	}
 }
 

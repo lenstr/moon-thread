@@ -13,15 +13,17 @@ GRID_X :: 16
 GRID_Y :: 16
 GRID_Z :: 32
 
+Fish :: struct {
+	position, velocity, steering: V3,
+	phase, scale: f32,
+}
+
 School :: struct {
-	position: [FISH]V3,
-	velocity: [FISH]V3,
-	steering: [FISH]V3,
-	phase:    [FISH]f32,
-	scale:    [FISH]f32,
-	tile:     [SCHOOLS]V3,
-	start:    [GRID_X * GRID_Y * GRID_Z]i16,
-	next:     [FISH]i16,
+	// The grid reads individual columns. Steering and integration use fish records.
+	using fish: #soa[FISH]Fish,
+	tile:  [SCHOOLS]V3,
+	start: [GRID_X * GRID_Y * GRID_Z]i16,
+	next:  [FISH]i16,
 }
 
 Route :: struct {
@@ -58,10 +60,12 @@ seed_school :: proc(s: ^School) {
 			spin := k * 2.399963
 			radius := 0.25 + .92 * math.sqrt(f32(j) / SCHOOL_SIZE)
 			offset := V3{radius * math.cos(spin), .58 * math.sin(k * 1.51), radius * math.sin(spin)}
-			s.position[i] = anchor + offset
-			s.velocity[i] = velocity + offset * .22
-			s.phase[i] = math.sin(35.43*k) * 3.14
-			s.scale[i] = (.19 + .083 * math.sin(87.94*k)) * (0.74 if group == 0 else 1)
+			s.fish[i] = Fish{
+				position = anchor + offset,
+				velocity = velocity + offset * .22,
+				phase = math.sin(35.43*k) * 3.14,
+				scale = (.19 + .083 * math.sin(87.94*k)) * (0.74 if group == 0 else 1),
+			}
 		}
 	}
 }
@@ -88,10 +92,10 @@ position_schools :: proc(g: ^Game) {
 			continue
 		}
 		s.tile[group] = tile
-		for j in 0 ..< SCHOOL_SIZE {
-			i := group * SCHOOL_SIZE + j
-			s.position[i] += shift
-			s.position[i].y = max(s.position[i].y, floor_y(s.position[i]) + .72)
+		first := group * SCHOOL_SIZE
+		for &position in s.position[first:first + SCHOOL_SIZE] {
+			position += shift
+			position.y = max(position.y, floor_y(position) + .72)
 		}
 	}
 }
@@ -181,41 +185,42 @@ swim_school :: proc(g: ^Game) {
 	t := f32(g.tick) * TICK
 	whale := whale_position(t)
 	for route, group in ROUTES {
-		anchor, velocity := route_sample(route, t)
+		anchor, route_velocity := route_sample(route, t)
 		anchor += s.tile[group]
-		for j in 0 ..< SCHOOL_SIZE {
-			i := group * SCHOOL_SIZE + j
-			p, v := s.position[i], s.velocity[i]
-			flow := t * 1.75 + s.phase[i]
+		first := group * SCHOOL_SIZE
+		for &fish, j in s.fish[first:first + SCHOOL_SIZE] {
+			position := fish.position
+			flow := t * 1.75 + fish.phase
 			eddy := V3{math.sin(flow), math.cos(flow * .54), math.cos(flow)}
-			force := neighbour_force(s, i)
-			force += (anchor - p) * 1.16 + (velocity - v) * 1.49 + eddy * .51
-			force += avoid(p - g.player, 1.85, 10.4)
-			force += avoid(p - whale, 2.8, 5.6)
+			to_anchor := anchor - position
+			velocity_delta := route_velocity - fish.velocity
+			force := neighbour_force(s, first + j)
+			force += to_anchor * 1.16 + velocity_delta * 1.49 + eddy * .51
+			force += avoid(position - g.player, 1.85, 10.4)
+			force += avoid(position - whale, 2.8, 5.6)
 			if g.pulse > 0 {
-				delta := p - g.pulse_start
+				delta := position - g.pulse_start
 				d := la.length(delta)
 				front := 7 * (1 - g.pulse)
 				wave := max(0, 1 - math.abs(front - d) / 1.34)
 				force += delta * (wave * g.pulse * 15.0 / max(.1, d))
 			}
-			if blocked(p + v * .48) {
-				force += (anchor - p) * 2.5 - v * 3 + V3{0, 3, 0}
+			if blocked(position + fish.velocity * .48) {
+				force += to_anchor * 2.5 - fish.velocity * 3 + V3{0, 3, 0}
 			}
-			force.y += 8 * max(0, floor_y(p) + .5 - p.y)
-			s.steering[i] = force
+			force.y += 8 * max(0, floor_y(position) + .5 - position.y)
+			fish.steering = force
 		}
 	}
-	for &p, i in s.position {
-		v := s.velocity[i] + TICK * s.steering[i]
-		speed := la.length(v)
-		v *= min(1., 5.20 / max(speed, .001))
-		p += TICK * v
-		p.y = max(floor_y(p) + .27, p.y)
-		s.velocity[i] = v
-		s.phase[i] += TICK * (5.2 + 3.6 * speed)
-		if s.phase[i] > 2 * math.PI {
-			s.phase[i] -= 2 * math.PI
+	for &fish in s.fish {
+		fish.velocity += TICK * fish.steering
+		speed := la.length(fish.velocity)
+		fish.velocity *= min(1., 5.20 / max(speed, .001))
+		fish.position += TICK * fish.velocity
+		fish.position.y = max(floor_y(fish.position) + .27, fish.position.y)
+		fish.phase += TICK * (5.2 + 3.6 * speed)
+		if fish.phase > 2 * math.PI {
+			fish.phase -= 2 * math.PI
 		}
 	}
 }

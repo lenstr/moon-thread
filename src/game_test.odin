@@ -206,6 +206,20 @@ school_scatter :: proc(t: ^testing.T) {
 }
 
 @(test)
+school_frame_matches_simulation :: proc(t: ^testing.T) {
+	g := wakeup()
+	step(&g, {}, false)
+	frame: Frame
+	populate_frame(&frame, &g, 1280, 720, 0, true)
+	for fish, i in g.school.fish {
+		pose := frame.school_position[i]
+		motion := frame.school_motion[i]
+		testing.expect(t, pose.xyz == fish.position && pose.w == fish.scale)
+		testing.expect(t, motion.xyz == fish.velocity && motion.w == fish.phase)
+	}
+}
+
+@(test)
 free_swim :: proc(t: ^testing.T) {
 	g := wakeup()
 	if !load_test_reef(t) {
