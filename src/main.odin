@@ -241,8 +241,8 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		FISH, gpu.SWARM_COUNT, "{", times.swarm_ms, times.shadow_ms, times.scene_ms,
 	)
 	fmt.printf(
-		`"bloom":%.3f,"post":%.3f,"total":%.3f%s` + "\n",
-		times.bloom_ms, times.post_ms, times.total_ms, "}}",
+		`"bloom":%.3f,"shafts":%.3f,"post":%.3f,"total":%.3f%s` + "\n",
+		times.bloom_ms, times.shafts_ms, times.post_ms, times.total_ms, "}}",
 	)
 	return true
 }

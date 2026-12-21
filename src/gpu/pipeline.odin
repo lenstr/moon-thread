@@ -59,8 +59,14 @@ make_bindings :: proc(r: ^Renderer, post: bool) -> w.BindGroupLayout {
 			},
 		}
 	}
+	if post {
+		entries[7] = {
+			binding = 12, visibility = {.Fragment},
+			texture = {sampleType = .Float, viewDimension = ._2D},
+		}
+	}
 	return w.DeviceCreateBindGroupLayout(r.device, &{
-		entryCount = 7 if post else len(entries),
+		entryCount = 8 if post else len(entries),
 		entries = raw_data(entries[:]),
 	})
 }
@@ -137,15 +143,16 @@ make_scene_pipeline :: proc(
 
 make_post_pipeline :: proc(
 	device: w.Device, module: w.ShaderModule, layout: w.PipelineLayout, format: w.TextureFormat,
+	entry: string = "fs_post",
 ) -> w.RenderPipeline {
 	target := w.ColorTargetState{format = format, writeMask = w.ColorWriteMaskFlags_All}
 	return w.DeviceCreateRenderPipeline(device, &{
-		label = "Post",
+		label = entry,
 		layout = layout,
 		vertex = {module = module, entryPoint = "vs_post"},
 		primitive = {topology = .TriangleList, frontFace = .CCW, cullMode = .None},
 		multisample = {count = 1, mask = max(u32)},
-		fragment = &{module = module, entryPoint = "fs_post", targetCount = 1, targets = &target},
+		fragment = &{module = module, entryPoint = entry, targetCount = 1, targets = &target},
 	})
 }
 
@@ -176,6 +183,7 @@ setup_pipelines :: proc(r: ^Renderer, shader: string, textures: [3]cstring) -> b
 	r.nearby = make_scene_pipeline(r, module, scene_layout, .Nearby)
 	r.translucent = make_scene_pipeline(r, module, scene_layout, .Translucent)
 	setup_shadow(r, module, strings.contains(shader, "fn vs_shadow"))
+	r.shafts = make_post_pipeline(r.device, module, nil, .RGBA16Float, "fs_shafts")
 	r.post_layout = make_bindings(r, true)
 	r.post_sampler = make_sampler(r.device, .ClampToEdge)
 	post_layout := make_layout(r.device, r.post_layout)

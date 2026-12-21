@@ -56,6 +56,7 @@ Renderer :: struct {
 	opaque:         w.RenderPipeline,
 	nearby:         w.RenderPipeline,
 	translucent:    w.RenderPipeline,
+	shafts:         w.RenderPipeline,
 	post:           w.RenderPipeline,
 	window_post:    w.RenderPipeline,
 
@@ -257,7 +258,7 @@ destroy :: proc(r: ^Renderer) {
 	if r.uniforms != nil {
 		w.BufferRelease(r.uniforms)
 	}
-	pipelines := [?]w.RenderPipeline{r.opaque, r.nearby, r.translucent, r.post, r.window_post}
+	pipelines := [?]w.RenderPipeline{r.opaque, r.nearby, r.translucent, r.shafts, r.post, r.window_post}
 	for pipeline in pipelines {
 		if pipeline != nil {
 			w.RenderPipelineRelease(pipeline)

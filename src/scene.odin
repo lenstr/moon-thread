@@ -95,6 +95,7 @@ populate_frame :: proc(
 	tilt += (-.31 - tilt) * ease(g.mount)
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
 	place_manta(f, g, p, t)
+	f.accents.w = f32(gpu.ray_spacing(width, height))
 	f.model[STAFF] = f.model[HERO]
 	pickup := ease((f32(g.tick - g.pickup_tick) + offset) / 38) if g.pickup_tick > 0 else f32(0)
 	if pickup < 1 {

@@ -5,6 +5,8 @@ import w "deps:wgpu"
 
 Frame_Targets :: struct {
 	hdr, depth:      w.TextureView,
+	shafts:          w.TextureView,
+	shafts_group:    w.BindGroup,
 	multisample:     w.TextureView,
 	output:          w.Texture,
 	output_view:     w.TextureView,
@@ -40,6 +42,52 @@ make_attachment :: proc(
 	return w.TextureCreateView(texture)
 }
 
+// Keep roughly a thousand rays across a landscape frame. The main scene,
+// its depth buffer and the final pass always keep the physical dimensions.
+ray_spacing :: proc(width, height: u32) -> u32 {
+	short_side := min(width, height)
+	if short_side >= 1920 {
+		return 4
+	}
+	if short_side >= 1440 {
+		return 3
+	}
+	if short_side >= 960 {
+		return 2
+	}
+	return 1
+}
+
+ray_grid :: proc(width, height: u32) -> [2]u32 {
+	spacing := ray_spacing(width, height)
+	return {(width + spacing - 1) / spacing, (height + spacing - 1) / spacing}
+}
+
+make_shaft_target :: proc(r: ^Renderer) {
+	frame := &r.frame
+	grid := ray_grid(r.width, r.height)
+	texture := make_texture(
+		r, .RGBA16Float, {.RenderAttachment, .TextureBinding}, "Water light and ray length",
+		grid.x, grid.y,
+	)
+	defer w.TextureRelease(texture)
+	frame.shafts = w.TextureCreateView(texture)
+	// This pass reads depth and sunlight only. Its output is bound in the
+	// following pass, so a texture never aliases its own render attachment.
+	layout := w.RenderPipelineGetBindGroupLayout(r.shafts, 0)
+	defer w.BindGroupLayoutRelease(layout)
+	entries := [?]w.BindGroupEntry{
+		{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES},
+		{binding = 6, textureView = frame.depth},
+		{binding = 8, textureView = r.shadow.depth},
+		{binding = 9, sampler = r.shadow.pcf},
+	}
+	frame.shafts_group = w.DeviceCreateBindGroup(r.device, &{
+		label = "Shaft bindings", layout = layout,
+		entries = raw_data(entries[:]), entryCount = len(entries),
+	})
+}
+
 set_size :: proc(r: ^Renderer, width, height: u32) -> bool {
 	if width == 0 || height == 0 || width > 8192 || height > 8192 {
 		return false
@@ -70,6 +118,7 @@ set_size :: proc(r: ^Renderer, width, height: u32) -> bool {
 	frame.output_view = w.TextureCreateView(frame.output)
 	frame.readback = make_readback(r)
 	make_bloom_targets(r)
+	make_shaft_target(r)
 
 	entries := [?]w.BindGroupEntry{
 		{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES},
@@ -77,6 +126,7 @@ set_size :: proc(r: ^Renderer, width, height: u32) -> bool {
 		{binding = 5, textureView = frame.hdr},
 		{binding = 6, textureView = frame.depth},
 		{binding = 7, textureView = frame.bloom.levels[0]},
+		{binding = 12, textureView = frame.shafts},
 		{binding = 8, textureView = r.shadow.depth},
 		{binding = 9, sampler = r.shadow.pcf},
 	}
@@ -92,7 +142,10 @@ release_targets :: proc(frame: ^Frame_Targets) {
 	if frame.post_group != nil {
 		w.BindGroupRelease(frame.post_group)
 	}
-	views := [?]w.TextureView{frame.hdr, frame.depth, frame.output_view, frame.multisample}
+	if frame.shafts_group != nil {
+		w.BindGroupRelease(frame.shafts_group)
+	}
+	views := [?]w.TextureView{frame.hdr, frame.depth, frame.shafts, frame.output_view, frame.multisample}
 	for view in views {
 		if view != nil {
 			w.TextureViewRelease(view)

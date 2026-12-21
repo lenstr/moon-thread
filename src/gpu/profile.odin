@@ -10,6 +10,7 @@ Timings :: struct {
 	shadow_ms: f64,
 	scene_ms:  f64,
 	bloom_ms:  f64,
+	shafts_ms: f64,
 	post_ms:   f64,
 	total_ms:  f64,
 }
@@ -31,10 +32,11 @@ Marker :: enum {
 	Bloom_Begin,
 	Bloom_End,
 	Bloom_Clear,
+	Shafts,
 	Post,
 }
 
-STAMP_COUNT :: 10
+STAMP_COUNT :: 12
 TIMING_BYTES :: size_of(u64) * STAMP_COUNT
 
 timestamps :: proc(set: w.QuerySet, start, end: u32) -> w.PassTimestampWrites {
@@ -66,7 +68,8 @@ profile_next_frame :: proc(r: ^Renderer) -> bool {
 		p.marks[.Bloom_Begin] = timestamps(p.queries, 6, missing)
 		p.marks[.Bloom_End] = timestamps(p.queries, missing, 7)
 		p.marks[.Bloom_Clear] = timestamps(p.queries, 6, 7)
-		p.marks[.Post] = timestamps(p.queries, 8, 9)
+		p.marks[.Shafts] = timestamps(p.queries, 8, 9)
+		p.marks[.Post] = timestamps(p.queries, 10, 11)
 	}
 	p.recorded = false
 	p.pending = !intrinsics.atomic_load(&r.failed)
@@ -110,7 +113,7 @@ read_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
 			return
 		}
 	}
-	if ticks[0] == 0 || ticks[9] <= ticks[0] {
+	if ticks[0] == 0 || ticks[11] <= ticks[0] {
 		return
 	}
 	scale := f64(w.QueueGetTimestampPeriod(r.queue)) * 1.0e-6
@@ -118,8 +121,9 @@ read_profile :: proc(r: ^Renderer) -> (times: Timings, ok: bool) {
 	times.shadow_ms = f64(ticks[3] - ticks[2]) * scale
 	times.scene_ms = f64(ticks[5] - ticks[4]) * scale
 	times.bloom_ms = f64(ticks[7] - ticks[6]) * scale
-	times.post_ms = f64(ticks[9] - ticks[8]) * scale
-	times.total_ms = f64(ticks[9] - ticks[0]) * scale
+	times.shafts_ms = f64(ticks[9] - ticks[8]) * scale
+	times.post_ms = f64(ticks[11] - ticks[10]) * scale
+	times.total_ms = f64(ticks[11] - ticks[0]) * scale
 	return times, true
 }
 

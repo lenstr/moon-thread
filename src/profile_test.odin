@@ -97,9 +97,9 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 		f64(submit) * unit, f64(draw_wall) * unit,
 	)
 	fmt.printf(
-		"%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+		"%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
 		times.swarm_ms, times.shadow_ms, times.scene_ms,
-		times.bloom_ms, times.post_ms, times.total_ms,
+		times.bloom_ms, times.shafts_ms, times.post_ms, times.total_ms,
 	)
 	return true
 }
@@ -126,7 +126,7 @@ run_profiles :: proc(t: ^testing.T) {
 	}
 	fmt.println(
 		"route,width,height,cap,frames,wall_ms,process_cpu_ms,step_cpu_ms,prepare_cpu_ms," +
-		"draw_cpu_ms,draw_wall_ms,swarm_ms,shadow_ms,scene_ms,bloom_ms,post_ms,gpu_span_ms",
+		"draw_cpu_ms,draw_wall_ms,swarm_ms,shadow_ms,scene_ms,bloom_ms,shafts_ms,post_ms,gpu_span_ms",
 	)
 	for route in routes {
 		if !testing.expect(t, measure_route(&r, route, 0)) {

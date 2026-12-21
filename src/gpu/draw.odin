@@ -58,6 +58,7 @@ scene_pass :: proc(r: ^Renderer, encoder: w.CommandEncoder) {
 
 post_pass :: proc(
 	r: ^Renderer, encoder: w.CommandEncoder, target: w.TextureView, pipeline: w.RenderPipeline,
+	group: w.BindGroup, stage: Marker,
 ) {
 	color := w.RenderPassColorAttachment{
 		view = target,
@@ -67,14 +68,14 @@ post_pass :: proc(
 		clearValue = {0, 0, 0, 1},
 	}
 	pass := w.CommandEncoderBeginRenderPass(encoder, &{
-		label = "Post",
-		timestampWrites = mark(r, .Post),
+		label = "Water light" if stage == .Shafts else "Post",
+		timestampWrites = mark(r, stage),
 		colorAttachmentCount = 1,
 		colorAttachments = &color,
 	})
 	defer w.RenderPassEncoderRelease(pass)
 	w.RenderPassEncoderSetPipeline(pass, pipeline)
-	w.RenderPassEncoderSetBindGroup(pass, 0, r.frame.post_group)
+	w.RenderPassEncoderSetBindGroup(pass, 0, group)
 	w.RenderPassEncoderDraw(pass, 3, 1, 0, 0)
 	w.RenderPassEncoderEnd(pass)
 }
@@ -147,15 +148,16 @@ draw :: proc(
 	shadow_pass(r, encoder)
 	scene_pass(r, encoder)
 	apply_bloom(r, encoder)
+	post_pass(r, encoder, r.frame.shafts, r.shafts, r.frame.shafts_group, .Shafts)
 	if surface_view != nil {
 		pipeline := r.window_post if r.window_post != nil else r.post
-		post_pass(r, encoder, surface_view, pipeline)
+		post_pass(r, encoder, surface_view, pipeline, r.frame.post_group, .Post)
 		finish_sample(&r.profile)
 	}
 	// The same HDR frame feeds both outputs even on platforms where
 	// swapchain textures cannot be sampled or copied back to the CPU.
 	if surface_view == nil || capture != nil {
-		post_pass(r, encoder, r.frame.output_view, r.post)
+		post_pass(r, encoder, r.frame.output_view, r.post, r.frame.post_group, .Post)
 		finish_sample(&r.profile)
 	}
 	if capture != nil {

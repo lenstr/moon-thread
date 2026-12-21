@@ -1,3 +1,10 @@
+@group(0) @binding(12) var water_rays: texture_2d<f32>;
+
+const RAY_LENGTH = 36.;
+const RAY_STEPS = 22;
+const JITTER_LO = .13;
+const JITTER_HI = .87;
+
 @vertex
 fn vs_post(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4f {
     return vec4f(f32(idx & 1u) * 4. - 1., f32(idx & 2u) * 2. - 1., 0., 1.);
@@ -18,14 +25,13 @@ fn view_depth(uv: vec2f) -> f32 {
 
 // Sample the presence of light along the camera ray, in world space.
 // A small dither avoids visible terraces when the beam crosses geometry.
-fn shafts(direction: vec3f, distance_to_surface: f32, jitter: f32) -> vec3f {
-    let span = min(36.,distance_to_surface);
+fn shafts(direction: vec3f, distance_to_surface: f32, jitter: f32) -> f32 {
+    let span = min(RAY_LENGTH, distance_to_surface);
     let t = f.eye_time.w;
     var sum = 0.;
-    var column = 0.;
     let phase = .11 + 1.08 * pow(max(dot(direction,SUN),0.),3.);
-    for (var i = 0; i < 22; i++) {
-        let d = span * (f32(i)+.46+.08*jitter)/22.;
+    for (var i = 0; i < RAY_STEPS; i++) {
+        let d = span * (f32(i) + .46 + .08 * jitter) / f32(RAY_STEPS);
         let p = f.eye_time.xyz + d*direction;
         let plane = p.xz - p.y * SUN.xz / SUN.y;
         let pattern = noise2(plane * vec2f(1.34,.32) + vec2f(.065,-.074)*t);
@@ -35,13 +41,82 @@ fn shafts(direction: vec3f, distance_to_surface: f32, jitter: f32) -> vec3f {
         let shadow = textureSampleCompareLevel(shadow_map,compare,uv,l.z-.001);
         let edge = 1. - smoothstep(.82, .995, max(abs(l.x), abs(l.y)));
         let visible = mix(1., shadow, edge);
-        let beam = p - vec3f(3., 5., -36.);
-        let width = .065 + .027 * max(0., beam.y);
-        column += exp(-dot(beam.xz, beam.xz) / width) * smoothstep(-.4,.15,beam.y);
         sum += visible * (.05 + 3.21*band*band) * exp(-.046*d);
     }
-    let beacon = vec3f(1.21,.47,.11) * (column * span / 22.) * f.goal.w;
-    return water_light() * vec3f(.048,.43,.98) * (sum*span*.0037*phase) + beacon;
+    return sum * span * .0037 * phase;
+}
+
+// The narrow gold column only appears in the finale. Keep its fine dither
+// at display resolution, independent of the much wider blue shafts.
+fn beacon_light(direction: vec3f, depth: f32, jitter: f32) -> vec3f {
+    let span = min(RAY_LENGTH, depth);
+    var column = 0.;
+    for (var i = 0; i < RAY_STEPS; i++) {
+        let d = span * (f32(i) + .46 + .08 * jitter) / f32(RAY_STEPS);
+        let beam = f.eye_time.xyz + d * direction - vec3f(3., 5., -36.);
+        let width = .065 + .027 * max(0., beam.y);
+        column += exp(-dot(beam.xz, beam.xz) / width) * smoothstep(-.4, .15, beam.y);
+    }
+    return vec3f(1.21, .47, .11) * (column * span / f32(RAY_STEPS)) * f.goal.w;
+}
+
+fn camera_ray(uv: vec2f, size: vec2f) -> vec3f {
+    let ndc = uv * vec2f(2, -2) + vec2f(-1, 1);
+    let offset = ndc.x * f.right.xyz * size.x / size.y + ndc.y * f.up.xyz;
+    return normalize(f.forward.xyz + f.forward.w * offset);
+}
+
+// Each ray starts at an actual pixel centre. The last row/column also
+// lands on a valid sample when either framebuffer dimension is odd.
+@fragment
+fn fs_shafts(@builtin(position) p: vec4f) -> @location(0) vec4f {
+    if (f.atlas.x > 0. || f.state.x > 0.) {
+        return vec4f(0.);
+    }
+    let size = vec2f(textureDimensions(depth_tex));
+    let point = (p.xy - .5) * f.accents.w + .5;
+    let uv = point * (1. / size);
+    let depth = min(RAY_LENGTH, view_depth(uv));
+    let dir = camera_ray(uv, size);
+    if (f.accents.w == 1.) {
+        return vec4f(shafts(dir, depth, hash12(point)), 0., 0., depth);
+    }
+    // Two nearby integration phases let the final pass reproduce the
+    // original per-pixel dither instead of magnifying coarse noise.
+    let low = shafts(dir, depth, JITTER_LO);
+    let high = shafts(dir, depth, JITTER_HI);
+    return vec4f(low, high, 0., depth);
+}
+
+fn water_scattering(p: vec2f, depth: f32, jitter: f32, size: vec2f) -> f32 {
+    if (f.atlas.x > 0.) {
+        return 0.;
+    }
+    if (f.accents.w == 1.) {
+        return textureLoad(water_rays, vec2i(p), 0).x;
+    }
+    let at = (p - .5) / f.accents.w;
+    let lo = vec2i(at);
+    let hi = min(lo + 1, vec2i(textureDimensions(water_rays)) - 1);
+    let a = textureLoad(water_rays, lo, 0);
+    let b = textureLoad(water_rays, vec2i(hi.x, lo.y), 0);
+    let c = textureLoad(water_rays, vec2i(lo.x, hi.y), 0);
+    let d = textureLoad(water_rays, hi, 0);
+    let fxy = fract(at);
+    let weights = vec4f(1. - fxy.x, fxy.x, 1. - fxy.x, fxy.x)
+                * vec4f(1. - fxy.y, 1. - fxy.y, fxy.y, fxy.y);
+    let span = min(RAY_LENGTH, depth);
+    let gap = (vec4f(a.w, b.w, c.w, d.w) - span) / max(.04, .02 * span);
+    let w = weights * max(vec4f(0.), 1. - gap * gap);
+    let total = dot(w, vec4f(1.));
+    if (total < .001) {
+        // A thin foreground object can fall entirely between the four
+        // neighbours. Integrate its own ray instead of leaking sky light.
+        return shafts(camera_ray(p / size, size), span, jitter);
+    }
+    let pair = (a.xy * w.x + b.xy * w.y + c.xy * w.z + d.xy * w.w) / total;
+    let phase = (jitter - JITTER_LO) / (JITTER_HI - JITTER_LO);
+    return max(0., mix(pair.x, pair.y, phase));
 }
 
 @fragment
@@ -96,9 +171,11 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
         albedo = mix(albedo, blurred / total, .93 * caption_weight * smoothstep(.61, 1.5, coc * aperture));
     }
     let ndc = uv * vec2f(2,-2) + vec2f(-1,1);
-    let dir = normalize(f.forward.xyz + f.forward.w * (ndc.x * f.right.xyz * size.x/size.y + ndc.y * f.up.xyz));
     let jitter = hash12(p.xy);
-    let haze = shafts(dir,depth,jitter) * (1. - f.atlas.x);
+    var haze = water_light() * vec3f(.048,.43,.98) * water_scattering(p.xy, depth, jitter, size);
+    if (f.goal.w > 0. && f.atlas.x == 0.) {
+        haze += beacon_light(camera_ray(uv, size), depth, jitter);
+    }
     let glow = textureSampleLevel(bloom,linear_filter,uv,0).rgb;
     let vignette = 1. - .43*smoothstep(.43,1.43,length(ndc));
     let hdr_color = mix((albedo + glow*.28 + haze) * vignette, center, f.atlas.x);

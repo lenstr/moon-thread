@@ -9,6 +9,27 @@ import sdl "deps:sdl3"
 import "gpu"
 
 @(test)
+light_grid_covers_physical_pixels :: proc(t: ^testing.T) {
+	sizes := [?][2]u32{
+		{320, 180}, {1216, 684}, {1920, 1080}, {1931, 1097}, {2560, 1440},
+		{1441, 2561}, {3456, 2234}, {3839, 2159}, {3840, 2160}, {6016, 3384},
+	}
+	g := wakeup()
+	for size in sizes {
+		frame: Frame
+		populate_frame(&frame, &g, size.x, size.y, 0, true)
+		spacing := u32(frame.accents.w)
+		grid := gpu.ray_grid(size.x, size.y)
+		for extent, axis in size {
+			testing.expect(t, (grid[axis] - 1) * spacing < extent)
+			testing.expect(t, grid[axis] * spacing >= extent)
+		}
+	}
+	testing.expect(t, gpu.ray_grid(3840, 2160) == [2]u32{960, 540})
+	testing.expect(t, gpu.ray_grid(320, 180) == [2]u32{320, 180})
+}
+
+@(test)
 keyboard_directions :: proc(t: ^testing.T) {
 	held :: proc(codes: ..sdl.Scancode) -> V3 {
 		keys: [512]bool // SDL_SCANCODE_COUNT
