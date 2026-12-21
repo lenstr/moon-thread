@@ -5,6 +5,8 @@
 """Package the compiled Apple Silicon game as a self-contained macOS app."""
 
 import argparse
+import json
+import os
 import platform
 import plistlib
 import shutil
@@ -91,8 +93,8 @@ def build_app(binary: Path, scratch: Path) -> Path:
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": TITLE,
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": "0.1.0",
-        "CFBundleVersion": "1",
+        "CFBundleShortVersionString": "0.2.0",
+        "CFBundleVersion": "2",
         "LSApplicationCategoryType": "public.app-category.adventure-games",
         "NSHighResolutionCapable": True,
     }
@@ -107,9 +109,53 @@ def build_app(binary: Path, scratch: Path) -> Path:
     return app
 
 
+def verify_app(app: Path, binary: Path) -> None:
+    """Compare the signed bundle outside the checkout with the local renderer."""
+    executable = app / "Contents" / "MacOS" / "moon"
+    cases = (
+        ("hud", "--replay", 117),
+        ("abyss", "--deep", 2750),
+        ("expedition", "--wander", 2480),
+    )
+    env = {**os.environ, "MTL_DEBUG_LAYER": "1"}
+    with TemporaryDirectory() as directory:
+        work = Path(directory)
+        for label, route, tick in cases:
+            reference = work / f"{label}-local.png"
+            packaged = work / f"{label}-bundle.png"
+            options = [
+                "--headless",
+                route,
+                f"--frame={tick}",
+                "--width=1216",
+                "--height=684",
+            ]
+            states = []
+            for command, output, cwd in (
+                (binary.resolve(), reference, ROOT),
+                (executable, packaged, work),
+            ):
+                data = subprocess.check_output(
+                    [command, *options, f"--shot={output}"], cwd=cwd, env=env, text=True
+                )
+                state = json.loads(data)
+                # The frame arena includes alignment padding local to each process.
+                peak = state.pop("frame_arena_peak")
+                if not 0 < peak <= 16384:
+                    raise RuntimeError(f"Unexpected frame storage at {label}: {peak}")
+                states.append(state)
+            if (
+                states[0] != states[1]
+                or reference.read_bytes() != packaged.read_bytes()
+            ):
+                raise RuntimeError(f"Different bundled gameplay or image at {label}")
+            print(f"Verified bundle at {label}, tick {tick}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=BUILD / "moon")
+    parser.add_argument("--verify", action="store_true", help=verify_app.__doc__)
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("The app bundle requires macOS and the Xcode command line tools.")
@@ -120,6 +166,8 @@ def main() -> None:
     with TemporaryDirectory(dir=BUILD) as directory:
         scratch = Path(directory)
         staged = build_app(args.binary, scratch)
+        if args.verify:
+            verify_app(staged, args.binary)
         if APP.exists():
             APP.rename(scratch / "previous.app")
         staged.rename(APP)

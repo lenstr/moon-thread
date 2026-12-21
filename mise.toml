@@ -43,3 +43,7 @@ run = "uv run --script tools/film.py"
 [tasks.app]
 depends = ["build"]
 run = "uv run --script tools/bundle.py"
+
+[tasks.verify-app]
+depends = ["build"]
+run = "uv run --script tools/bundle.py --verify"
