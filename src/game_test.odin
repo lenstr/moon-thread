@@ -345,6 +345,46 @@ atlas_waypoints :: proc(t: ^testing.T) {
 }
 
 @(test)
+journal_round_trip :: proc(t: ^testing.T) {
+	temp := Archive{
+		path = "build/test-atlas.json",
+		pending = "build/test-atlas.pending",
+		writable = true,
+	}
+	defer os.remove(temp.path)
+	defer os.remove(temp.pending)
+	book: Journal
+	book.pearls[0] = true
+	book.pearls[PEARLS - 1] = true
+	book.gates[1] = true
+	book.manta_bond = true
+	book.crystal = true
+	book.strings[3] = true
+	book.dyes[2] = true
+	book.color = 3
+	book.whale_song = true
+	book.deep_song = true
+	book.shortcuts[1] = true
+	book.found[.Rings] = true
+	book.lit[.Chimes] = true
+	book.lit[.Turtles] = true
+	book.lit[.Spiral] = true
+	testing.expect(t, save_journal(&temp, book))
+	book.beacon_lit = true
+	testing.expect(t, save_journal(&temp, book))
+	restored, ok := read_journal(temp.path)
+	testing.expect(t, ok && restored == book)
+	g := wakeup()
+	reset_dive(&g, restored)
+	testing.expect(t, lights(&g) == 3 && g.phase == .Home && g.pearls[0])
+	testing.expect(t, os.write_entire_file(temp.path, "{") == nil)
+	_, ok = read_journal(temp.path)
+	testing.expect(t, !ok)
+	book.lit[.Rings] = true
+	testing.expect(t, !valid_journal(book))
+}
+
+@(test)
 ocean_boundaries_and_camera :: proc(t: ^testing.T) {
 	if !load_test_reef(t) {
 		return
@@ -461,7 +501,7 @@ every_order_of_three_lights :: proc(t: ^testing.T) {
 				testing.expect(t, lights(&g) == 3 && g.phase == .Beacon)
 				g.player = BEACON
 				spell_near_site(&g)
-				testing.expect(t, g.phase == .Home)
+				testing.expect(t, g.phase == .Home && valid_journal(g.book))
 				orders += 1
 			}
 		}

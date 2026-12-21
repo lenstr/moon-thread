@@ -244,7 +244,18 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 	opt := settings
 	g := wakeup()
 	g.demo.deep = opt.deep
+	archive: Archive
 	persistent := !opt.replay && opt.window_frames == 0
+	if persistent {
+		archive = open_archive()
+		reset_dive(&g, archive.saved)
+		if !archive.writable {
+			notify(&g, 49, 420)
+		}
+	}
+	defer if persistent {
+		close_archive(&archive)
+	}
 	g.map_open = opt.show_map
 	manual := g
 	mixer: Mixer
@@ -371,6 +382,11 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			input.look = {}
 			input.zoom = 0
 			lag -= f64(TICK)
+		}
+		if !opt.replay && archive.writable && archive.saved != g.book {
+			if !save_journal(&archive, g.book) {
+				notify(&g, 49, 300)
+			}
 		}
 		if sound {
 			pump_sound(&mixer, g.events)
