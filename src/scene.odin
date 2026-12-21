@@ -89,7 +89,9 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 	deep, drift, pitch := leviathan_pose(t)
 	f.model[LEVIATHAN] = transform(deep, drift, pitch)
 	tilt := clamp(g.velocity.y * 0.09 - la.length(g.velocity.xz) * 0.115, -0.75, 0.45)
+	tilt += (-.31 - tilt) * ease(g.mount)
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
+	place_manta(f, g, p, t)
 	f.model[STAFF] = f.model[HERO]
 	pickup := ease(f32(g.tick - g.pickup_tick) / 38) if g.pickup_tick > 0 else f32(0)
 	if pickup < 1 {
@@ -134,6 +136,28 @@ populate_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: 
 		v := g.school.velocity[i]
 		f.school_position[i] = {pos.x, pos.y, pos.z, g.school.scale[i]}
 		f.school_motion[i] = {v.x, v.y, v.z, g.school.phase[i]}
+	}
+}
+
+place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time: f32) {
+	wake := ease(g.mount)
+	f.accents = {}
+	f.gifts = {f32(int(g.manta_bond)), wake, f32(int(g.crystal)), f32(tally(g.strings[:]))}
+	if !g.manta_bond {
+		perch := chart.manta + V3{0, .21 * math.cos(1.46 * time), 0}
+		f.model[MANTA] = transform(perch, -.79 + .18 * math.sin(time * .71))
+	} else if wake > 0 {
+		pos := hero - V3{0, 1.11, 0}
+		pitch := clamp(.027 * g.velocity.y, -.29, .29)
+		f.model[MANTA] = transform(pos, g.heading, pitch, wake)
+		side := V3{math.cos(g.heading), 0, -math.sin(g.heading)} * 3.94
+		for i in 0 ..< 2 {
+			edge := pos - side if i == 0 else pos + side
+			wing := line_of_sight(pos, edge, .15)
+			f.accents[1 + i] = 1 - ease(la.length(wing - pos) / 3.94)
+		}
+	} else {
+		f.model[MANTA] = transform(hero, 0, 0, 0)
 	}
 }
 
@@ -283,6 +307,9 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	if !place_file(b, "assets/turtle.mesh", TURTLE) || !place_file(b, "assets/turtle.mesh", HATCHLING) {
 		return false
 	}
+	if !place_file(b, "assets/manta.mesh", MANTA) {
+		return false
+	}
 	for i in 0 ..< JELLIES {
 		place(b, jelly, JELLY_START + JELLIES - 1 - i)
 	}
@@ -302,6 +329,9 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	}
 	for i in 0 ..< 1560 {
 		quad(b, 31, {SEA_CENTER.x, 0, SEA_CENTER.y}, SEA_RADIUS, f32(i))
+	}
+	for i in 0 ..< 680 {
+		quad(b, 27, chart.manta, 0, f32(i))
 	}
 	for p, i in chart.passages {
 		for j in 0 ..< 270 {

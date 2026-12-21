@@ -600,6 +600,72 @@ def wild_reef():
         r.pinnacle((x, floor - 2, z), uniform(15, 44), uniform(5, 11))
 
 
+def lantern_wood():
+    """A coral tree hung with amber seed pods, above the sleeping manta."""
+    pod = (1.0, 0.39, 0.09)
+    bark = (0.46, 0.24, 0.59)
+    x, y, z = CHART["manta"]
+    trunk_x, trunk_z = x - 5, z + 6
+    base = floor_y(trunk_x, trunk_z)
+    column(x, y - 5.4, z, 3.8)
+    lotus((x, y - 5.58, z), 5.61, LILAC, large=True)
+    for i in range(13):
+        a = i * 2.4
+        reach = uniform(12, 21)
+        end_y = uniform(13, 21.3)
+        path = []
+        radii = []
+        for j in range(23):
+            t = j / 22
+            spread = 1.65 + 0.77 * sin(13 * t + a) + reach * t**4
+            bend = a + 1.61 * (1 - t)
+            path.append(
+                (
+                    trunk_x + spread * cos(bend),
+                    base + (end_y - base) * (1 - (1 - t) ** 1.56),
+                    trunk_z + spread * sin(bend),
+                )
+            )
+            radii.append(1.71 * (1 - t) + 0.16)
+        tube(path, radii, bark, STONE, 11)
+        for k in range(4):
+            seed = path[18 + k]
+            angle = a + (-1) ** k * 1.08
+            twig = [seed]
+            for j in range(1, 9):
+                t = j / 8
+                twig.append(
+                    add(
+                        seed, (5 * t * cos(angle), 2.2 * sin(2 * t), 5 * t * sin(angle))
+                    )
+                )
+            tube(twig, [0.41 - 0.04 * j for j in range(9)], PINK, PEARL, 7)
+            for j in range(4):
+                leaf = add(twig[-1], (0, 0.17 * j, 0))
+                petal(
+                    leaf,
+                    angle + j * 2.4,
+                    3.42,
+                    0.92,
+                    1.05,
+                    BERRY if i % 2 else LILAC,
+                    steps=6,
+                )
+            tip = add(twig[-1], (0, -uniform(1.55, 6.66), 0))
+            tube([twig[-1], tip], [0.058, 0.016], GILT, GOLD, 6)
+            bulb(tip, (0.50, 0.88, 0.50), pod, LIGHT, 10, emission=4.5)
+            for h in (-0.62, 0.62):
+                ring(add(tip, (0, h, 0)), 0.38, 0.061, GILT)
+            tail = add(tip, (0, -1.37, 0))
+            bulb(tail, (0.081, 0.29, 0.081), SUN, LIGHT, 6, emission=4.6)
+    for i in range(25):
+        a = i * 2.4
+        q = (trunk_x + 12 * cos(a), trunk_z + 12 * sin(a))
+        p = (q[0], floor_y(*q) - 0.62, q[1])
+        tube([p, (trunk_x, base + 6, trunk_z)], [0.39, 1.42], bark, STONE, 9)
+        r.coral(p, uniform(3.2, 8.6), PINK, a, 4)
+
+
 def main():
     for part in (
         r.lagoon,
@@ -612,6 +678,7 @@ def main():
         passages,
         shelters,
         wild_reef,
+        lantern_wood,
     ):
         part()
         print(part.__name__, mesh.count, len(mesh.indices) // 3)

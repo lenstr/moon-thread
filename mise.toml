@@ -10,6 +10,7 @@ run = [
     "uv run --script tools/characters.py",
     "uv run --script tools/fish.py",
     "uv run --script tools/turtle.py",
+    "uv run --script tools/manta.py",
     "uv run --script tools/whale.py",
     "uv run --script tools/leviathan.py",
     "uv run --script tools/hud.py",

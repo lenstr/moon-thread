@@ -71,4 +71,23 @@ hidden_response :: proc(g: ^Game) {
 	g.song_tick = g.tick
 }
 
+call_manta :: proc(g: ^Game) {
+	if g.phase == .Waking || g.phase == .Answer {
+		return
+	}
+	if g.riding {
+		g.riding = false
+		notify(g, 145, 117)
+	} else if g.manta_bond || la.length(g.player - chart.manta) < 8.5 {
+		g.manta_bond = true
+		g.riding = true
+		g.events += {.Root, .Third, .Fifth}
+		notify(g, 144, 178)
+	} else {
+		notify(g, 155, 175)
+		return
+	}
+	pulse(g)
+}
+
 WEAVERS :: 4

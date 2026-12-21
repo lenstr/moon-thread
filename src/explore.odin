@@ -448,6 +448,9 @@ swim_velocity :: proc(g: ^Game, input: Input, move: V3) -> V3 {
 	}
 
 	speed: f32 = 11.6 if input.fast else 5.2
+	if g.riding {
+		speed = 18.6 if input.fast else 8.3
+	}
 	if total >= 6 {
 		speed *= 1.28
 	}
@@ -501,6 +504,9 @@ prompt :: proc(g: ^Game) -> int {
 	if g.tick < g.until_tick && (g.banner >= 40 || g.banner == 9) {
 		return g.banner
 	}
+	if !g.manta_bond && la.length(g.player - chart.manta) < 8.5 {
+		return 143
+	}
 	if _, distance := nearest(g.player, chart.passages[:]); distance < 5.5 {
 		return 56
 	}
@@ -545,6 +551,9 @@ prompt :: proc(g: ^Game) -> int {
 	}
 	if g.phase == .Beacon {
 		return 7
+	}
+	if g.riding {
+		return 146
 	}
 	if g.phase == .Home {
 		return 36

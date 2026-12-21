@@ -116,7 +116,7 @@ line_of_sight :: proc(origin, desired: V3, clearance: f32) -> V3 {
 follow_camera :: proc(
 	f: ^Frame, g: ^Game, side, back: V3, swim, finale: f32, width, height: u32,
 ) {
-	scale := .88 + .92 * swim + .19 * finale
+	scale := .88 + .92 * swim + .19 * finale + .76 * ease(g.mount)
 	distance := min(g.radius * scale, 13.5)
 	offset := side * (0.50 + swim * 0.68) + V3{0, 0.04 + 0.95 * swim, 0}
 	shoulder := min(1, distance / 4.8 + (1 - swim) * .32)

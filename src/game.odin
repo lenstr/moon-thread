@@ -140,6 +140,7 @@ constrain :: proc(g: ^Game) {
 		p.x, p.z = edge.x, edge.y
 	}
 	low := floor_y(p^) + 0.87
+	low += g.mount * 1.04
 	if la.length(p.xz) < 1.65 {
 		low += 0.41
 	}
@@ -174,6 +175,10 @@ tick :: proc(g: ^Game, input: Input) {
 	move := V3{c, 0, -s} * input.move.x + V3{s, 0, c} * input.move.z
 	move.y = input.move.y
 	move /= max(1, la.length(move))
+	if input.ride {
+		call_manta(g)
+	}
+	g.mount = clamp(g.mount + (TICK * 3.5 if g.riding else -TICK * 3.5), 0, 1)
 	target_speed := edge_current(g.player, swim_velocity(g, input, move))
 	response := f32(0.61) if g.dash > 0 else f32(0.14)
 	g.velocity += (target_speed - g.velocity) * response

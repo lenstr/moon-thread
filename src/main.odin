@@ -321,6 +321,8 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 					input.action = true
 				case .Q:
 					input.dash = true
+				case .V:
+					input.ride = true
 				case .R:
 					if opt.replay && persistent {
 						g = manual
