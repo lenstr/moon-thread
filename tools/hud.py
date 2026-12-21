@@ -38,6 +38,7 @@ HINTS = (
     ("E", "Магия"),
     ("Shift", "Быстрее"),
     ("Q", "Рывок"),
+    ("Tab", "Карта"),
     ("H", "Скрыть"),
 )
 
@@ -308,12 +309,13 @@ CAPTIONS = {
     30: ("", "Двенадцать жемчужин  ·  Палочка видит дальше"),
     31: ("", "Двадцать четыре жемчужины  ·  Сила течения"),
     32: ("", "Все жемчужины собраны  ·  Радужный шлейф"),
-    33: ("", "Маяку нужны любые три огня"),
+    33: ("Tab", "Маяку нужны три огня из любых мест на карте"),
     34: ("", "За кромкой рифа сильное течение  ·  Поверните к лагуне"),
     35: ("C", "Подводный источник  ·  Удерживайте, чтобы нырнуть"),
-    36: ("", "Маяк зажжён  ·  Можно продолжить путешествие"),
+    36: ("Tab", "Маяк зажжён  ·  Атлас путешествия"),
     37: ("", "Выберите свой путь  ·  Для маяка нужны любые три огня"),
     38: ("E", "Послать свет на поиски секретов"),
+    39: ("", "Метка установлена  ·  Золотая нить показывает путь"),
     40: ("", "Огонь сада  ·  Медузы засияли вместе"),
     41: ("", "Огонь течения  ·  Рывок восстанавливается быстрее"),
     42: ("", "Огонь кораллов  ·  Семья снова вместе"),
@@ -322,6 +324,7 @@ CAPTIONS = {
     45: ("", "Огонь тишины  ·  Наутилус ответил"),
     46: ("", "Снова у раковины  ·  Находки сохранены"),
     47: ("", "Продолжение путешествия  ·  Открытия восстановлены"),
+    48: ("", "Метка снята"),
     50: ("", "Открыто  ·  Сад лунных медуз"),
     51: ("", "Открыто  ·  Кольца прилива"),
     52: ("", "Открыто  ·  Коралловые лилии"),
@@ -410,12 +413,171 @@ def instruments(canvas: Canvas, font: TTFont):
     canvas.polygon([[(0, -9), (8, 8), (0, 4), (-8, 8)]], GOLD)
 
 
+def atlas(canvas: Canvas, font: TTFont):
+    chart = json.loads((ASSETS / "chart.json").read_text())
+    title = Typeface(font, 29, 900)
+    subtitle = Typeface(font, 19, 800)
+    small = Typeface(font, 15, 700)
+    tiny = Typeface(font, 14, 850)
+    cx, cy = 388, 343
+    scale = 246 / 172
+    mist = Paint(0xADDDED)
+    seam = Paint(0x6CB2C9, alpha=0.76)
+    fill = Paint(0x071935, alpha=0.97)
+    canvas.prompt = 200
+    canvas.panel(640, 360, 1104, 630, 32, fill, Paint(0xD6B581))
+    canvas.panel(640, 360, 1086, 611, 26, Paint(0x0C203E), Paint(0x325475))
+    canvas.polygon([oval(cx, cy, 254, 254, 152)], Paint(0x0E304E))
+    canvas.polygon([oval(cx, cy, 246, 246, 152)], Paint(0x126381))
+    # Nested contours at the same orientation as the actual basin.
+    for u, v, w, h, shade in (
+        (0, -72, 152, 144, 0x104765),
+        (0, -102, 117, 118, 0x143858),
+        (-3, -149, 59, 72, 0x112A51),
+        (0, -147, 39, 51, 0x121739),
+        (71, -32, 51, 40, 0x1B6580),
+        (66, -34, 41, 28, 0x287F8D),
+        (0, -9, 29, 48, 0x24758B),
+        (-75, 4, 34, 26, 0x196779),
+        (0, 62, 31, 26, 0x226887),
+    ):
+        outline = []
+        for i in range(120):
+            a = tau * i / 120
+            r = 1 + 0.038 * sin(7 * a + u) + 0.043 * sin(4 * a + v)
+            outline.append(
+                (
+                    cx + scale * (u + r * w * cos(a)),
+                    cy + scale * (v + 72 + r * h * sin(a)),
+                )
+            )
+        canvas.polygon([outline], Paint(shade))
+    for radius in (82, 164, 246, 254):
+        color = seam if radius < 200 else GOLD
+        canvas.polygon(
+            [
+                oval(cx, cy, radius, radius, 128),
+                oval(cx, cy, radius - 1.2, radius - 1.2, 128)[::-1],
+            ],
+            color,
+        )
+    for i in range(96):
+        a = i / 96 * tau
+        r = 263 if i % 4 == 0 else 258
+        canvas.polygon([oval(cx + r * cos(a), cy + r * sin(a), 1.23, 1.23, 8)], GOLD)
+    for k, text in enumerate(("В", "Ю", "З", "С")):
+        a = k * pi / 2
+        tiny.text(
+            canvas,
+            cx + 276 * cos(a) - tiny.width(text) / 2,
+            cy + 267 * sin(a),
+            text,
+            GOLD,
+        )
+    for i in range(93):
+        a = i * 2.4
+        radius = 37 * i % 224
+        canvas.polygon(
+            [star(cx + radius * cos(a), cy + radius * sin(a), 1.1 + i % 3)], seam
+        )
+    for x, _, z in chart["vents"]:
+        u, v = cx + scale * x, cy + scale * (z + 72)
+        canvas.polygon(
+            [oval(u, v, 3.8, 3.8, 13), oval(u, v, 2.6, 2.6, 13)[::-1]], Paint(0x77FAEF)
+        )
+    for x, _, z in chart["gates"][1:]:
+        u, v = cx + scale * x, cy + scale * (z + 72)
+        canvas.polygon([oval(u, v, 5, 5, 15), oval(u, v, 3.5, 3.5, 15)[::-1]], GOLD)
+    for i, (x, _, z) in enumerate(chart["pearls"]):
+        canvas.prompt = 230 + i
+        canvas.polygon([star(cx + scale * x, cy + scale * (z + 72), 5)], GOLD)
+    canvas.prompt = 200
+    title.text(canvas, 718, 104, "Лунный атлас", PAPER)
+    small.text(canvas, 719, 141, "Зажгите маяк светом любых трёх мест", GOLD)
+    entries = [
+        ("Сад лунных медуз", "Сплетите вместе три огонька", chart["moons"][0]),
+        ("Кольца прилива", "Поймайте течение в пяти арках", chart["gates"][0]),
+        ("Коралловые лилии", "Помогите маленькой черепахе", chart["child"]),
+        ("Затонувшая каравелла", "Разбейте печати рывком", chart["seals"][0]),
+        ("Поющие источники", "Послушайте мелодию на глубине", chart["chimes"][1]),
+        ("Дом наутилуса", "Прислушайтесь к тишине", chart["conch"]),
+        ("Обсерватория", "Верните друзьям свет маяка", (3, 5, -36)),
+    ]
+    for i, (name, hint, (x, _, z)) in enumerate(entries, 1):
+        cy_row = 191 + (i - 1) * 55
+        u, v = cx + x * scale, cy + (z + 72) * scale
+        canvas.prompt = 200 + i
+        canvas.panel(925, cy_row, 433, 53, 14, Paint(0x294867), GOLD)
+        canvas.polygon([oval(u, v, 16, 16)], GOLD)
+        canvas.prompt = 200
+        canvas.polygon([oval(u, v, 12, 12)], Paint(0x061831))
+        canvas.polygon([oval(732, cy_row, 12, 12)], Paint(0x0C3052))
+        canvas.prompt = 210 + i
+        canvas.polygon([oval(u, v, 12, 12)], Paint(0x286D84))
+        canvas.polygon([oval(732, cy_row, 12, 12)], Paint(0x286D84))
+        canvas.prompt = 200
+        for px, py in ((u, v), (732, cy_row)):
+            tiny.text(canvas, px - tiny.width(str(i)) / 2, py, str(i), PAPER)
+        subtitle.text(canvas, 758, cy_row - 10, name, PAPER)
+        small.text(canvas, 758, cy_row + 11, hint, mist)
+        canvas.prompt = 220 + i
+        canvas.polygon([star(1116, cy_row, 11)], GOLD)
+        canvas.polygon([star(u + 10, v - 10, 7)], GOLD)
+    canvas.prompt = 200
+    small.text(canvas, 722, 584, "Стрелки и Enter  ·  Выбрать место", PAPER)
+    small.text(canvas, 722, 606, "Щелчок по воде  ·  Своя метка", PAPER)
+    small.text(canvas, 722, 628, "X  ·  Снять метку       Tab  ·  Продолжить", PAPER)
+    small.text(
+        canvas,
+        172,
+        640,
+        "Звёзды  ·  Найденные жемчужины       Круги  ·  Источники",
+        mist,
+    )
+    for i, (x, _, z) in enumerate(chart["passages"]):
+        canvas.prompt = 272 + i // 2
+        u, v = cx + x * scale, cy + (z + 72) * scale
+        tint = Paint(0x7EFFF4 if i < 2 else 0xFFA8E8)
+        canvas.polygon([star(u, v, 10.1, 6)], tint)
+        canvas.polygon([oval(u, v, 2.4, 2.4, 12)], INK)
+    for i, key in enumerate(("manta", "cavern", "harp")):
+        x, _, z = chart[key]
+        u, v = cx + x * scale, cy + (z + 72) * scale
+        canvas.prompt = 274 + i
+        canvas.polygon([oval(u, v, 9.5, 9.5)], INK)
+        canvas.polygon([star(u, v, 7.5, 5)], Paint(0xFFA8E8))
+    gifts = Typeface(font, 13, 800)
+    for i, (x, y, label) in enumerate(
+        (
+            (947, 89, "V · Манта"),
+            (1032, 89, "Кристалл"),
+            (1112, 89, "Арфа"),
+            (947, 112, "Песнь кита"),
+            (1045, 112, "Дар глубин"),
+        )
+    ):
+        canvas.prompt = 274 + i
+        canvas.polygon([star(x, y, 4.7)], GOLD)
+        gifts.text(canvas, x + 7, y, label, mist)
+    canvas.prompt = 279
+    gifts.text(canvas, 1047, 141, "T · Цвет", mist)
+    for i, tint in enumerate((0x69FACC, 0xFFBD54, 0xCC92FF, 0x89E1FF)):
+        canvas.prompt = 280 + i
+        canvas.polygon([oval(1113 + 14 * i, 141, 5, 5, 14)], Paint(tint))
+    canvas.prompt = 271
+    canvas.polygon([oval(0, 0, 9.0, 9.0), oval(0, 0, 6, 6)[::-1]], Paint(0xFF9AAF))
+    canvas.prompt = 270
+    canvas.polygon([[(0, -12), (9, 9), (0, 5), (-9, 9)]], Paint(0xFF94B1))
+    canvas.polygon([[(0, -8), (5.5, 6), (0, 2), (-5.5, 6)]], PAPER)
+
+
 def main() -> None:
     canvas = Canvas()
     with TTFont(ASSETS / "fonts" / "Nunito.ttf") as font:
         legend(canvas, font)
         prompts(canvas, font)
         instruments(canvas, font)
+        atlas(canvas, font)
     with (ASSETS / "hud.mesh").open("wb") as stream:
         canvas.mesh.write(stream, 630_000)
 

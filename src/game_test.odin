@@ -324,6 +324,27 @@ order_and_wrong_note :: proc(t: ^testing.T) {
 }
 
 @(test)
+atlas_waypoints :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Swim
+	g.map_open = true
+	atlas_key(&g, .DOWN)
+	testing.expect(t, g.selection == 1)
+	atlas_key(&g, .RETURN)
+	testing.expect(t, g.pin == 1 && !g.map_open)
+	testing.expect(t, destination(&g) == site_goal(&g, .Garden))
+	g.map_open = true
+	atlas_click(&g, {1800, 712}, {2560, 1440})
+	testing.expect(t, g.pin == 4 && destination(&g) == site_goal(&g, .Wreck))
+	g.map_open = true
+	atlas_click(&g, {388, 343 + 90}, {1280, 900})
+	testing.expect(t, g.pin == FREE_PIN && destination(&g).xz == SEA_CENTER)
+	g.map_open = true
+	atlas_key(&g, .X)
+	testing.expect(t, g.pin == 0 && !g.map_open)
+}
+
+@(test)
 ocean_boundaries_and_camera :: proc(t: ^testing.T) {
 	if !load_test_reef(t) {
 		return

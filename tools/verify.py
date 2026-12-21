@@ -107,6 +107,7 @@ def main() -> None:
     if report["deep-home"]["phase"] != "Home":
         raise RuntimeError("The second route did not reach the beacon")
     shot("current", 415, "--camera=-155,11,-72,-170,11,-72", "--no-hud")
+    shot("atlas", 2210, "--map")
     shot("hud", 117)
     shot("repeat", 600, "--no-hud")
     if (OUTPUT / "repeat.png").read_bytes() != (OUTPUT / "whale.png").read_bytes():

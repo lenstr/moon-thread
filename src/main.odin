@@ -13,7 +13,7 @@ Options :: struct {
 	frame, bench, debug: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
-	inspect, deep, trace: bool,
+	inspect, deep, show_map, trace: bool,
 	eye, target: V3,
 	window_frames, record: int,
 }
@@ -48,6 +48,8 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			opt.inspect = true
 		case "--deep":
 			opt.replay, opt.deep = true, true
+		case "--map":
+			opt.show_map = true
 		case "--trace":
 			opt.trace = true
 		case "--replay":
@@ -169,6 +171,7 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 			)
 		}
 	}
+	g.map_open = opt.show_map
 	if opt.shot != nil || opt.bench == 0 {
 		if !render(r, &g, opt, scratch, opt.shot) {
 			return false
@@ -242,6 +245,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 	g := wakeup()
 	g.demo.deep = opt.deep
 	persistent := !opt.replay && opt.window_frames == 0
+	g.map_open = opt.show_map
 	manual := g
 	mixer: Mixer
 	defer stop_sound(&mixer)
@@ -266,7 +270,16 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 					input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * 0.004
 				}
 			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-				grab = event.button.down
+				if g.map_open {
+					if event.button.down {
+						w, h: i32
+						if sdl.GetWindowSize(r.window, &w, &h) {
+							atlas_click(&g, {event.button.x, event.button.y}, {f32(w), f32(h)})
+						}
+					}
+				} else {
+					grab = event.button.down
+				}
 			case .MOUSE_WHEEL:
 				if !g.map_open {
 					input.zoom += event.wheel.y * 0.28
@@ -275,7 +288,22 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 				if event.key.repeat {
 					continue
 				}
+				if g.map_open && event.key.scancode != .F2 {
+					atlas_key(&g, event.key.scancode)
+					continue
+				}
 				#partial switch event.key.scancode {
+				case .TAB:
+					if opt.replay && persistent {
+						g = manual
+						opt.replay = false
+					}
+					g.map_open = true
+					opt.debug = 0
+					grab = false
+					input = {}
+				case .X:
+					set_course(&g, 0)
 				case .ESCAPE:
 					return true
 				case .E, .RETURN:
@@ -412,7 +440,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
-		fmt.eprintln("  [--deep] [--trace] [--window-frames=N] [--record=N]")
+		fmt.eprintln("  [--deep] [--map] [--trace] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}
 	when ODIN_OS == .Darwin {
