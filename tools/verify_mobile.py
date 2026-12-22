@@ -10,6 +10,7 @@ import json
 import math
 from contextlib import nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from playwright.sync_api import Page, sync_playwright
@@ -406,17 +407,34 @@ def check_insets(page: Page) -> None:
     page.wait_for_selector("#play")
 
 
+def prepare_offline_play(page: Page) -> str | None:
+    release = page.locator('meta[name="moon-release"]')
+    if not release.count():
+        return None
+
+    # Reloading before the worker takes control can start another full
+    # download. Exercise all four reloads from the installed cache.
+    version = release.get_attribute("content")
+    expect(bool(version), "Empty release identifier")
+    page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=90000)
+    page.context.set_offline(True)
+    print(f"Checking touch controls offline on {version}", flush=True)
+    return version
+
+
 def run(url: str) -> None:
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            executable_path=browser_binary(pw), args=["--mute-audio"], headless=True
-        )
-        page = browser.new_page(
+    with TemporaryDirectory() as profile, sync_playwright() as pw:
+        context = pw.chromium.launch_persistent_context(
+            profile,
+            executable_path=browser_binary(pw),
+            args=["--mute-audio"],
+            headless=True,
             viewport={"width": 390, "height": 844},
             has_touch=True,
             is_mobile=True,
             device_scale_factor=3,
         )
+        page = context.pages[0]
         page.set_default_timeout(10000)
         errors: list[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -427,7 +445,9 @@ def run(url: str) -> None:
         try:
             page.goto(url, timeout=60000)
             wait_for_game(page)
+            startup = page.evaluate("moonCheck.readyMs")
             memory = page.evaluate("moonCheck.memory()")
+            offline_release = prepare_offline_play(page)
             check_cadence(page)
             check_quality(page)
             check_layouts(page)
@@ -436,15 +456,25 @@ def run(url: str) -> None:
             check_mobile_menus(page)
             check_unlocks(page)
             check_insets(page)
+            if offline_release:
+                release = page.locator('meta[name="moon-release"]')
+                expect(
+                    release.get_attribute("content") == offline_release,
+                    "Offline reload opened a different release",
+                )
             expect(page.evaluate("moonCheck.memory()") == memory, "Wasm heap grew")
             expect(
                 page.evaluate("key => !localStorage.getItem(key)", PLAYER_BOOK),
                 "Player book modified",
             )
             expect(not errors, str(errors))
+            browser = context.browser
+            assert browser is not None
             summary: dict[str, Any] = {
                 "browser": browser.version,
-                "ready_ms": page.evaluate("moonCheck.readyMs"),
+                "ready_ms": startup,
+                "reload_ms": page.evaluate("moonCheck.readyMs"),
+                "offline_release": offline_release,
                 "memory": memory,
                 "dpr": page.evaluate("devicePixelRatio"),
             }
@@ -455,7 +485,7 @@ def run(url: str) -> None:
             print(errors)
             raise
         finally:
-            browser.close()
+            context.close()
 
 
 def main() -> None:
