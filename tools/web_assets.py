@@ -9,12 +9,12 @@ import base64
 import gzip
 import hashlib
 import json
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
 from prepare import install
+from web_audio import encode, prepare_encoder
 from web_images import Region, pack_image
 
 WEB = Path("build/web")
@@ -51,34 +51,6 @@ def sha256(data: bytes) -> str:
     return base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
 
 
-def opus(path: Path) -> bytes:
-    # Ogg normally gets a random stream serial. A stable serial keeps the
-    # same sound in the offline cache even after a completely clean build.
-    return subprocess.check_output(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-nostdin",
-            "-i",
-            str(path),
-            "-map_metadata",
-            "-1",
-            "-c:a",
-            "libopus",
-            "-b:a",
-            "96k",
-            "-flags:a",
-            "+bitexact",
-            "-fflags",
-            "+bitexact",
-            "-f",
-            "opus",
-            "-",
-        ]
-    )
-
-
 def publish(name: str, data: bytes, encoding: str) -> tuple[str, Asset]:
     if not data:
         raise ValueError(f"Empty resource: {name}")
@@ -102,8 +74,6 @@ def publish(name: str, data: bytes, encoding: str) -> tuple[str, Asset]:
 
 
 def package(path: Path) -> tuple[str, Asset]:
-    if path.suffix == ".wav":
-        return publish(path.name, opus(path), "opus")
     if path.name.startswith("material-") or path.suffix == ".atlas":
         image, header, regions = pack_image(path)
         name, entry = publish(path.name, image, "webp")
@@ -120,9 +90,24 @@ def main() -> None:
     sources.append(Path("assets/interface.atlas"))
     audio = Path("assets/audio")
     clips = json.loads((audio / "production.json").read_text())
-    sources.extend(audio / clip["file"] for clip in clips)
+    recordings = {audio / clip["file"]: clip.get("web_integrity") for clip in clips}
+    sources.extend(recordings)
+    library_dir = prepare_encoder()
+
+    def pack(path: Path) -> tuple[str, Asset]:
+        if path not in recordings:
+            return package(path)
+        data = encode(path, library_dir)
+        actual = "sha256-" + sha256(data)
+        if actual != recordings[path]:
+            raise ValueError(
+                f"Unexpected Opus output for {path.name}: {actual}. "
+                "Check the WAV and the dynamically linked FFmpeg build."
+            )
+        return publish(path.name, data, "opus")
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        manifest = dict(pool.map(package, sources))
+        manifest = dict(pool.map(pack, sources))
     offset = 0
     for part in parts:
         name = part.pop("name")

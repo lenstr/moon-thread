@@ -49,6 +49,10 @@ RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
+# Prepare the same scalar libopus used on Mac before the offline build.
+COPY tools/web_audio.py tools/
+RUN uv run --script tools/web_audio.py
+
 FROM tools AS game
 ENV MISE_OFFLINE=1 UV_OFFLINE=1
 COPY tools/ tools/
