@@ -519,6 +519,9 @@ if (new URLSearchParams(location.search).has("verify")) {
 
 def check_recovery(page: Page) -> None:
     memory = page.evaluate("moonCheck.memory()")
+    collision_requests = """() => performance.getEntriesByType("resource")
+        .filter(entry => entry.name.includes("/assets/terrain.")).length"""
+    collision_count = page.evaluate(collision_requests)
     before = page.evaluate("""() => {
         const state = moonCheck.state();
         dropDevice();
@@ -541,6 +544,10 @@ def check_recovery(page: Page) -> None:
         expect(after[field] == before[field], f"Device loss reset {field}")
     expect(
         page.evaluate("moonCheck.memory()") == memory, "Device loss grew Wasm memory"
+    )
+    expect(
+        page.evaluate(collision_requests) == collision_count,
+        "Restoring graphics downloaded collision data",
     )
     page.click("#play")
     if before["map_open"]:

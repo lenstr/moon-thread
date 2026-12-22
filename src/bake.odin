@@ -180,10 +180,11 @@ bake_web :: proc() -> bool {
 		fmt.eprintln("Invalid animated model ranges")
 		return false
 	}
-	// Page zero is empty. The remainder of the fixed capacity is already
-	// zero-initialized in WebAssembly and never read by the collision code.
+	// Sand heights travel with the reef. Only the rock lookup and the
+	// pages it actually references are needed here, including page zero.
+	start :: int(offset_of(Terrain, pages))
 	used := int(offset_of(Terrain, bits)) + (terrain.used + 1) * size_of(terrain.bits[0])
-	if !write_asset("terrain", mem.ptr_to_bytes(&terrain)[:used]) ||
+	if !write_asset("terrain", mem.ptr_to_bytes(&terrain)[start:used]) ||
 	   !write_asset("geometry", mem.ptr_to_bytes(&layout)) ||
 	   !write_vertices(builder.verts[:]) ||
 	   !write_mesh("indices", builder.solid[:]) ||

@@ -4,6 +4,20 @@ import "core:math"
 import la "core:math/linalg"
 import "gpu"
 
+// Both hosts use the actual sand vertices for collision. On the web
+// these can arrive in separate packets and in any section order.
+index_floor :: proc(vertices: []gpu.Vertex) {
+	for &v in vertices {
+		if v.data.x != 9 {
+			continue
+		}
+		x, z := int(v.position.x) + 200, int(v.position.z) + 272
+		if x >= 0 && x <= 400 && z >= 0 && z <= 400 {
+			terrain.sand[z][x] = v.position.y
+		}
+	}
+}
+
 sand_blend :: proc(start, end, value: f64) -> f64 {
 	t := clamp((value - start) / (end - start), 0, 1)
 	return t * t * (3 - 2 * t)

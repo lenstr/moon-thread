@@ -250,6 +250,34 @@ class Resources {
         return new Uint8Array(bytes);
     }
 
+    // The collision pages belong to the simulation, survive a device
+    // reset, and have their own final destination in the Wasm heap.
+    async terrain(game, signal) {
+        const entry = this.manifest.terrain;
+        if (!entry) {
+            return;
+        }
+        const target = game.moon_terrain(entry.size);
+        checkAsset(target, "terrain");
+        const reader = (await this.stream("terrain")).getReader();
+        let written = 0;
+        try {
+            for (;;) {
+                const { done, value } = await reader.read();
+                signal.throwIfAborted();
+                if (done) {
+                    break;
+                }
+                checkAsset(written + value.length <= entry.size, "terrain");
+                new Uint8Array(game.memory.buffer, target + written, value.length).set(value);
+                written += value.length;
+            }
+            checkAsset(written === entry.size, "terrain");
+        } finally {
+            reader.cancel().catch(() => {});
+        }
+    }
+
     advance(bytes) {
         this.loaded += bytes;
         if (!this.progressFrame) {
@@ -399,12 +427,12 @@ async function loadScene(game, gpu, device, assets, width, height, mobile) {
     const upload = new AbortController();
     const texture = name => loadTexture(device, assets, name, upload.signal);
     const materials = [0, 1, 2].map(index => texture("material-" + index));
-    const [geometry, terrain, plants, atlas, textures] = await Promise.all([
+    const [geometry, plants, atlas, textures] = await Promise.all([
         assets.read("geometry"),
-        assets.read("terrain"),
         assets.read("plants"),
         texture("interface.atlas"),
         Promise.all(materials),
+        assets.terrain(game, upload.signal),
         assets.meshes(game, upload.signal),
     ]).catch(error => {
         // A failed texture can race a retry while the old mesh stream is
@@ -413,7 +441,6 @@ async function loadScene(game, gpu, device, assets, width, height, mobile) {
         throw error;
     });
     copyBytes(game, geometry, game.moon_geometry);
-    copyBytes(game, terrain, game.moon_terrain);
     for (const [index, { view }] of textures.entries()) {
         checkAsset(game.moon_material(index, gpu.textureViews.create(view)), "материалы");
     }
@@ -454,7 +481,7 @@ export async function loadEngine(width, height, progress, fail, lost, checking, 
             // The audio bank and the live game belong to this page, not the
             // device. Only upload scene resources from the same release.
             const scene = Object.fromEntries(
-                Object.entries(manifest).filter(([name]) => !name.endsWith(".wav")),
+                Object.entries(manifest).filter(([name]) => name !== "terrain" && !name.endsWith(".wav")),
             );
             const assets = new Resources(scene, progress);
             await attach(await openDevice(light), assets, width, height, light);

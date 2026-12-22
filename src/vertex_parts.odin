@@ -169,6 +169,7 @@ pack_reef_section :: proc(
 				maximum[j] = max(maximum[j], e)
 			}
 			if v.uv != expected.uv || v.data.x != expected.data.x || v.data.w != expected.data.w ||
+			   (expected.data.x == 9 && v.position != expected.position) ||
 			   !(error.x <= .00005 && error.y <= .0002 && error.z <= .00001) {
 				fmt.eprintln("Reef vertex", written + i, "differs:", error, v, expected)
 				return 0, {}

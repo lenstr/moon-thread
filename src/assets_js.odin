@@ -55,12 +55,12 @@ moon_device :: proc "c" (
 @(export)
 moon_terrain :: proc "c" (size: int) -> rawptr {
 	page_bytes :: size_of(terrain.bits[0])
-	used := size - int(offset_of(Terrain, bits))
+	used := size - int(offset_of(Terrain, bits) - offset_of(Terrain, pages))
 	if used <= page_bytes || used > size_of(terrain.bits) || used % page_bytes != 0 {
 		return nil
 	}
 	terrain.used = used / page_bytes - 1
-	return &terrain
+	return &terrain.pages
 }
 
 @(export)
@@ -104,6 +104,7 @@ moon_reef :: proc "c" (size, offset, capacity: int) -> int {
 	if bytes == 0 || bytes > capacity {
 		return 0
 	}
+	index_floor(vertices[:bytes / stride])
 	w.QueueWriteBuffer(r.queue, r.vertex_buffer, u64(offset), raw_data(vertices), uint(bytes))
 	assets.received[0] += u64(bytes)
 	return bytes
