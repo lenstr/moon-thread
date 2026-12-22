@@ -8,6 +8,7 @@
 import argparse
 import json
 import os
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,6 +24,7 @@ from web_checks import (
     SAMPLE,
     TEST_BOOK,
     WIDTH,
+    atlas_power,
     compare_scene,
     expect,
     profile_routes,
@@ -375,8 +377,13 @@ def check_failure_modes(browser: Browser, url: str) -> None:
     page.close()
 
 
-def check_game(browser: Browser, url: str, profile: bool) -> dict[str, Any]:
-    page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+def check_game(
+    browser: Browser, url: str, profile: bool, power: bool
+) -> dict[str, Any]:
+    if profile:
+        page = browser.new_page(no_viewport=True)
+    else:
+        page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
     page.set_default_timeout(12000)
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -391,11 +398,18 @@ def check_game(browser: Browser, url: str, profile: bool) -> dict[str, Any]:
     if profile:
         page.click("#play")
         results = profile_routes(
-            lambda opts: page.evaluate(SAMPLE, opts), f"Chromium {browser.version}"
+            lambda opts: page.evaluate(SAMPLE, opts),
+            f"Chromium {browser.version}",
+            power,
         )
+        measurements: dict[str, Any] = {"runs": results, "ready_ms": startup}
+        if power:
+            page.keyboard.press("Tab")
+            frames(page, 3)
+            measurements["atlas"] = atlas_power(lambda: state(page))
         expect(not errors, "\n".join(errors))
         page.close()
-        return {"runs": results, "ready_ms": startup}
+        return measurements
     check_controls(page)
     check_demos(page)
     stats = check_panel(page)
@@ -438,7 +452,15 @@ def main() -> None:
         action="store_true",
         help="Measure the visible game on three routes",
     )
+    parser.add_argument(
+        "--power",
+        action="store_true",
+        help="Include macmon GPU power and idle atlas measurements",
+    )
     args = parser.parse_args()
+    if args.power and not shutil.which("macmon"):
+        parser.error("--power needs macmon on Apple Silicon")
+    profile = args.profile or args.power
     OUTPUT.mkdir(parents=True, exist_ok=True)
     report = {}
     with temporary_site() as url:
@@ -447,15 +469,17 @@ def main() -> None:
                 browser = pw.chromium.launch(
                     executable_path=browser_binary(pw),
                     args=["--mute-audio"],
-                    headless=not (args.window or args.profile),
+                    headless=not (args.window or profile),
                 )
                 try:
-                    report["chromium"] = check_game(browser, url, args.profile)
+                    report["chromium"] = check_game(browser, url, profile, args.power)
                 finally:
                     browser.close()
         if args.browser in {"firefox", "all"}:
-            report["firefox"] = check_firefox(url, args.profile)
-    output = OUTPUT / ("profile.json" if args.profile else "report.json")
+            report["firefox"] = check_firefox(url, profile, args.power)
+    output = OUTPUT / ("profile.json" if profile else "report.json")
+    if args.power:
+        output = OUTPUT / "power.json"
     output.write_text(json.dumps(report, indent=2) + "\n")
     print(f"WebGPU checks passed. Report in {output}.")
 

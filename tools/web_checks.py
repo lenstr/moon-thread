@@ -1,11 +1,15 @@
 """Checks shared between Playwright (Chromium) and the system Firefox driver."""
 
 import math
+import statistics
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageChops, ImageStat
+from power import gpu_watts
 from verify import run
 
 OUTPUT = Path("build/web-checks")
@@ -77,9 +81,34 @@ def compare_scene(
     return error
 
 
-def profile_routes(
-    sample: Callable[[dict[str, int]], dict[str, Any]], version: str
-) -> list[dict[str, Any]]:
+def atlas_power(read_state: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    # Leave the browser event-driven. Even polling rAF would wake the tab.
+    first = read_state()
+    expect(first["map_open"], "Atlas was not on screen")
+    readings = gpu_watts(time.time())
+    final = read_state()
+    expect(first == final, "The idle atlas advanced or redrew")
+    watts = statistics.mean(readings)
+    print(f"Idle atlas: no submissions, GPU {watts:.2f} W", flush=True)
+    return {"frames": 0, "gpu_watts": watts, "samples": len(readings)}
+
+
+Sample = Callable[[dict[str, int]], dict[str, Any]]
+
+
+def profile_with_power(sample: Sample, case: dict[str, int]) -> dict[str, Any]:
+    # Use the same 1.5–4.5 second window as the native Metal profiler.
+    # Run macmon in parallel, keeping the browser driver on the main thread.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        readings = pool.submit(gpu_watts, time.time())
+        start = time.monotonic()
+        result = sample(case)
+        expect(time.monotonic() - start >= 4.5, "GPU sampling outlasted the replay")
+        watts = readings.result()
+    return {**result, "gpu_watts": statistics.mean(watts), "samples": len(watts)}
+
+
+def profile_routes(sample: Sample, version: str, power: bool) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for name, route, start in (
         ("lagoon", 0, 430),
@@ -92,9 +121,9 @@ def profile_routes(
                 "tick": start,
                 "width": width,
                 "height": height,
-                "count": 240,
+                "count": 600 if power else 240,
             }
-            result = sample(case)
+            result = profile_with_power(sample, case) if power else sample(case)
             expect(result["visible"], "Game window was hidden during the measurement")
             expect(
                 (result["width"], result["height"]) == (width, height),
@@ -118,9 +147,10 @@ def profile_routes(
             results.append(
                 {"browser": version, "route": name, "start": start, **result}
             )
+            usage = f", GPU {result['gpu_watts']:.2f} W" if power else ""
             print(
                 f"{version} {name} {width}x{height}: {result['fps']:.1f} fps, "
-                f"P95 {result['p95_ms']:.2f} ms, P99 {result['p99_ms']:.2f} ms",
+                f"P95 {result['p95_ms']:.2f} ms, P99 {result['p99_ms']:.2f} ms{usage}",
                 flush=True,
             )
     return results

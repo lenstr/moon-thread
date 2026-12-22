@@ -16,6 +16,7 @@ from web_checks import (
     PLAYER_BOOK,
     SAMPLE,
     TEST_BOOK,
+    atlas_power,
     compare_scene,
     expect,
     profile_routes,
@@ -106,7 +107,7 @@ def check_dive(driver: WebDriver) -> dict[str, Any]:
     return stats
 
 
-def check_firefox(url: str, profile: bool) -> dict[str, Any]:
+def check_firefox(url: str, profile: bool, power: bool) -> dict[str, Any]:
     with open_firefox() as driver:
         driver.set_window_size(1280, 800)
         driver.set_script_timeout(45)
@@ -128,7 +129,20 @@ def check_firefox(url: str, profile: bool) -> dict[str, Any]:
                     raise TypeError(result)
                 return result
 
-            return {"runs": profile_routes(measure, version), "ready_ms": ready}
+            measurements: dict[str, Any] = {
+                "runs": profile_routes(measure, version, power),
+                "ready_ms": ready,
+            }
+            if power:
+                key(driver, Keys.TAB)
+                driver.execute_async_script(
+                    """const done = arguments[0];
+                    requestAnimationFrame(() => requestAnimationFrame(() => done(true)));"""
+                )
+                measurements["atlas"] = atlas_power(
+                    lambda: js("return moonCheck.state()")
+                )
+            return measurements
 
         stats = check_dive(driver)
         results = {}
