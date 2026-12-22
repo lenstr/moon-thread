@@ -1,4 +1,5 @@
 import { readString } from "./engine.js";
+import { connectTouch, setViewport } from "./touch.js";
 
 const keyNames = {
     Enter: "RETURN",
@@ -17,9 +18,8 @@ export function connectControls(game, canvas, playing, command, redraw) {
     const mask = Object.fromEntries(flags.map((name, i) => [name, 1 << i]));
     const state = {};
     let previous = -1;
-    let pointer = null;
-    let lastX = 0;
-    let lastY = 0;
+    const camera = [];
+    const touch = connectTouch(game, press, playing);
 
     function readFlags() {
         const value = game.moon_flags();
@@ -38,9 +38,31 @@ export function connectControls(game, canvas, playing, command, redraw) {
         redraw();
     }
 
+    function releaseCamera() {
+        for (const point of camera) {
+            if (canvas.hasPointerCapture(point.id)) {
+                canvas.releasePointerCapture(point.id);
+            }
+        }
+        camera.length = 0;
+    }
+
     function clear() {
-        pointer = null;
+        releaseCamera();
+        touch.clear();
         game.moon_blur();
+    }
+
+    function viewport() {
+        releaseCamera();
+        touch.viewport();
+        setViewport(game, canvas);
+    }
+
+    function update() {
+        const flags = readFlags();
+        touch.update(flags);
+        return flags;
     }
 
     function key(event) {
@@ -59,7 +81,7 @@ export function connectControls(game, canvas, playing, command, redraw) {
         const action = game.moon_key(code, down, event.shiftKey, event.altKey);
         if (down) {
             if (game.moon_map_open()) {
-                pointer = null;
+                releaseCamera();
             }
             command(actions[action]);
             redraw();
@@ -70,36 +92,62 @@ export function connectControls(game, canvas, playing, command, redraw) {
     window.addEventListener("keyup", key);
     window.addEventListener("blur", clear);
 
-    canvas.addEventListener("pointerdown", (event) => {
-        if (!playing() || event.button !== 0 || !event.isPrimary) {
+    function beginCamera(event) {
+        if (!playing() || event.button !== 0 || camera.length >= 2) {
             return;
         }
-        const rect = canvas.getBoundingClientRect();
-        const action = game.moon_click(
-            event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height,
-        );
-        if (action >= 0) {
-            command(actions[action]);
-            redraw();
-            return;
+        if (camera.length === 0) {
+            const rect = canvas.getBoundingClientRect();
+            const action = game.moon_click(
+                event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height,
+            );
+            if (action >= 0) {
+                command(actions[action]);
+                redraw();
+                return;
+            }
         }
-        pointer = event.pointerId;
-        canvas.setPointerCapture(pointer);
-        lastX = event.clientX;
-        lastY = event.clientY;
-    });
-    canvas.addEventListener("pointermove", (event) => {
-        if (pointer === event.pointerId) {
-            game.moon_look(event.clientX - lastX, event.clientY - lastY, 0);
-            lastX = event.clientX;
-            lastY = event.clientY;
+        canvas.setPointerCapture(event.pointerId);
+        camera.push({ id: event.pointerId, x: event.clientX, y: event.clientY });
+    }
+
+    function separation() {
+        return Math.hypot(camera[0].x - camera[1].x, camera[0].y - camera[1].y);
+    }
+
+    function moveCamera(event) {
+        for (const point of camera) {
+            if (point.id !== event.pointerId) {
+                continue;
+            }
+            const previous = camera.length === 2 ? separation() : 0;
+            const dx = event.clientX - point.x;
+            const dy = event.clientY - point.y;
+            point.x = event.clientX;
+            point.y = event.clientY;
+            if (camera.length === 2) {
+                game.moon_look(0, 0, (separation() - previous) * .016);
+            } else {
+                const multiplier = event.pointerType === "touch" ? 1.65 : 1;
+                game.moon_look(dx * multiplier, dy * multiplier, 0);
+            }
+            break;
         }
-    });
-    canvas.addEventListener("lostpointercapture", (event) => {
-        if (pointer === event.pointerId) {
-            pointer = null;
+    }
+
+    function endCamera(event) {
+        const index = camera.findIndex(point => point.id === event.pointerId);
+        if (index >= 0) {
+            camera.splice(index, 1);
         }
-    });
+    }
+
+    canvas.addEventListener("pointerdown", beginCamera);
+    canvas.addEventListener("pointermove", moveCamera);
+    canvas.addEventListener("contextmenu", event => event.preventDefault());
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        canvas.addEventListener(name, endCamera);
+    }
     canvas.addEventListener("wheel", (event) => {
         if (!playing() || event.ctrlKey || event.metaKey) {
             return;
@@ -108,5 +156,6 @@ export function connectControls(game, canvas, playing, command, redraw) {
         const scale = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? .01 : .28;
         game.moon_look(0, 0, -event.deltaY * scale);
     }, { passive: false });
-    return { clear, press, readFlags };
+    viewport();
+    return { clear, press, readFlags, update, viewport };
 }

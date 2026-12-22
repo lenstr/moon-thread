@@ -154,3 +154,40 @@ idle_menu_only_repaints_on_demand :: proc(t: ^testing.T) {
 	testing.expect(t, needs_redraw(&state, &g, 2, {}, true, true))
 	testing.expect(t, needs_redraw(&state, &g, 3, {}, false, false))
 }
+
+@(test)
+touch_stick_and_keys_share_axes_and_clear_on_map :: proc(t: ^testing.T) {
+	s := Session{game = wakeup(), restore_demo = true}
+	keys: [512]bool
+	s.touch = {move = {.45, 1, -.62}, fast = true}
+	keys[Key.RIGHT] = true
+	keys[Key.C] = true
+	_ = advance_session(&s, &keys[0], 0, true, false)
+	testing.expect(t, s.input.move == {1, 0, -.62} && s.input.fast)
+	keys = {}
+	_ = advance_session(&s, &keys[0], 1.0 / 60, true, false)
+	testing.expect(t, s.input.move == s.touch.move && s.input.fast)
+	_ = press_key(&s, .TAB, false, false)
+	testing.expect(t, s.touch == {} && s.input == {})
+	_ = press_key(&s, .ESCAPE, false, false)
+	_ = press_key(&s, .P, true, false)
+	s.touch = {move = {0, -.21, 0}}
+	_ = advance_session(&s, &keys[0], 0, false, false)
+	testing.expect(t, !s.options.replay && s.game == s.manual)
+}
+
+@(test)
+portrait_camera_keeps_lumi_near_the_center :: proc(t: ^testing.T) {
+	g := wakeup()
+	f: Frame
+	for size in ([?][2]u32{{360, 800}, {390, 844}, {768, 1024}}) {
+		for swimming in ([?]bool{false, true}) {
+			g.phase = .Swim if swimming else .Answer
+			g.tick = 117
+			populate_frame(&f, &g, size.x, size.y, 0, true)
+			at := f.world_clip * V4{g.player.x, g.player.y, g.player.z, 1}
+			testing.expect(t, at.w > 0 && abs(at.x / at.w) < .24)
+			testing.expect(t, abs(at.y / at.w) < .35)
+		}
+	}
+}

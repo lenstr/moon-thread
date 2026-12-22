@@ -1,4 +1,5 @@
 import { loadSounds } from "./audio.js";
+import { prepareTouch, touchEnabled } from "./touch.js";
 import { connectControls } from "./controls.js";
 import { loadEngine } from "./engine.js";
 import { connectMenus, showPause, showSound } from "./menus.js";
@@ -26,6 +27,7 @@ let width;
 let height;
 
 function resize() {
+    controls?.viewport();
     if (canvas.classList.contains("benchmark")) {
         // CSS fits the fixed benchmark resolution to the new window.
         redraw(true);
@@ -35,9 +37,11 @@ function resize() {
     // ratio and physical pixels for ordinary windows up to one 4K frame.
     const viewWidth = Math.max(1, canvas.clientWidth);
     const viewHeight = Math.max(1, canvas.clientHeight);
+    const touch = touchEnabled();
+    const area = touch ? 1536 * 1024 : 3840 * 2160;
     const scale = Math.min(
-        devicePixelRatio,
-        Math.sqrt((3840 * 2160) / (viewWidth * viewHeight)),
+        touch ? Math.min(devicePixelRatio, 2) : devicePixelRatio,
+        Math.sqrt(area / (viewWidth * viewHeight)),
         8192 / Math.max(viewWidth, viewHeight),
     );
     width = Math.max(1, Math.round(viewWidth * scale));
@@ -141,6 +145,7 @@ function stopFrames() {
     lastFrame = 0;
     count = 0;
     controls?.clear();
+    document.querySelector("#touch").hidden = true;
 }
 
 function redraw(resized = false) {
@@ -185,7 +190,7 @@ function frame(time) {
             capture = false;
             savePicture();
         }
-        const atlas = controls.readFlags().Atlas;
+        const atlas = controls.update().Atlas;
         if (canvas.classList.contains("atlas") !== atlas) {
             canvas.classList.toggle("atlas", atlas);
         }
@@ -286,6 +291,7 @@ function checkInterface() {
             height = pixelsY;
             canvas.style.setProperty("--frame-aspect", String(width / height));
             canvas.classList.add("benchmark");
+            controls.viewport();
             document.title = `Замер ${width} × ${height} · Лунная нить`;
             lastFrame = 0;
             count = 0;
@@ -307,7 +313,7 @@ function checkInterface() {
 }
 
 async function setup() {
-    resize();
+    prepareTouch(resize);
     window.addEventListener("resize", resize);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {

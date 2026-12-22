@@ -1,0 +1,221 @@
+#touch {
+    --edge: clamp(14px, 4vw, 46px);
+    --foot: clamp(17px, 4.3dvh, 58px);
+    --stick: clamp(112px, 30vw, 160px);
+    --button: clamp(50px, 13vw, 64px);
+    position: fixed;
+    inset: 0;
+    padding: var(--top) var(--right) var(--bottom) var(--left);
+    pointer-events: none;
+    touch-action: none;
+    -webkit-touch-callout: none;
+}
+
+#stick, #touch button {
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#touch button {
+    background: linear-gradient(165deg, #123f67df, #051736d6);
+    border-color: #bfedffc9;
+    box-shadow: inset 0 1px 5px #9aebff66, 0 3px 0 #020d2577;
+}
+
+#touch .round {
+    width: var(--button);
+    font-size: calc(var(--button) * .43);
+}
+
+#touch button.down, #touch button:active, #touch #ride[aria-pressed="true"] {
+    background: #1c657ccc;
+    box-shadow: inset 0 0 0 2px var(--mint), 0 0 14px #9effeb88;
+}
+
+#stick {
+    position: absolute;
+    left: calc(var(--left) + var(--edge));
+    bottom: calc(var(--bottom) + var(--foot) + 4px);
+    width: var(--stick);
+    height: var(--stick);
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle, transparent 56%, #73e6ff55 57%, transparent 59%),
+        radial-gradient(circle, #051d40a8, #13396899 65%, #55cdff70);
+    box-shadow: inset 0 0 0 2px #c1eaffb2, 0 4px 9px #021b3e50;
+}
+
+#stick::before, #stick::after {
+    content: "";
+    position: absolute;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    --tick: calc(var(--stick) * .451);
+    box-shadow: 0 var(--tick) var(--pearl), 0 calc(-1 * var(--tick)) var(--pearl);
+}
+
+#stick::after {
+    transform: rotate(90deg);
+}
+
+.stick-knob {
+    width: 43%;
+    height: 43%;
+    z-index: 1;
+    border: 2px solid #e4ffff;
+    border-radius: 50%;
+    box-shadow: inset 0 -4px 7px #18569477, 0 5px 12px #041327a6;
+    background: radial-gradient(circle at 35% 20%, #f9ffff, #88e9eb 38%, #407dbd);
+    pointer-events: none;
+}
+
+#stick.fast {
+    box-shadow: inset 0 0 0 3px var(--gold), 0 0 18px #ffbc688c;
+}
+
+#stick.fast .stick-knob {
+    background: radial-gradient(circle at 35% 20%, #fffef1, #ffdb92 45%, #e88767);
+}
+
+#swim, #skills {
+    position: absolute;
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    gap: 10px 12px;
+}
+
+#swim {
+    right: calc(var(--right) + var(--edge));
+    bottom: calc(var(--bottom) + var(--foot));
+    grid-template-columns: calc(var(--button) * 1.33) var(--button);
+}
+
+#touch #cast {
+    width: calc(var(--button) * 1.33);
+    grid-area: 2 / 1;
+    background: radial-gradient(circle at 40% 24%, #fff5c9, #ffcf82 68%, #ec9863);
+    border: 2px solid var(--pearl);
+    box-shadow: 0 4px #b16a3d, 0 3px 18px #ffd27650;
+}
+
+#cast img {
+    width: 86%;
+    pointer-events: none;
+}
+
+#dash {
+    color: var(--mint);
+}
+
+#skills {
+    left: calc(var(--left) + var(--edge));
+    bottom: calc(var(--bottom) + var(--foot) + var(--stick) + 20px);
+    grid-auto-flow: column;
+}
+
+#leave-tour, #pause-touch {
+    position: absolute;
+    top: calc(var(--top) + 12px);
+}
+
+#leave-tour {
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+#pause-touch {
+    right: calc(var(--right) + 13px);
+}
+
+#guide-mode {
+    display: none;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.touch #guide-mode {
+    display: flex;
+}
+
+#guide-mode button[aria-pressed="true"] {
+    background: var(--gold);
+    color: var(--navy);
+}
+
+#touch-guide dt {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 46px;
+    padding: 6px;
+}
+
+#touch-guide svg {
+    width: 26px;
+    height: 26px;
+}
+
+#touch-guide img {
+    width: 38px;
+}
+
+.touch kbd {
+    display: none;
+}
+
+@media (max-width: 580px) {
+    #leave-tour {
+        left: auto;
+        right: calc(var(--right) + var(--edge));
+        transform: none;
+        top: auto;
+        bottom: calc(var(--bottom) + var(--foot) + 2.33 * var(--button) + 26px);
+    }
+}
+
+@media (max-height: 490px) {
+    #touch {
+        --edge: clamp(14px, 3.2vw, 36px);
+        --foot: clamp(14px, 4dvh, 30px);
+        --stick: clamp(100px, 31dvh, 132px);
+        --button: clamp(46px, 12.6dvh, 56px);
+    }
+
+    #skills {
+        bottom: calc(var(--bottom) + var(--foot) + var(--stick) + 14px);
+    }
+
+    #touch #skills button {
+        width: 46px;
+    }
+
+    #leave-tour {
+        min-height: 44px;
+        padding: 8px 14px;
+    }
+
+    .touch .ready #tools {
+        gap: 8px;
+        top: calc(var(--top) + 9px);
+        right: calc(var(--right) + 11px);
+    }
+}
+
+@media (max-width: 359px) {
+    #touch {
+        --stick: 100px;
+        --button: 46px;
+        --edge: 12px;
+    }
+
+    #skills {
+        gap: 8px;
+    }
+}

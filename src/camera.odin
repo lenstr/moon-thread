@@ -94,8 +94,12 @@ follow_camera :: proc(
 	f: ^Frame, g: ^Game, side, back: V3, swim, finale: f32, width, height: u32, time: f32,
 ) {
 	scale := .88 + .92 * swim + .19 * finale + .76 * ease(g.mount)
-	distance := min(g.radius * scale, 13.5)
-	offset := side * (0.50 + swim * 0.68) + V3{0, 0.04 + 0.95 * swim, 0}
+	// In portrait the same shoulder offset can hide the swimmer outside
+	// the view. Pull back a little and centre the boom on narrower screens.
+	narrow := clamp((1 - f32(width) / f32(height)) * 1.8, 0, 1)
+	distance := min(g.radius * scale * (1 + narrow * .27), 13.5)
+	lateral := (.50 + swim * .68) * (1 - .85 * narrow)
+	offset := side * lateral + V3{0, .04 + .95 * swim, 0}
 	shoulder := min(1, distance / 4.8 + (1 - swim) * .32)
 	aim := line_of_sight(g.player, g.player + shoulder * offset, .19)
 	facing := math.cos(g.pitch) * back + V3{0, math.sin(g.pitch), 0}
@@ -113,5 +117,5 @@ follow_camera :: proc(
 		// direction and put the eye in the clear water ahead of the wall.
 		aim = eye - facing
 	}
-	make_camera(f, eye, aim, width, height, 0.89 + 0.22 * swim, time)
+	make_camera(f, eye, aim, width, height, 0.89 + 0.22 * swim + narrow * .135, time)
 }

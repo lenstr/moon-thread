@@ -10,6 +10,7 @@
     <link rel="preload" href="Nunito.ttf" as="font" type="font/ttf" crossorigin>
     <link rel="preload" href="title.webp" as="image">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="touch.css">
     <script defer src="odin.js"></script>
     <script defer src="wgpu.js"></script>
     <script type="module" src="main.js"></script>
@@ -17,6 +18,40 @@
 <body>
     <!-- game symbols -->
     <canvas id="ocean" tabindex="-1" aria-label="Лунная нить. Плывите стрелками или WASD. Tab открывает атлас, Esc ставит игру на паузу."></canvas>
+    <section id="touch" aria-label="Сенсорное управление" hidden>
+        <div id="stick" role="group" aria-label="Плыть. У края круга Люми ускоряется">
+            <div class="stick-knob"></div>
+        </div>
+        <div id="skills">
+            <button class="round" id="ride" aria-label="Позвать манту" data-key="V" hidden>
+                <svg aria-hidden="true"><use href="#mt-manta"/></svg>
+            </button>
+            <button class="round" id="yarn" aria-label="Сменить цвет пряжи" data-key="T" hidden>
+                <svg aria-hidden="true"><use href="#mt-yarn"/></svg>
+            </button>
+        </div>
+        <div id="swim">
+            <button class="round" id="dash" aria-label="Рывок" data-key="Q">
+                <svg aria-hidden="true"><use href="#mt-bolt"/></svg>
+            </button>
+            <button class="round" id="cast" aria-label="Магия" data-key="E">
+                <img src="wand.webp" alt="" draggable="false">
+            </button>
+            <button class="round" id="rise" aria-label="Всплыть">
+                <svg aria-hidden="true"><use href="#mt-rise"/></svg>
+            </button>
+            <button class="round" id="dive" aria-label="Нырнуть">
+                <svg aria-hidden="true"><use href="#mt-dive"/></svg>
+            </button>
+        </div>
+        <button id="leave-tour" data-key="P" hidden>
+            <svg aria-hidden="true"><use href="#mt-back"/></svg>
+            К своей игре
+        </button>
+        <button id="pause-touch" class="round" data-key="ESCAPE" aria-label="Пауза" hidden>
+            <svg aria-hidden="true"><use href="#mt-pause"/></svg>
+        </button>
+    </section>
     <main id="menu">
         <div class="cover">
             <h1><img class="logo" src="title.webp" width="1634" height="963" alt="Лунная нить" draggable="false"></h1>
@@ -104,7 +139,7 @@
                 <svg aria-hidden="true"><use href="#mt-play"/></svg>
             </button>
         </div>
-        <p>Плывите сами или нажмите P, чтобы вернуться к игре.</p>
+        <p class="route-tip">Плывите сами или нажмите P, чтобы вернуться к игре.</p>
     </dialog>
     <dialog id="guide" aria-labelledby="guide-title">
         <header>
@@ -115,6 +150,20 @@
             </button>
         </header>
         <p>Плывите куда захочется. Чтобы зажечь маяк, соберите свет любых трёх мест.</p>
+        <div id="guide-mode" role="group" aria-label="Способ управления">
+            <button data-guide="touch">Касания</button>
+            <button data-guide="keyboard">Клавиши</button>
+        </div>
+        <dl id="touch-guide" hidden>
+            <div><dt>Круг слева</dt><dd>Потяните в нужную сторону. У края круга Люми плывёт быстрее.</dd></div>
+            <div><dt>Обзор</dt><dd>Ведите по воде, чтобы осмотреться. Разведите два пальца, чтобы приблизиться.</dd></div>
+            <div><dt><img src="wand.webp" alt="Палочка"></dt><dd>Ответить светом или найти путь. Можно коснуться подсказки с палочкой.</dd></div>
+            <div><dt><svg aria-label="Молния"><use href="#mt-bolt"/></svg></dt><dd>Рывок по ходу движения или взгляда.</dd></div>
+            <div><dt><svg aria-label="Вверх"><use href="#mt-rise"/></svg><svg aria-label="Вниз"><use href="#mt-dive"/></svg></dt><dd>Удерживайте стрелку, чтобы всплыть или нырнуть.</dd></div>
+            <div><dt><svg aria-label="Компас"><use href="#mt-compass"/></svg></dt><dd>Откройте атлас. Коснитесь метки, свободной воды или выберите место стрелками.</dd></div>
+            <div><dt><svg aria-label="Манта"><use href="#mt-manta"/></svg><svg aria-label="Клубок"><use href="#mt-yarn"/></svg></dt><dd>После открытия можно позвать манту и сменить цвет пряжи.</dd></div>
+            <div><dt><svg aria-label="Пауза"><use href="#mt-pause"/></svg></dt><dd>Настройки, выбор маршрута и возврат к раковине.</dd></div>
+        </dl>
         <dl id="keyboard-guide">
             <div><dt>WASD · Стрелки</dt><dd>Плыть</dd></div>
             <div><dt>Пробел · C</dt><dd>Всплыть или нырнуть</dd></div>

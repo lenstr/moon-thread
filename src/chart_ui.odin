@@ -148,17 +148,15 @@ atlas_header :: proc(s: ^Screen, g: ^Game, box: Box, compact: bool) {
 	buf: [32]u8
 	y := box.y + 32
 	title_size := f32(21) if compact else 30
-	header_space := box.w - 153
-	if g.pin != 0 {
-		header_space -= 49
-	}
-	label(s, "Лунный атлас", box.x + 18, y, title_size, PEARL, header_space)
 	close_x := box.x + box.w - 32
+	pearl_x := close_x - (105 if g.pin == 0 else 151)
+	header_space := pearl_x - box.x - 39
+	title := "Атлас" if header_space < 135 else "Лунный атлас"
+	label(s, title, box.x + 18, y, title_size, PEARL, header_space)
 	round_button(s, .Dismiss, .Close, close_x, y, 44)
 	if g.pin != 0 {
 		round_button(s, .Clear, .Pin_Off, close_x - 51, y, 44)
 	}
-	pearl_x := close_x - (105 if g.pin == 0 else 151)
 	gpu.picture(p, .Pearl, pearl_x, y, 28)
 	count := fmt.bprintf(buf[:], "%d / 36", tally(g.pearls[:]))
 	label(s, count, pearl_x + 19, y, 15, PEARL)
@@ -191,6 +189,15 @@ atlas_compact :: proc(s: ^Screen, g: ^Game, box: Box) {
 	site := LANDMARKS[g.selection-1]
 	_, lit := landmark_status(g, g.selection-1)
 	star_chain(s, cx - 44, column.y + 13, 17.6, lights(g))
+	if available >= 312 {
+		beacon := "Для маяка нужны три огня"
+		if g.beacon_lit {
+			beacon = "Маяк зажжён"
+		} else if lights(g) >= LIGHTS_NEEDED {
+			beacon = "Можно зажечь маяк"
+		}
+		label(s, beacon, cx, column.y + 40, 14, SEAFOAM, column.w - 40, true)
+	}
 	round_button(s, .Previous, .Back, column.x + 31, cy, 44)
 	round_button(s, .Next, .Next, column.x + column.w - 31, cy, 44)
 	label(s, site.title, cx, cy - 10, 18, PEARL, column.w - 120, true)
@@ -212,6 +219,10 @@ atlas_compact :: proc(s: ^Screen, g: ^Game, box: Box) {
 	plate(s, travel, 23, GOLD, PEARL)
 	gpu.picture(p, site.icon, travel.x + 29, travel.y + 23, 34)
 	label(s, "Вернуться" if lit else "Проложить путь", cx + 9, travel.y + 22, 16, INK, travel.w - 72, true)
+	if available >= 320 {
+		tip := "Коснитесь карты, чтобы поставить метку" if s.touch else "Щёлкните по карте, чтобы поставить метку"
+		label(s, tip, cx, travel.y + 70, 13, SEAFOAM, column.w - 30, true)
+	}
 	draw_gifts(s, g, column.x + 10, box.y + box.h - 36, column.w - 20)
 }
 
@@ -219,6 +230,20 @@ draw_atlas :: proc(s: ^Screen, g: ^Game) {
 	p := s.panel
 	gpu.panel_rect(p, 0, 0, s.width, s.height, {0, 8, 31, 134})
 	width, height := s.right - s.left, s.bottom - s.top
+	// A browser toolbar or a floating desktop window can leave less than
+	// one complete column. Fit the dial and its controls together.
+	fit := max(1, min(520 / height, 540 / width), 312 / width, 302 / height)
+	if fit > 1 {
+		s.width *= fit
+		s.height *= fit
+		s.left *= fit
+		s.right *= fit
+		s.top *= fit
+		s.bottom *= fit
+		width *= fit
+		height *= fit
+		p.scale /= fit
+	}
 	compact := width < 960 || height < 630 || s.touch && width < 1100
 	w := min(1112, width - (12 if compact else 76))
 	h := min(636, height - 58)

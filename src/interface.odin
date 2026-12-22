@@ -160,11 +160,18 @@ instruments :: proc(s: ^Screen, g: ^Game, frame: ^Frame) {
 	rh := f32(42) if compact else 48
 	plate(s, {right - rw, y - rh * .5, rw + 3, rh}, rh * .5)
 	gpu.picture(p, .Wave, right - rw + 20, y, 19 if compact else 23, MINT)
-	label(s, depth_text, right - rw + 34, y, 14 if compact else 18, PEARL, 46)
-	for i in 0 ..< 1 + int(frame.travel.x >= 3) {
-		x := right - (36 if compact else 52) - f32(i) * (12 if compact else 17)
+	label(s, depth_text, right - rw + 34, y, 14 if compact else 18, PEARL, 39 if compact else 46)
+	charges := 1 + int(frame.travel.x >= 3)
+	for i in 0 ..< charges {
+		x, py := right - 52 - f32(i) * 17, y
+		if compact {
+			x = right - 35
+			if charges == 2 {
+				py += -7.5 if i == 0 else 7.5
+			}
+		}
 		ink := MINT if i < int(frame.travel.y) else gpu.Ink{99, 131, 171, 210}
-		gpu.picture(p, .Bolt, x, y, 15 if compact else 21, ink)
+		gpu.picture(p, .Bolt, x, py, 15 if compact else 21, ink)
 	}
 	round_button(s, .Pause, .Pause, right, y, side)
 }

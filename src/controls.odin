@@ -6,9 +6,15 @@ Session :: struct {
 	game, manual: Game,
 	options: Options,
 	input: Input,
+	touch: Touch_Input,
 	motion: Motion,
 	lag_ticks: f64,
 	restore_demo: bool,
+}
+
+Touch_Input :: struct {
+	move: V3,
+	fast: bool,
 }
 
 Host_Action :: enum {
@@ -55,6 +61,7 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 		g.map_open = true
 		s.options.debug = 0
 		s.input = {}
+		s.touch = {}
 	case .X:
 		set_course(g, 0)
 	case .ESCAPE:
@@ -76,6 +83,7 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 		reset_dive(g, g.book)
 		notify(g, 46)
 		s.input = {}
+		s.touch = {}
 		return .Reset_Audio
 	case .F:
 		return .Fullscreen
@@ -97,6 +105,7 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 			g^ = s.manual
 		}
 		s.input = {}
+		s.touch = {}
 		return .Reset_Audio
 	}
 	return .None
@@ -110,8 +119,14 @@ advance_session :: proc(
 ) -> int {
 	g := &s.game
 	input := &s.input
-	input.move = keyboard_movement(keys) if !g.map_open else V3{}
-	input.fast = keys[Key.LSHIFT] || keys[Key.RSHIFT]
+	input.move = {}
+	if !g.map_open {
+		input.move = keyboard_movement(keys) + s.touch.move
+		for &axis in input.move {
+			axis = clamp(axis, -1, 1)
+		}
+	}
+	input.fast = s.touch.fast || keys[Key.LSHIFT] || keys[Key.RSHIFT]
 	if input.move != {} || input.action || input.dash || input.ride ||
 	   input.look != {} || input.zoom != 0 {
 		leave_demo(s)

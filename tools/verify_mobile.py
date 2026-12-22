@@ -1,0 +1,370 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = ["pillow==12.2.0", "playwright==1.66.1", "selenium==4.55.0"]
+# ///
+"""Exercise Chromium touch input and responsive layouts on the real WebGPU device."""
+
+import argparse
+import json
+import math
+from contextlib import nullcontext
+from pathlib import Path
+from typing import Any
+
+from playwright.sync_api import Page, sync_playwright
+from verify_web import browser_binary, frames, state, temporary_site, wait_for_game
+from web_checks import PLAYER_BOOK, TEST_BOOK, expect
+
+OUTPUT = Path("build/mobile-checks")
+Point = tuple[float, float]
+
+
+def snapshot(page: Page, name: str) -> None:
+    page.screenshot(path=OUTPUT / f"{name}.png", scale="css")
+
+
+def center(page: Page, selector: str) -> Point:
+    box = page.locator(selector).bounding_box()
+    if not box:
+        raise RuntimeError(f"No control {selector}")
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def check_bounds(page: Page, selector: str) -> None:
+    errors = page.locator(selector).evaluate_all(
+        """items => {
+            const issues = [];
+            const visible = items.filter(item => item.getClientRects().length);
+            for (const [index, item] of visible.entries()) {
+                const b = item.getBoundingClientRect();
+                const name = item.id || item.textContent.trim();
+                if (b.left < -1 || b.right > innerWidth + 1 ||
+                    b.top < -1 || b.bottom > innerHeight + 1) {
+                    issues.push(name + " is off screen");
+                }
+                if (b.width < 44 || b.height < 44) {
+                    issues.push(name + " is too small");
+                }
+                for (const other of visible.slice(index + 1)) {
+                    const o = other.getBoundingClientRect();
+                    if (Math.min(o.right, b.right) - Math.max(o.left, b.left) > 1 &&
+                        Math.min(o.bottom, b.bottom) - Math.max(o.top, b.top) > 1) {
+                        issues.push(name + " overlaps " + other.id);
+                    }
+                }
+            }
+            return issues;
+        }"""
+    )
+    expect(not errors, str(errors))
+
+
+def resize(page: Page, w: int, h: int) -> None:
+    page.set_viewport_size({"width": w, "height": h})
+    page.wait_for_function(
+        """([w, h]) => {
+            const ocean = document.querySelector("#ocean");
+            return innerWidth === w && innerHeight === h &&
+                Math.abs(ocean.width - ocean.height * w / h) < 2;
+        }""",
+        arg=[w, h],
+    )
+    frames(page, 4)
+    pixels = page.evaluate("ocean.width * ocean.height")
+    expect(pixels <= 1536 * 1024 + 2048, "Unexpected mobile framebuffer allocation")
+
+
+def check_layouts(page: Page) -> None:
+    for w, h in [
+        (320, 568),
+        (568, 320),
+        (390, 844),
+        (844, 390),
+        (768, 1024),
+        (1024, 768),
+    ]:
+        resize(page, w, h)
+        snapshot(page, f"title-{w}")
+        check_bounds(page, "#menu button")
+    resize(page, 390, 844)
+    page.tap("#help")
+    expect(page.is_visible("#touch-guide"), "Expected the touch guide")
+    snapshot(page, "touch-guide")
+    page.tap('[data-guide="keyboard"]')
+    expect(page.is_visible("#keyboard-guide"), "Could not switch to keyboard help")
+    page.tap('[data-guide="touch"]')
+    page.tap("#close")
+    page.tap("#play")
+    page.wait_for_function(
+        "moonCheck.state().tick >= 72 && moonCheck.audio().state === 'running'"
+    )
+    page.wait_for_selector("#touch")
+    check_bounds(page, "#touch button, #stick")
+    snapshot(page, "first-dive")
+
+
+class Fingers:
+    """Use native touch events, including cancellation of an entire gesture."""
+
+    def __init__(self, page: Page) -> None:
+        self.cdp = page.context.new_cdp_session(page)
+
+    def send(self, kind: str, *points: Point) -> None:
+        self.cdp.send(
+            "Input.dispatchTouchEvent",
+            {
+                "type": "touch" + kind,
+                "touchPoints": [
+                    {"x": x, "y": y, "id": i + 1, "force": 0.6}
+                    for i, (x, y) in enumerate(points)
+                ],
+            },
+        )
+
+
+def ticks(page: Page, amount: int) -> None:
+    page.wait_for_function(
+        "target => moonCheck.state().tick >= target",
+        arg=state(page)["tick"] + amount,
+    )
+
+
+def check_gestures(page: Page) -> None:
+    fingers = Fingers(page)
+    page.touchscreen.tap(194, 86)
+    page.wait_for_function("moonCheck.state().phase === 'Swim'")
+    page.wait_for_function("moonCheck.audio().rms > 0.0001")
+    x, y = center(page, "#stick")
+    up = center(page, "#rise")
+    stick = x, y - 53
+    before = state(page)
+    fingers.send("Start", (x, y))
+    fingers.send("Move", stick)
+    fingers.send("Start", stick, up)
+    fingers.send("Start", stick, up, (136, 291))
+    fingers.send("Move", stick, up, (197, 308))
+    ticks(page, 20)
+    snapshot(page, "three-fingers")
+    moving = state(page)
+    expect(moving["position"][2] < before["position"][2] - 0.5, "No forward movement")
+    expect(moving["position"][1] > before["position"][1] + 0.5, "No ascent")
+    expect(moving["yaw"] < -0.3, "Simultaneous camera drag failed")
+    expect(page.is_visible("#stick.fast"), "Did not accelerate at the edge")
+    fingers.send("Cancel")
+    ticks(page, 52)
+    rest = state(page)
+    ticks(page, 10)
+    drift = math.dist(rest["position"], state(page)["position"])
+    expect(drift < 0.02 and not page.is_visible("#stick.fast"), f"Stick drift {drift}")
+    fingers.send("Start", center(page, "#dive"))
+    ticks(page, 28)
+    fingers.send("End")
+    expect(state(page)["position"][1] < rest["position"][1] - 1, "Could not dive")
+    fingers.send("Start", (160, 310), (220, 310))
+    fingers.send("Move", (128, 310), (256, 310))
+    fingers.send("End")
+    ticks(page, 4)
+    expect(state(page)["zoom"] < rest["zoom"] - 0.5, "Pinch did not zoom")
+    page.tap("#cast")
+    ticks(page, 4)
+    expect(state(page)["sonar"] > 0, "Magic did not send a pulse")
+    page.tap("#dash")
+    page.wait_for_function("moonCheck.state().dash > 0")
+    ticks(page, 35)
+    snapshot(page, "swim")
+
+
+def check_atlas(page: Page) -> None:
+    tap = page.touchscreen.tap
+    tap(32, 32)
+    page.wait_for_function("moonCheck.state().map_open")
+    page.wait_for_selector("#touch", state="hidden")
+    frames(page, 4)
+    snapshot(page, "atlas")
+    idle = state(page)
+    frames(page, 12)
+    expect(idle == state(page), "Mobile atlas kept drawing frames")
+    tap(352, 546)
+    frames(page, 3)
+    expect(state(page)["selection"] == 1, "Could not cycle the compact map")
+    tap(195, 650)
+    frames(page, 3)
+    expect(not state(page)["map_open"] and state(page)["pin"] == 1, "No course")
+    tap(32, 32)
+    frames(page, 4)
+    resize(page, 320, 568)
+    snapshot(page, "atlas-320")
+    resize(page, 568, 320)
+    snapshot(page, "atlas-568")
+    resize(page, 844, 390)
+    expect(state(page)["map_open"], "Rotation closed the atlas")
+    snapshot(page, "atlas-wide")
+    tap(755, 38)
+    frames(page, 4)
+    expect(
+        not state(page)["map_open"] and state(page)["pin"] == 0, "Could not remove pin"
+    )
+    tap(32, 32)
+    frames(page, 4)
+    tap(170, 140)
+    frames(page, 4)
+    expect(state(page)["pin"] == 8, "No custom waypoint on a touch screen")
+    snapshot(page, "course")
+
+
+def check_mobile_menus(page: Page) -> None:
+    page.touchscreen.tap(812, 32)
+    page.wait_for_selector("#play")
+    check_bounds(page, "#menu button")
+    page.wait_for_function("moonCheck.audio().state === 'suspended'")
+    snapshot(page, "pause-wide")
+    resize(page, 320, 568)
+    check_bounds(page, "#menu button")
+    snapshot(page, "pause-320")
+    page.tap("#hints")
+    page.tap("#play")
+    page.wait_for_selector("#pause-touch")
+    page.tap("#pause-touch")
+    page.tap("#hints")
+    page.tap("#tours")
+    page.tap('[data-route="wander"]')
+    page.wait_for_selector("#leave-tour")
+    check_bounds(page, "#stick, #touch button")
+    page.wait_for_function("moonCheck.state().wander && moonCheck.state().tick > 100")
+    snapshot(page, "wander-320")
+    page.tap("#leave-tour")
+    ticks(page, 5)
+    expect(not state(page)["replay"] and state(page)["pin"] == 8, "Lost manual dive")
+
+
+def check_unlocks(page: Page) -> None:
+    # The disposable check journal provides earned skills without requiring
+    # someone to swim the entire outer world for every orientation.
+    earned = {"manta_bond": True, "dyes": [True, False, False, False]}
+    page.evaluate(
+        "([key,value]) => localStorage.setItem(key, value)",
+        [TEST_BOOK, json.dumps(earned)],
+    )
+    page.reload()
+    wait_for_game(page)
+    page.tap("#play")
+    page.wait_for_selector("#ride")
+    page.tap("#ride")
+    page.wait_for_function("moonCheck.state().riding")
+    page.tap("#yarn")
+    page.wait_for_function("moonCheck.state().color === 1")
+    check_bounds(page, "#stick, #touch button")
+    snapshot(page, "skills")
+    resize(page, 667, 375)
+    check_bounds(page, "#stick, #touch button")
+    snapshot(page, "skills-wide")
+    page.tap("#ride")
+    page.wait_for_function("!moonCheck.state().riding")
+    page.reload()
+    wait_for_game(page)
+    expect(state(page)["color"] == 1 and state(page)["manta"], "Lost unlocked skills")
+
+
+def check_insets(page: Page) -> None:
+    resize(page, 844, 390)
+    page.add_style_tag(content=":root { --left: 52px; --right: 52px; --bottom: 21px; }")
+    page.evaluate("dispatchEvent(new Event('resize'))")
+    frames(page, 4)
+    check_bounds(page, "#menu button")
+    snapshot(page, "title-insets")
+    page.tap("#play")
+    page.wait_for_selector("#touch")
+    check_bounds(page, "#stick, #touch button")
+    snapshot(page, "skills-insets")
+    page.touchscreen.tap(84, 32)
+    page.wait_for_function("moonCheck.state().map_open")
+    frames(page, 3)
+    snapshot(page, "atlas-insets")
+    page.touchscreen.tap(754, 38)
+    page.wait_for_function("!moonCheck.state().map_open")
+    page.wait_for_selector("#stick")
+    finger = Fingers(page)
+    x, y = center(page, "#stick")
+    finger.send("Start", (x, y))
+    finger.send("Move", (x, y - 51))
+    page.wait_for_selector("#stick.fast")
+    resize(page, 390, 844)
+    expect(
+        not page.is_visible("#stick.fast"), "Pointer retained after orientation change"
+    )
+    finger.send("Cancel")
+    page.add_style_tag(
+        content=":root { --left: 0px; --right: 0px; --bottom: 34px; --top: 47px; }"
+    )
+    page.evaluate("dispatchEvent(new Event('resize'))")
+    frames(page, 4)
+    snapshot(page, "portrait-insets")
+    page.touchscreen.tap(358, 79)
+    page.wait_for_selector("#play")
+
+
+def run(url: str) -> None:
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=browser_binary(pw), args=["--mute-audio"], headless=True
+        )
+        page = browser.new_page(
+            viewport={"width": 390, "height": 844},
+            has_touch=True,
+            is_mobile=True,
+            device_scale_factor=3,
+        )
+        page.set_default_timeout(10000)
+        errors: list[str] = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on(
+            "console",
+            lambda msg: errors.append(msg.text) if msg.type == "error" else None,
+        )
+        try:
+            page.goto(url, timeout=60000)
+            wait_for_game(page)
+            memory = page.evaluate("moonCheck.memory()")
+            check_layouts(page)
+            check_gestures(page)
+            check_atlas(page)
+            check_mobile_menus(page)
+            check_unlocks(page)
+            check_insets(page)
+            expect(page.evaluate("moonCheck.memory()") == memory, "Wasm heap grew")
+            expect(
+                page.evaluate("key => !localStorage.getItem(key)", PLAYER_BOOK),
+                "Player book modified",
+            )
+            expect(not errors, str(errors))
+            summary: dict[str, Any] = {
+                "browser": browser.version,
+                "ready_ms": page.evaluate("moonCheck.readyMs"),
+                "memory": memory,
+                "dpr": page.evaluate("devicePixelRatio"),
+            }
+            print("Touch checks passed", json.dumps(summary), flush=True)
+            (OUTPUT / "report.json").write_text(json.dumps(summary, indent=2) + "\n")
+        except Exception:
+            snapshot(page, "failure")
+            print(errors)
+            raise
+        finally:
+            browser.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--url", help="Check a published game in a disposable browser profile"
+    )
+    args = parser.parse_args()
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    site = nullcontext(args.url + "?verify") if args.url else temporary_site()
+    with site as url:
+        run(url)
+
+
+if __name__ == "__main__":
+    main()

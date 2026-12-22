@@ -92,6 +92,23 @@ moon_press :: proc "c" (code: int, shift, alt: bool) -> int {
 }
 
 @(export)
+moon_touch :: proc "c" (x, z, lift: f32, fast: bool) {
+	if !web.game.map_open {
+		web.touch = {move = {x, lift, z}, fast = fast}
+	}
+}
+
+@(export)
+moon_viewport :: proc "c" (width, height, top, right, bottom, left: f32, touch: bool) {
+	web.options.viewport = {
+		touch = touch,
+		width = width,
+		height = height,
+		insets = {top, right, bottom, left},
+	}
+}
+
+@(export)
 moon_look :: proc "c" (dx, dy, zoom: f32) {
 	if !web.game.map_open {
 		web.input.look += [2]f32{-dx, dy} * .004
@@ -119,6 +136,7 @@ moon_click :: proc "c" (x, y, width, height: f32) -> int {
 moon_blur :: proc "c" () {
 	web.keys = {}
 	web.input = {}
+	web.touch = {}
 	web.motion.valid = false
 	web.lag_ticks = 0
 	web.scratch.metrics.last_frame = 0
