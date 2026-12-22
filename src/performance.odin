@@ -122,6 +122,9 @@ scene_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
 		if cell.terrain.count > 0 {
 			stats.tiles += 1
 			stats.draws += 1
+			if cell.cutaway && 0 < cell.foliage_count && cell.foliage_count < cell.terrain.count {
+				stats.draws += 1
+			}
 			stats.triangles += int(cell.terrain.count / 3)
 		}
 		if cell.near {

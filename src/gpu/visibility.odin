@@ -19,6 +19,7 @@ Range :: struct {
 Cell :: struct {
 	low, high: Vec3,
 	terrain: Range,
+	foliage_count: u32,
 	plants: [SPECIES]Range,
 	view, sun, near, cutaway: bool,
 }
@@ -36,7 +37,7 @@ Geometry :: struct {
 	indices, opaque_count: u32,
 	fish_first_index, fish_index_count, fish_instances: u32,
 }
-#assert(size_of(Cell) == 84)
+#assert(size_of(Cell) == 88)
 #assert(size_of(Geometry) == CELL_COUNT * size_of(Cell) + SPECIES * size_of(Range) + 24)
 
 cell_for :: proc(p: Vec3) -> int {
@@ -52,8 +53,9 @@ extend :: proc(c: ^Cell, p: Vec3) {
 	}
 }
 
-// Two linear passes at load time. Keep every triangle intact, extending
-// the bounding box even for long bridges that cross several cell borders.
+// Put foliage at the end of each tile. Distant tiles and the shadow pass
+// still use one range. Near the camera, only the leaves need a fragment kill.
+// Classify a triangle by its first vertex, as for the flat material in WGSL.
 partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
 	world.terrain_count = u32(len(indices))
 	for &cell in world.cells {
@@ -61,29 +63,45 @@ partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
 		cell.high = -cell.low
 	}
 	for i := 0; i < len(indices); i += 3 {
-		p := vertices[indices[i]].position
-		cell := &world.cells[cell_for(p)]
+		v := &vertices[indices[i]]
+		cell := &world.cells[cell_for(v.position)]
 		cell.terrain.count += 3
-		extend(cell, p)
+		if v.data.x == 10 {
+			cell.foliage_count += 3
+		}
+		// Bridges can cross several tile borders.
+		extend(cell, v.position)
 		extend(cell, vertices[indices[i+1]].position)
 		extend(cell, vertices[indices[i+2]].position)
 	}
 	offset: u32
-	write: [CELL_COUNT]u32
+	write, leaves: [CELL_COUNT]u32
 	for &cell, i in world.cells {
 		cell.terrain.first = offset
 		write[i] = offset
 		offset += cell.terrain.count
+		leaves[i] = offset - cell.foliage_count
 	}
 	sorted := make([]u32, len(indices))
 	defer delete(sorted)
 	for i := 0; i < len(indices); i += 3 {
-		p := vertices[indices[i]].position
-		cursor := &write[cell_for(p)]
+		v := &vertices[indices[i]]
+		cell := cell_for(v.position)
+		cursor := &leaves[cell] if v.data.x == 10 else &write[cell]
 		copy(sorted[cursor^:][:3], indices[i:i+3])
 		cursor^ += 3
 	}
 	copy(indices, sorted)
+}
+
+terrain_span :: proc(cell: ^Cell, cutaway: bool) -> Range {
+	span := cell.terrain
+	foliage := cell.foliage_count if cell.cutaway else 0
+	span.count -= foliage
+	if cutaway {
+		return {span.first + span.count, foliage}
+	}
+	return span
 }
 
 register_plants :: proc(world: ^Landscape, counts: [SPECIES]u32, plants: []Vec4) -> bool {
@@ -160,13 +178,14 @@ prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3) {
 
 draw_landscape :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow: bool, cutaway := false) {
 	for &cell in r.world.cells {
-		if !(cell.sun if shadow else cell.view && cell.cutaway == cutaway) {
+		if !(cell.sun if shadow else cell.view) || (cutaway && !cell.cutaway) {
 			continue
 		}
-		if cell.terrain.count > 0 {
-			w.RenderPassEncoderDrawIndexed(pass, cell.terrain.count, 1, cell.terrain.first, 0, 0)
+		terrain := cell.terrain if shadow else terrain_span(&cell, cutaway)
+		if terrain.count > 0 {
+			w.RenderPassEncoderDrawIndexed(pass, terrain.count, 1, terrain.first, 0, 0)
 		}
-		if !cell.near {
+		if !cell.near || (!shadow && cell.cutaway != cutaway) {
 			continue
 		}
 		for span, i in cell.plants {

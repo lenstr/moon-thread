@@ -112,6 +112,8 @@ make_scene_pipeline :: proc(
 	}
 	if phase == .Nearby {
 		fragment.entryPoint = "fs_nearby"
+	} else if phase == .Translucent {
+		fragment.entryPoint = "fs_translucent"
 	}
 	labels := [Scene_Phase]string{
 		.Opaque = "Opaque",

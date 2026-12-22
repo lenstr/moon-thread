@@ -758,8 +758,8 @@ struct MaterialDetail {
 }
 
 // WebGPU requires the whole fragment quad to reach every derivative.
-// Take the gradients before the sky, sprites and cutaway foliage branch.
-// Only textured materials need a texture fetch.
+// Only opaque surfaces carry knit, basalt and sand textures. Take the
+// gradients before branching on the sky in the opaque pass.
 fn material_detail(v: Surface) -> MaterialDetail {
     let material = round(v.data.x);
     let dx = dpdx(v.p);
@@ -794,21 +794,19 @@ fn material_detail(v: Surface) -> MaterialDetail {
     return MaterialDetail(color, perturb);
 }
 
+fn facing_normal(v: Surface, view: vec3f) -> vec3f {
+    let n = normalize(v.n);
+    return select(n, -n, dot(n, view) < 0.);
+}
+
 fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let id = round(v.data.w);
     let material = round(v.data.x);
     let p = v.p;
     let t = f.eye_time.w;
     let albedo = pow(max(v.tint.rgb, vec3f(0)), vec3f(2.2)) * detail.color;
-    var n = normalize(v.n);
-    if (dot(n, view) < 0.) {
-        n = -n;
-    }
-    if (material == 6) {
-        return shade_jelly(v, view, dist, normalize(n), albedo);
-    }
     let strength = select(1.1, 2.4, material == 4);
-    n = normalize(n - detail.perturb * strength);
+    let n = normalize(facing_normal(v, view) - detail.perturb * strength);
 
     let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA;
     let shadow = visibility(p,n);
@@ -931,9 +929,6 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
 @fragment
 fn fs_main(v: Surface) -> @location(0) vec4f {
     let detail = material_detail(v);
-    if (v.data.x==20) {
-        return vec4f(pow(v.tint.rgb, vec3f(2.2)),v.tint.a);
-    }
     if (round(v.data.x) == 11) {
         if (f.state.x > 0) {
             return vec4f(0, 0, 0, 1);
@@ -954,29 +949,41 @@ fn fs_main(v: Surface) -> @location(0) vec4f {
         }
         return vec4f(sky, 1.);
     }
-    let d = distance(f.eye_time.xyz,v.p);
-    if (v.data.x>=12) {
-        return plankton(v,d);
-    }
+    let d = distance(f.eye_time.xyz, v.p);
     return shade(v, normalize(f.eye_time.xyz - v.p), d, detail);
 }
 
-// Only the closest cells need a fragment kill. Keep the opaque terrain,
-// actors and schools eligible for early depth rejection.
+const PLAIN = MaterialDetail(vec3f(1.), vec3f(0.));
+
+// Only foliage and instanced plants reach this entry point. Keep the
+// fragment kill out of the pipeline that computes texture gradients.
 @fragment
 fn fs_nearby(v: Surface) -> @location(0) vec4f {
-    let detail = material_detail(v);
-    let d = distance(f.eye_time.xyz,v.p);
-    // Part the nearest leaves and hanging petals along the shoulder camera.
-    if (v.data.x == 10. || v.data.w > FISH) {
-        let ray = f.hero.xyz - f.eye_time.xyz;
-        let u = clamp(dot(v.p - f.eye_time.xyz, ray) / max(.01, dot(ray, ray)), 0., 1.);
-        let offset = length(v.p - f.eye_time.xyz - u * ray);
-        let cut = 1. - smoothstep(.6, 1.15, offset);
-        let fade = (1. - smoothstep(.71, 1., u)) * cut;
-        if (d < .32 || fade > hash12(floor(v.clip.xy))) {
-            discard;
-        }
+    let d = distance(f.eye_time.xyz, v.p);
+    let ray = f.hero.xyz - f.eye_time.xyz;
+    let u = clamp(dot(v.p - f.eye_time.xyz, ray) / max(.01, dot(ray, ray)), 0., 1.);
+    let offset = length(v.p - f.eye_time.xyz - u * ray);
+    let cut = 1. - smoothstep(.6, 1.15, offset);
+    let fade = (1. - smoothstep(.71, 1., u)) * cut;
+    if (d < .32 || fade > hash12(floor(v.clip.xy))) {
+        discard;
     }
-    return shade(v, normalize(f.eye_time.xyz - v.p), d, detail);
+    return shade(v, normalize(f.eye_time.xyz - v.p), d, PLAIN);
+}
+
+@fragment
+fn fs_translucent(v: Surface) -> @location(0) vec4f {
+    if (v.data.x == 20) {
+        return vec4f(pow(v.tint.rgb, vec3f(2.2)), v.tint.a);
+    }
+    let d = distance(f.eye_time.xyz, v.p);
+    if (v.data.x >= 12) {
+        return plankton(v, d);
+    }
+    let view = normalize(f.eye_time.xyz - v.p);
+    if (round(v.data.x) == 6) {
+        let albedo = pow(max(v.tint.rgb, vec3f(0)), vec3f(2.2));
+        return shade_jelly(v, view, d, normalize(facing_normal(v, view)), albedo);
+    }
+    return shade(v, view, d, PLAIN);
 }

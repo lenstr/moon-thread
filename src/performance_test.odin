@@ -67,4 +67,9 @@ scene_stats_include_only_submitted_geometry_and_instances :: proc(t: ^testing.T)
 	stats := scene_stats(&r)
 	testing.expect(t, stats.draws == 6 && stats.triangles == 54)
 	testing.expect(t, stats.plants == 3 && stats.tiles == 2)
+	r.world.cells[0].foliage_count = 3
+	stats = scene_stats(&r)
+	testing.expect(t, stats.draws == 7 && stats.triangles == 54 && stats.tiles == 2)
+	r.world.cells[0].foliage_count = 6
+	testing.expect(t, scene_stats(&r).draws == 6)
 }
