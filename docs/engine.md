@@ -206,13 +206,16 @@ HTTP. При выпуске новой версии неизменившиеся
 
 BuildKit сохраняет слои инструментов в кэше GitHub Actions. На каждом
 запуске этап `game` без доступа к сети выполняет `mise run test` и
-`mise run pages`. Из контейнера в `build/pages` копируется только сайт.
-Образ в реестр не отправляется. На компьютере с Docker Buildx повторить
-сборку можно в отдельный пустой каталог.
+`mise run pages`. BuildKit экспортирует сайт в `build/pages`, а сведения
+о сборке оставляет на уровень выше. Перед загрузкой артефакта
+[проверка пакета](../tools/check_pages.py) сверяет список файлов и SHA-256
+с манифестом автономной версии. Образ в реестр не отправляется.
+Локально для экспорта используйте отдельный пустой каталог.
 
 ```sh
 docker buildx build --platform linux/amd64 --no-cache-filter game \
     --output type=local,dest=build/pages-linux .
+uv run --script tools/check_pages.py build/pages-linux/pages
 ```
 
 Для проверки перед публикацией запустите **Deploy to GitHub Pages** →

@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
+from check_pages import check_site, release
 from pages import PAGES, RELEASE_MARKER, seal
 from playwright.sync_api import BrowserContext, Page, sync_playwright
 from verify_web import (
@@ -36,15 +37,6 @@ from web_checks import PLAYER_BOOK, TEST_BOOK, expect
 OUTPUT = Path("build/pwa-checks")
 BASE = "/moon-thread/"
 INTERRUPT_AT = 1024 * 1024 + 211
-
-
-def release(root: Path) -> str:
-    match = re.search(
-        r'name="moon-release" content="([a-f0-9]+)"', (root / "index.html").read_text()
-    )
-    if not match:
-        raise RuntimeError("Missing HTML release marker")
-    return match[1]
 
 
 def next_build(destination: Path) -> str:
@@ -500,7 +492,7 @@ def check_browser(url: str, rollout: Rollout | None = None) -> None:
 
 
 def check_artifact(root: Path) -> None:
-    print(f"Checking Pages artifact {release(root)} in {root}", flush=True)
+    check_site(root)
     rollout = Rollout()
     rollout.site = root
     with local_site(rollout) as url:

@@ -28,11 +28,14 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
-          outputs: type=local,dest=build/pages
+          outputs: type=local,dest=build
+          provenance: mode=min
           cache-from: type=gha,scope=moon-thread-amd64
           cache-to: type=gha,scope=moon-thread-amd64,mode=max
           # Reuse the toolchain but always run the CPU tests and package the game.
           no-cache-filters: game
+      - name: Verify the exported site against the offline manifest
+        run: python3 tools/check_pages.py build/pages
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: build/pages

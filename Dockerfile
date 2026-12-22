@@ -60,4 +60,5 @@ RUN --network=none \
     && cp -R build/pages /site
 
 FROM scratch AS site
-COPY --from=game /site/ /
+# BuildKit writes provenance at the export root, outside the public directory.
+COPY --from=game /site/ /pages/
