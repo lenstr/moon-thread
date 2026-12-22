@@ -52,12 +52,51 @@ function checkAsset(ok, name) {
     }
 }
 
+// Fetch integrity buffers the entire response, including the largest mesh.
+// Split only the verification work. Each file still uses one HTTP request
+// and only checked bytes can reach the gzip decoder or the graphics device.
+function checkedBlocks(name, entry, advance) {
+    const { blocks, block_bytes: size, download } = entry;
+    checkAsset(size > 0 && size <= 1024 * 1024 && blocks.length === Math.ceil(download / size), name);
+    let remaining = download;
+    let index = 0;
+    let block = new Uint8Array(Math.min(size, remaining));
+    let offset = 0;
+    return new TransformStream({
+        async transform(bytes, controller) {
+            checkAsset(bytes.byteLength <= remaining, name);
+            advance(bytes.byteLength);
+            let start = 0;
+            while (start < bytes.length) {
+                const count = Math.min(block.length - offset, bytes.length - start);
+                block.set(bytes.subarray(start, start + count), offset);
+                start += count;
+                offset += count;
+                remaining -= count;
+                if (offset === block.length) {
+                    const digest = await crypto.subtle.digest("SHA-256", block);
+                    const encoded = btoa(String.fromCharCode(...new Uint8Array(digest)));
+                    checkAsset(encoded === blocks[index], name);
+                    controller.enqueue(block);
+                    index++;
+                    block = new Uint8Array(Math.min(size, remaining));
+                    offset = 0;
+                }
+            }
+        },
+        flush() {
+            checkAsset(remaining === 0 && index === blocks.length, name);
+        },
+    });
+}
+
 class Resources {
     constructor(manifest, progress) {
         this.manifest = manifest;
         this.progress = progress;
         this.total = Object.values(manifest).reduce((sum, entry) => sum + entry.download, 0);
         this.loaded = 0;
+        this.progressFrame = 0;
     }
 
     async stream(name) {
@@ -66,9 +105,16 @@ class Resources {
         const version = encodeURIComponent(entry.integrity.slice(7, 23));
         try {
             const url = entry.url ?? `assets/${name}.gz?v=${version}`;
-            const response = await fetch(url, { integrity: entry.integrity });
+            const options = entry.blocks ? {} : { integrity: entry.integrity };
+            const response = await fetch(url, options);
             checkAsset(response.ok && response.body, name);
-            return response.body.pipeThrough(new DecompressionStream("gzip"));
+            let stream = response.body;
+            if (entry.blocks) {
+                stream = stream.pipeThrough(checkedBlocks(name, entry, bytes => this.advance(bytes)));
+            } else {
+                this.advance(entry.download);
+            }
+            return stream.pipeThrough(new DecompressionStream("gzip"));
         } catch (error) {
             console.error(name, error);
             checkAsset(false, name);
@@ -78,15 +124,18 @@ class Resources {
     async read(name) {
         const stream = await this.stream(name);
         const bytes = await new Response(stream).arrayBuffer();
-        const entry = this.manifest[name];
-        checkAsset(bytes.byteLength === entry.size, name);
-        this.advance(entry.download);
+        checkAsset(bytes.byteLength === this.manifest[name].size, name);
         return new Uint8Array(bytes);
     }
 
     advance(bytes) {
         this.loaded += bytes;
-        this.progress(this.loaded / this.total);
+        if (!this.progressFrame) {
+            this.progressFrame = requestAnimationFrame(() => {
+                this.progressFrame = 0;
+                this.progress(this.loaded, this.total);
+            });
+        }
     }
 
     // Decode at most one 1 MiB block into the reusable staging area. Bytes
@@ -115,7 +164,6 @@ class Resources {
                 if (buffered === block || sent + buffered === entry.size) {
                     checkAsset(game.moon_mesh(index, buffered), name);
                     sent += buffered;
-                    this.advance(entry.download * buffered / entry.size);
                     buffered = 0;
                 }
             }
@@ -131,30 +179,29 @@ function copyBytes(game, data, target = game.moon_stage) {
 }
 
 async function loadScene(game, assets, width, height) {
-    const [geometry, terrain, plants, font, ...materials] = await Promise.all([
+    // Keep Wasm memory stable while vertices are uploaded. Only the mesh
+    // stream writes to the staging buffer until the network phase finishes.
+    const capacity = assets.manifest["interface.atlas"].size;
+    checkAsset(game.moon_stage(capacity), "интерфейс");
+    const materials = [0, 1, 2].map(index => assets.read("material-" + index));
+    const [geometry, terrain, plants, atlas, textures] = await Promise.all([
         assets.read("geometry"),
         assets.read("terrain"),
         assets.read("plants"),
         assets.read("interface.atlas"),
-        assets.read("material-0"),
-        assets.read("material-1"),
-        assets.read("material-2"),
+        Promise.all(materials),
+        assets.mesh(game, "vertices", 0).then(() => assets.mesh(game, "indices", 1)),
     ]);
-    // Reserve the largest staging allocation once, then reuse it for textures,
-    // blocks of geometry, plant positions and the interface.
-    checkAsset(game.moon_stage(font.byteLength), "интерфейс");
     copyBytes(game, geometry, game.moon_geometry);
     copyBytes(game, terrain, game.moon_terrain);
-    for (const [index, data] of materials.entries()) {
+    for (const [index, data] of textures.entries()) {
         copyBytes(game, data);
         checkAsset(game.moon_material(index, data.byteLength), "материалы");
     }
-    await assets.mesh(game, "vertices", 0);
-    await assets.mesh(game, "indices", 1);
     copyBytes(game, plants);
     checkAsset(game.moon_scene(width, height, plants.byteLength), "океан");
-    copyBytes(game, font);
-    checkAsset(game.moon_font(font.byteLength), "шрифт");
+    copyBytes(game, atlas);
+    checkAsset(game.moon_font(atlas.byteLength), "интерфейс");
 }
 
 export function readString(game, pointer) {

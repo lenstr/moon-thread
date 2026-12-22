@@ -83,10 +83,26 @@ def frames(page: Page, count: int) -> None:
 
 
 def wait_for_game(page: Page) -> None:
-    page.wait_for_function(
-        "window.moonCheck || !document.querySelector('#problem').hidden",
-        timeout=45000,
-    )
+    # A slow Pages connection may need more than 45 seconds. Fail on a
+    # stalled transfer while allowing a healthy one to continue.
+    threshold = 0.01
+    while True:
+        progress = page.wait_for_function(
+            """next => {
+                if (window.moonCheck || !document.querySelector("#problem").hidden) {
+                    return "finished";
+                }
+                const value = document.querySelector("#progress").value;
+                return value >= next && value;
+            }""",
+            arg=threshold,
+            timeout=45000,
+        )
+        value = progress.json_value()
+        progress.dispose()
+        if value == "finished":
+            break
+        threshold = value + 0.01
     expect(page.is_hidden("#problem"), page.inner_text("#message"))
     page.evaluate("document.fonts.ready")
     frames(page, 3)
@@ -425,6 +441,48 @@ def check_portrait(browser: Browser, url: str) -> float:
     return error
 
 
+def check_streaming(browser: Browser, url: str) -> None:
+    """Hold the mesh between verified blocks, then corrupt a later block."""
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script("""{
+        const fetchResource = window.fetch.bind(window);
+        window.fetch = async (url, options) => {
+            const response = await fetchResource(url, options);
+            if (!String(url).startsWith("assets/vertices.")) {
+                return response;
+            }
+            const data = new Uint8Array(await response.arrayBuffer());
+            const boundary = 8 * 1024 * 1024;
+            return new Response(new ReadableStream({
+                start(controller) {
+                    window.sendMesh = () => controller.enqueue(data.subarray(0, boundary));
+                    window.corruptMesh = () => {
+                        data[boundary + 13] ^= 1;
+                        controller.enqueue(data.subarray(boundary, boundary + 1024 * 1024));
+                        controller.close();
+                    };
+                },
+            }));
+        };
+    }""")
+    page.goto(url)
+    page.wait_for_function("window.sendMesh !== undefined")
+    frames(page, 8)
+    value = page.locator("#progress").evaluate("bar => bar.value")
+    page.evaluate("window.sendMesh()")
+    page.wait_for_function(
+        "before => document.querySelector('#progress').value > before + 0.08",
+        arg=value,
+    )
+    expect(page.is_hidden("#play"), "Game started with a partial mesh")
+    expect("МиБ" in page.inner_text("#percent"), "Missing progress in bytes")
+    page.screenshot(path=OUTPUT / "partial-download.png")
+    page.evaluate("window.corruptMesh()")
+    page.wait_for_selector("#problem")
+    expect("vertices" in page.inner_text("#message"), "Missed a corrupt mesh block")
+    page.close()
+
+
 def check_failure_modes(browser: Browser, url: str) -> None:
     page = browser.new_page()
     page.add_init_script("Object.defineProperty(navigator, 'gpu', {value: undefined})")
@@ -537,6 +595,8 @@ def check_game(
     page.close()
     scenes["portrait"] = check_portrait(browser, url)
     check_failure_modes(browser, url)
+    if url.startswith("http://127.0.0.1:"):
+        check_streaming(browser, url)
     return report
 
 

@@ -10,6 +10,7 @@ import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 from prepare import install
 
@@ -27,18 +28,41 @@ SCENE = (
 )
 
 
-def package(path: Path) -> tuple[str, dict[str, int | str]]:
+# Independently verify downloaded bytes before sending them to gzip.
+# No extra HTTP requests and at most one partial block per active stream.
+BLOCK_BYTES = 512 * 1024
+
+
+class Asset(TypedDict):
+    size: int
+    download: int
+    integrity: str
+    block_bytes: NotRequired[int]
+    blocks: NotRequired[list[str]]
+
+
+def sha256(data: bytes) -> str:
+    return base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+
+
+def package(path: Path) -> tuple[str, Asset]:
     data = path.read_bytes()
     if not data:
         raise ValueError(f"Empty resource: {path}")
     compressed = gzip.compress(data, compresslevel=6, mtime=0)
-    digest = base64.b64encode(hashlib.sha256(compressed).digest()).decode("ascii")
     install(WEB / "assets" / f"{path.name}.gz", compressed)
-    return path.name, {
+    entry: Asset = {
         "size": len(data),
         "download": len(compressed),
-        "integrity": f"sha256-{digest}",
+        "integrity": "sha256-" + sha256(compressed),
     }
+    if len(compressed) > BLOCK_BYTES:
+        entry["block_bytes"] = BLOCK_BYTES
+        entry["blocks"] = [
+            sha256(compressed[start : start + BLOCK_BYTES])
+            for start in range(0, len(compressed), BLOCK_BYTES)
+        ]
+    return path.name, entry
 
 
 def main() -> None:

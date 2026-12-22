@@ -78,10 +78,17 @@ function fail(error) {
         : "Не удалось открыть океан. Проверьте загрузку ресурсов и поддержку WebGPU в браузере.";
 }
 
-function updateLoading(fraction) {
+function updateLoading(loaded, total) {
+    const fraction = Math.min(1, loaded / total);
     progress.value = fraction;
-    percent.textContent = Math.floor(progress.position * 100) + "%";
-    stage.textContent = fraction < .6 ? "Собираем риф…" : "Зажигаем звёзды…";
+    const mib = (loaded / 1048576).toFixed(1).replace(".", ",");
+    const amount = loaded < 1048576 ? Math.round(loaded / 1024) + " КиБ" : mib + " МиБ";
+    percent.textContent = amount + " · " + Math.floor(fraction * 100) + "%";
+    if (loaded === total) {
+        stage.textContent = "Открываем океан…";
+    } else {
+        stage.textContent = fraction < .6 ? "Собираем риф…" : "Зажигаем звёзды…";
+    }
 }
 
 function savePicture() {

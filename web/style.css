@@ -186,8 +186,12 @@ h1 {
 
 #loading div {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     margin-top: 9px;
+    column-gap: 10px;
+    row-gap: 4px;
+    font-size: clamp(.87rem, 3.7vw, 1rem);
 }
 
 #percent {

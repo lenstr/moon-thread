@@ -40,11 +40,21 @@ def open_firefox() -> WebDriver:
 
 
 def wait_for_game(driver: WebDriver) -> None:
-    WebDriverWait(driver, 45).until(
-        lambda d: d.execute_script(
-            "return Boolean(window.moonCheck) || !document.querySelector('#problem').hidden"
+    threshold = 0.01
+    while True:
+        progress = WebDriverWait(driver, 45).until(
+            lambda d, step=threshold: d.execute_script(
+                """if (window.moonCheck || !document.querySelector("#problem").hidden) {
+                    return "finished";
+                }
+                const value = document.querySelector("#progress").value;
+                return value >= arguments[0] && value;""",
+                step,
+            )
         )
-    )
+        if progress == "finished":
+            break
+        threshold = progress + 0.01
     expect(
         driver.execute_script("return Boolean(window.moonCheck)"),
         driver.find_element(By.ID, "message").text,
