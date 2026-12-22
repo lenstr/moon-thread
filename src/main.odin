@@ -47,6 +47,14 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			opt.replay, opt.wander = true, true
 		case "--map":
 			opt.show_map = true
+		case "--title":
+			change_menu(&opt.menu, .Title)
+		case "--pause":
+			change_menu(&opt.menu, .Pause)
+		case "--guide":
+			change_menu(&opt.menu, .Guide)
+		case "--routes":
+			change_menu(&opt.menu, .Routes)
 		case "--trace":
 			opt.trace = true
 		case "--stats":
@@ -247,12 +255,17 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 	g.map_open = opt.show_map
 	session.manual = g^
 	session.restore_demo = persistent
+	if persistent && !g.map_open && opt.menu.page == .Dive {
+		open_menu(&session, .Title)
+	}
 	mixer: Mixer
 	defer stop_sound(&mixer)
 	sound := !opt.silence && start_sound(&mixer)
 	if !sound && !opt.silence {
 		fmt.eprintln("No audio device or missing WAV file:", sdl.GetError())
 	}
+	audio_running := sound
+	opt.menu.muted = !sound
 	timer := open_frame_timer()
 	defer close_frame_timer(timer)
 	start := sdl.GetTicksNS()
@@ -267,16 +280,16 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			elapsed, f64(r.presented) / max(elapsed, 1e-9),
 		)
 	}
-	input := &session.input
 	grab := false
-	fullscreen := false
 	redraw: Window_Redraw
 	for i := 1; ; i += 1 {
 		was_on_map := g.map_open
+		was_in_menu := opt.menu.page != .Dive
 		if redraw.idle {
 			// Waiting with a nil event leaves the first input in the queue.
 			// A running mixer needs to refill its three 23 ms blocks.
-			timeout := i32(20) if sound || !was_on_map || opt.window_frames > 0 else i32(250)
+			short_wait := audio_running || !was_on_map && !was_in_menu || opt.window_frames > 0
+			timeout := i32(20) if short_wait else i32(250)
 			_ = sdl.WaitEventTimeout(nil, timeout)
 		}
 		wait_for_frame(timer, clock.next_frame)
@@ -290,74 +303,77 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			     .DISPLAY_CURRENT_MODE_CHANGED, .DISPLAY_DESKTOP_MODE_CHANGED,
 			     .WINDOW_ENTER_FULLSCREEN, .WINDOW_LEAVE_FULLSCREEN, .WINDOW_RESTORED:
 				clock.next_query = 0
+				opt.menu.fullscreen = .FULLSCREEN in sdl.GetWindowFlags(r.window)
 				redraw = {}
 			case .WINDOW_SHOWN, .WINDOW_EXPOSED, .WINDOW_RESIZED, .WINDOW_PIXEL_SIZE_CHANGED,
 			     .WINDOW_METAL_VIEW_RESIZED, .WINDOW_MAXIMIZED:
 				redraw = {}
-			case .MOUSE_MOTION:
-				if grab && !g.map_open {
-					input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * 0.004
+			}
+			before, had_hud := opt.menu, opt.hud
+			action := window_input(&session, r.window, &scratch.screen, &event, &grab)
+			switch action {
+			case .None:
+			case .Pause:
+				open_menu(&session, .Pause)
+			case .Exit:
+				return true
+			case .Fullscreen:
+				if sdl.SetWindowFullscreen(r.window, !opt.menu.fullscreen) {
+					opt.menu.fullscreen = !opt.menu.fullscreen
 				}
-			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-				grab = false
-				w, h: i32
-				if event.button.down && sdl.GetWindowSize(r.window, &w, &h) {
-					handled, _ := interface_click(
-						&scratch.screen, &session, {event.button.x, event.button.y}, {f32(w), f32(h)},
-					)
-					grab = !handled
-				}
-			case .MOUSE_WHEEL:
-				if !g.map_open {
-					input.zoom += event.wheel.y * 0.28
-				}
-			case .KEY_DOWN:
-				if event.key.repeat {
-					continue
-				}
-				keys := sdl.GetKeyboardState(nil)
-				shift := keys[Key.LSHIFT] || keys[Key.RSHIFT]
-				alt := keys[Key.LALT] || keys[Key.RALT]
-				switch press_key(&session, event.key.scancode, shift, alt) {
-				case .None:
-					if g.map_open {
-						grab = false
-					}
-				case .Exit:
-					return true
-				case .Fullscreen:
-					if sdl.SetWindowFullscreen(r.window, !fullscreen) {
-						fullscreen = !fullscreen
-					}
-				case .Mute:
+			case .Mute:
+				if sound {
 					mixer.muted = !mixer.muted
-				case .Capture:
-					save = opt.snapshot
-				case .Reset_Audio:
-					reset_mix(&mixer)
-				case .Statistics:
-					reset_metrics(&scratch.metrics, r, clock.period)
-					redraw = {}
+					opt.menu.muted = mixer.muted
+					_ = sdl.ClearAudioStream(mixer.stream)
 				}
+			case .Capture:
+				save = opt.snapshot
+			case .Reset_Audio:
+				reset_mix(&mixer)
+				if sound {
+					_ = sdl.ClearAudioStream(mixer.stream)
+				}
+			case .Statistics:
+				reset_metrics(&scratch.metrics, r, clock.period)
+				redraw = {}
+			}
+			if g.map_open || opt.menu.page != .Dive {
+				grab = false
+			}
+			if before != opt.menu || had_hud != opt.hud {
+				redraw = {}
 			}
 		}
+		in_menu := opt.menu.page != .Dive
 		now := sdl.GetTicksNS()
 		refresh_display(&clock, r.window, now, opt.trace)
 		if opt.stats && scratch.metrics.period != clock.period {
 			reset_metrics(&scratch.metrics, r, clock.period)
 		}
 		smooth := clock.period > 0 && clock.period * TICK_HZ < sdl.NS_PER_SECOND
-		ticks += advance_session(
-			&session, sdl.GetKeyboardState(nil), f64(now - last) * 1e-9, smooth, was_on_map,
-			&scratch.metrics if opt.stats else nil,
-		)
+		if !in_menu && !was_in_menu {
+			ticks += advance_session(
+				&session, sdl.GetKeyboardState(nil), f64(now - last) * 1e-9, smooth, was_on_map,
+				&scratch.metrics if opt.stats else nil,
+			)
+		}
 		last = now
 		if !opt.replay && archive.writable && archive.saved != g.book {
 			if !save_journal(&archive, g.book) {
 				notify(g, 49, 300)
 			}
 		}
-		if sound {
+		should_play := sound && !in_menu
+		if audio_running != should_play {
+			if in_menu {
+				_ = sdl.PauseAudioStreamDevice(mixer.stream)
+			} else {
+				_ = sdl.ResumeAudioStreamDevice(mixer.stream)
+			}
+			audio_running = should_play
+		}
+		if audio_running {
 			pump_sound(&mixer, g.events)
 		}
 		g.events = {}
@@ -365,14 +381,14 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			save = opt.shot
 		}
 		flags := sdl.GetWindowFlags(r.window)
-		if needs_redraw(&redraw, g, now, flags, save != nil) {
+		if needs_redraw(&redraw, g, now, flags, save != nil, in_menu) {
 			schedule_frame(&clock, now)
 			before := r.presented
 			view, offset := sample_motion(&session.motion, g, f32(session.lag_ticks))
 			if !render(r, view, opt^, scratch, save, offset) {
 				return false
 			}
-			remember_frame(&redraw, g, now, r.presented > before, r.reconfigure)
+			remember_frame(&redraw, g, now, r.presented > before, r.reconfigure, in_menu)
 		} else {
 			redraw.idle = true
 			scratch.metrics.last_frame, scratch.metrics.step_ns = 0, 0
@@ -443,6 +459,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
+		fmt.eprintln("  [--title|--pause|--guide|--routes]")
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}

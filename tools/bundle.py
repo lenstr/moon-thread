@@ -102,8 +102,8 @@ def build_app(binary: Path, scratch: Path) -> Path:
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": TITLE,
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": "0.2.0",
-        "CFBundleVersion": "2",
+        "CFBundleShortVersionString": "0.3.0",
+        "CFBundleVersion": "3",
         "LSApplicationCategoryType": "public.app-category.adventure-games",
         "NSHighResolutionCapable": True,
     }
@@ -122,6 +122,7 @@ def verify_app(app: Path, binary: Path) -> None:
     """Compare the signed bundle outside the checkout with the local renderer."""
     executable = app / "Contents" / "MacOS" / "moon"
     cases = (
+        ("title", "--title", 0),
         ("hud", "--replay", 117),
         ("abyss", "--deep", 2750),
         ("expedition", "--wander", 2480),

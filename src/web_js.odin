@@ -2,7 +2,6 @@ package main
 
 import "base:runtime"
 import "core:encoding/json"
-import "core:math"
 import "core:mem"
 import "core:strings"
 import "gpu"
@@ -71,23 +70,8 @@ moon_title :: proc "c" (width, height: u32) -> bool {
 	if (r.width != width || r.height != height) && !gpu.set_size(r, width, height) {
 		return false
 	}
-	portrait := f32(width) < f32(height) * 1.12
-	aspect := min(2.4, f32(width) / f32(height))
-	opt := Options{inspect = true, eye = {.65, 1.52, 2.38}, target = {-.42, 1.42, 0}}
-	if portrait {
-		opt.eye.z = 3.9
-		opt.target.y = .56
-	} else {
-		// Keep Lumi to the right of the title across landscape aspect ratios.
-		bearing := math.atan2(opt.eye.x - opt.target.x, opt.eye.z)
-		offset := math.atan(.465 * aspect * math.tan(f32(.45)))
-		opt.target.x = opt.eye.x - opt.eye.z * math.tan(bearing + offset)
-	}
-	g := wakeup()
-	for _ in 0 ..< 117 {
-		step(&g, {}, true)
-	}
-	return render(r, &g, opt, &web.scratch)
+	opt := Options{menu = {from_title = true}}
+	return render(r, &web.game, opt, &web.scratch)
 }
 
 @(export)

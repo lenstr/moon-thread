@@ -18,7 +18,7 @@ SHADOW   :: gpu.Ink{0, 11, 37, 102}
 UI_Action :: enum {
 	None, Atlas, Pause, Magic, Dash, Ride, Colour, Clear, Dismiss, Previous, Next, Travel,
 	Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon,
-	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Capture, Quit,
+	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
 }
 
 Viewport :: struct {
@@ -283,7 +283,9 @@ direction_marker :: proc(s: ^Screen, f: ^Frame) {
 draw_interface :: proc(s: ^Screen, r: ^gpu.Renderer, g: ^Game, f: ^Frame, opt: Options) {
 	r.overlay.count = 0
 	begin_screen(s, r, opt.viewport)
-	if g.map_open {
+	if opt.menu.page != .Dive {
+		draw_menu(s, r, opt)
+	} else if g.map_open {
 		draw_atlas(s, g)
 	} else if opt.hud && opt.debug == 0 {
 		instruments(s, g, f)
@@ -297,8 +299,11 @@ draw_interface :: proc(s: ^Screen, r: ^gpu.Renderer, g: ^Game, f: ^Frame, opt: O
 interface_click :: proc(
 	s: ^Screen, session: ^Session, point, size: [2]f32,
 ) -> (handled: bool, action: Host_Action) {
+	return interface_at(s, session, screen_point(s, point, size))
+}
+
+interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: bool, action: Host_Action) {
 	g := &session.game
-	at := screen_point(s, point, size)
 	target := screen_hit(s, at)
 	if g.map_open {
 		#partial switch target {
@@ -326,7 +331,7 @@ interface_click :: proc(
 	case .Atlas:
 		return true, press_key(session, .TAB, false, false)
 	case .Pause:
-		return true, .Exit
+		return true, .Pause
 	case .Magic:
 		return true, press_key(session, .E, false, false)
 	case .Dash:

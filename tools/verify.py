@@ -148,6 +148,14 @@ def main() -> None:
     shot("gifts", 5400, "--wander", "--map")
     check_stats("atlas", 2210, atlas=True)
     check_stats("hud", 117)
+    for page in ("title", "guide", "routes", "pause"):
+        shot(page, 117, f"--{page}")
+    menus = {
+        (OUTPUT / f"{page}.png").read_bytes()
+        for page in ("title", "guide", "routes", "pause", "hud")
+    }
+    if len(menus) != 5:
+        raise RuntimeError("Two native interface screens are identical")
     shot("repeat", 600, "--no-hud")
     if (OUTPUT / "repeat.png").read_bytes() != (OUTPUT / "whale.png").read_bytes():
         raise RuntimeError("Two local renders of the same view produced different PNGs")

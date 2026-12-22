@@ -37,6 +37,12 @@ fn fs_overlay(p: Pixel) -> @location(0) vec4f {
     if (radius == -2.) {
         return texel * p.ink;
     }
+    if (radius == -3. || radius == -4.) {
+        let uv = p.point / p.shape.xy + .5;
+        let t = select(uv.x, 1. - uv.y, radius == -4.);
+        let shade = 1. - smoothstep(.03, .69, t);
+        return vec4f(p.ink.rgb, p.ink.a * shade);
+    }
     var coverage = texel.a;
     if (radius >= 0.) {
         let edge = abs(p.point) - .5 * p.shape.xy + radius;

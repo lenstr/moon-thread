@@ -100,12 +100,14 @@ schedule_frame :: proc(clock: ^Frame_Clock, now: u64) {
 Window_Redraw :: struct {
 	idle:           bool,
 	map_on_screen:  bool,
+	menu_on_screen: bool,
 	selection:      int,
 	retry_at:       u64,
 }
 
 needs_redraw :: proc(
 	state: ^Window_Redraw, g: ^Game, now: u64, flags: sdl.WindowFlags, capture: bool,
+	in_menu := false,
 ) -> bool {
 	if capture {
 		return true
@@ -113,11 +115,14 @@ needs_redraw :: proc(
 	if .HIDDEN in flags || .MINIMIZED in flags || .OCCLUDED in flags || now < state.retry_at {
 		return false
 	}
+	if in_menu {
+		return !state.menu_on_screen
+	}
 	return !g.map_open || !state.map_on_screen || state.selection != g.selection
 }
 
 remember_frame :: proc(
-	state: ^Window_Redraw, g: ^Game, now: u64, presented, reconfigure: bool,
+	state: ^Window_Redraw, g: ^Game, now: u64, presented, reconfigure: bool, in_menu := false,
 ) {
 	state^ = {}
 	if reconfigure {
@@ -130,7 +135,8 @@ remember_frame :: proc(
 		state.idle = true
 		return
 	}
-	state.map_on_screen = g.map_open
+	state.menu_on_screen = in_menu
+	state.map_on_screen = !in_menu && g.map_open
 	state.selection = g.selection
-	state.idle = g.map_open
+	state.idle = g.map_open || in_menu
 }

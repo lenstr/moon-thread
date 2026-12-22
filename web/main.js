@@ -239,7 +239,7 @@ function pause() {
 
 function command(action) {
     switch (action) {
-        case "Exit":
+        case "Pause":
             pause();
             break;
         case "Fullscreen": {

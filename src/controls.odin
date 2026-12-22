@@ -12,7 +12,7 @@ Session :: struct {
 }
 
 Host_Action :: enum {
-	None, Exit, Fullscreen, Mute, Capture, Reset_Audio, Statistics,
+	None, Pause, Exit, Fullscreen, Mute, Capture, Reset_Audio, Statistics,
 }
 
 keyboard_movement :: proc(keys: [^]bool) -> V3 {
@@ -58,7 +58,7 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 	case .X:
 		set_course(g, 0)
 	case .ESCAPE:
-		return .Exit
+		return .Pause
 	case .E, .RETURN:
 		s.input.action = true
 	case .Q:

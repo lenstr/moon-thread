@@ -8,6 +8,7 @@ OCEAN_SHADER :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
 Options :: struct {
 	width, height: u32,
 	viewport: Viewport,
+	menu: Menu,
 	frame, bench, debug: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
@@ -21,6 +22,7 @@ Scratch :: struct {
 	bytes: [64 * 1024]u8,
 	metrics: Performance,
 	screen: Screen,
+	title: Game,
 }
 
 render :: proc(
@@ -54,14 +56,22 @@ render :: proc(
 	defer free_all(context.temp_allocator)
 	context.allocator = mem.panic_allocator()
 	frame := new(Frame, context.temp_allocator)
-	populate_frame(frame, g, r.width, r.height, opt.debug, opt.hud, offset)
-	if opt.inspect {
-		make_camera(frame, opt.eye, opt.target, r.width, r.height, 0.90, frame.eye_time.w)
-		frame.light_clip = shadow_camera(opt.target)
+	view, camera := g, opt
+	if opt.menu.from_title {
+		if scratch.title.tick == 0 {
+			scratch.title = title_pose()
+		}
+		view = &scratch.title
+		title_camera(&camera, r.width, r.height)
+	}
+	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset)
+	if camera.inspect {
+		make_camera(frame, camera.eye, camera.target, r.width, r.height, .90, frame.eye_time.w)
+		frame.light_clip = shadow_camera(camera.target)
 	}
 	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
 	draw_interface(&scratch.screen, r, g, frame, opt)
-	if !opt.stats {
+	if !opt.stats || opt.menu.page != .Dive {
 		return gpu.draw(r, frame, size_of(Frame), capture, drawable)
 	}
 	if !g.map_open {
