@@ -146,6 +146,7 @@ moon_scene :: proc "c" (width, height: u32, plants_size: int, mobile: bool) -> b
 select_shader :: proc(r: ^gpu.Renderer, mobile: bool) -> string {
 	if mobile {
 		assets.mobile.index = &assets.geometry.reef
+		assets.mobile.actors = assets.geometry.actors
 		r.mobile = &assets.mobile
 		return MOBILE_SHADER
 	}

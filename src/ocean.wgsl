@@ -102,11 +102,43 @@ fn plant_rotation(instance: u32) -> mat3x3f {
     return mat3x3f(vec3f(cos(a),0.,sin(a)), vec3f(0.,1.,0.), vec3f(-sin(a),0.,cos(a)));
 }
 
+// A reef batch only contains model zero. A dedicated entry point keeps
+// skinning and sprite calculations out of the largest mobile vertex pass.
+fn reef_position(v: Vertex) -> vec3f {
+    var p = v.p;
+    let weight = v.data.y;
+    let t = f.eye_time.w;
+    if (weight > 0) {
+        p.x += weight * 0.125 * sin(p.z * 1.15 + p.y * 0.69 + t * 1.4);
+        p.z += weight * 0.072 * sin(p.x + t * 1.72);
+    }
+    if (v.data.x == 10) {
+        let delta = p - f.hero.xyz;
+        let flow = exp(-1.3 * dot(delta, delta));
+        p += flow * vec3f(delta.x, -.18, delta.z) * (.11 + f.state.w * .034);
+    }
+    return p;
+}
+
+@vertex
+fn vs_reef(v: Vertex) -> Surface {
+    let p = reef_position(v);
+    return Surface(f.world_clip * vec4f(p, 1), p, normalize(v.n), v.uv, v.tint, v.data);
+}
+
+@vertex
+fn vs_reef_shadow(v: Vertex) -> @builtin(position) vec4f {
+    return f.light_clip * vec4f(reef_position(v), 1);
+}
+
 fn deform(v: Vertex, instance: u32) -> vec3f {
     var p = v.p;
     let t = f.eye_time.w;
     let weight = v.data.y;
     let id = v.data.w;
+    if (id == 0) {
+        return reef_position(v);
+    }
     if (id > FISH) {
         let pose = garden.poses[instance];
         let fade = 1. - smoothstep(42., 67., distance(f.eye_time.xyz, pose.xyz));
@@ -155,10 +187,7 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         let fins = max(-weight, 0.) * .29 * sin(1.42*t + 1.6);
         p.y += tail + fins;
     } else if (weight > 0) {
-        if (id == 0) {
-            p.x += weight * 0.125 * sin(p.z * 1.15 + p.y * 0.69 + t * 1.4);
-            p.z += weight * 0.072 * sin(p.x + t * 1.72);
-        } else if (id < 3) {
+        if (id < 3) {
             p.y += weight * 0.105 * sin(p.z * 5.2 - t * 3.8);
             p.x += weight * 0.069 * cos(p.z * 4.0 - t * 2.45);
         } else if (id == 3) {
@@ -177,11 +206,6 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         p.x += .048 * sin(t * 2.46) * smoothstep(.48, .85, p.y);
         let hem = smoothstep(.41, .615, -p.y) * (1. - smoothstep(.625, .67, -p.y));
         p.y += .012 * hem * sin(t * 4.1 + p.x * 11. + p.z * 8.);
-    }
-    if (id == 0 && v.data.x == 10) {
-        let delta = p - f.hero.xyz;
-        let flow = exp(-1.3 * dot(delta, delta));
-        p += flow * vec3f(delta.x, -.18, delta.z) * (.11 + f.state.w * .034);
     }
     if (id >= 4 && id < 22) {
         let breath = sin(t * 2.1 + id);

@@ -75,6 +75,12 @@ textured_surfaces_use_the_opaque_pipeline :: proc(t: ^testing.T) {
 	if !testing.expect(t, build_geometry(&b, &layout)) {
 		return
 	}
+	actors: gpu.Actor_Index
+	testing.expect(t, index_actors(&actors.opaque, &b, layout.world.terrain_count, layout.opaque_count))
+	testing.expect(t, index_actors(&actors.glass, &b, layout.opaque_count, layout.indices))
+	testing.expect(t, actors.glass.count == JELLIES + 1)
+	testing.expect(t, actors.glass.groups[0].model == WHALE - 1)
+	testing.expect(t, actors.glass.groups[JELLIES].model == 0)
 	for i := u32(0); i < u32(len(b.solid)); i += 3 {
 		material := b.verts[b.solid[i]].data.x
 		glass := i >= layout.opaque_count && i < layout.indices
@@ -155,4 +161,36 @@ mobile_culling_preserves_indices_and_shadow_casters :: proc(t: ^testing.T) {
 	testing.expect(t, m.reef[.Opaque].ranges[0] == gpu.Range{6, 3})
 	testing.expect(t, m.plants.visible[m.plants.spans[.Cutaway][1].first] == 7)
 	testing.expect(t, m.fish.count == 1 && m.fish.ranges[0] == gpu.Range{0, 1})
+}
+
+@(test)
+moving_models_keep_scale_shadow_and_glass_order :: proc(t: ^testing.T) {
+	m := new(gpu.Mobile_View)
+	defer free(m)
+	actors := &m.actors.glass
+	actors.count = 4
+	actors.groups[0] = {span = {100, 6}, model = 1, radius = .6}
+	actors.groups[1] = {span = {106, 9}, model = 2, radius = .6}
+	actors.groups[2] = {span = {115, 3}, model = 3, radius = .6}
+	actors.groups[3] = {span = {118, 3}, model = 0}
+	m.actors.opaque = actors^
+	models := [?]Mat4{
+		1, transform({6, 0, .5}, .4, .25, 10.74),
+		transform({12, 0, .5}, 0), transform({0, 0, .5}, 0),
+	}
+	view: Mat4 = 1
+	light := view
+	light[0, 3] = -12
+	gpu.prepare_actors(m, models[:], gpu.planes(view), gpu.planes(light))
+	glass := &m.draws[.Glass]
+	testing.expect(t, glass.count == 2)
+	testing.expect(t, glass.ranges[0] == gpu.Range{100, 6})
+	testing.expect(t, glass.ranges[1] == gpu.Range{115, 6})
+	sun := &m.draws[.Shadow]
+	testing.expect(t, sun.count == 2)
+	testing.expect(t, sun.ranges[0] == gpu.Range{100, 15})
+	testing.expect(t, sun.ranges[1] == gpu.Range{118, 3})
+	models[1] = transform({6, 0, .5}, 0)
+	gpu.prepare_actors(m, models[:], gpu.planes(view), gpu.planes(light))
+	testing.expect(t, glass.count == 1 && glass.ranges[0] == gpu.Range{115, 6})
 }

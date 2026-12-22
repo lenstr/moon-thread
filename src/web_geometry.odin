@@ -6,6 +6,7 @@ import "gpu"
 Web_Geometry :: struct {
 	base: gpu.Geometry,
 	reef: gpu.Reef_Index,
+	actors: gpu.Actor_Index,
 }
-#assert(size_of(Web_Geometry) == size_of(gpu.Geometry) + size_of(gpu.Reef_Index))
+#assert(size_of(Web_Geometry) == size_of(gpu.Geometry) + size_of(gpu.Reef_Index) + size_of(gpu.Actor_Index))
 #assert(FISH == gpu.MAX_FISH)

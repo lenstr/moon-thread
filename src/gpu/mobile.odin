@@ -1,5 +1,7 @@
 package gpu
 
+import "core:math"
+
 // The web baker splits the existing index ranges without duplicating any
 // vertices. The two sides of a cutaway boundary must never share a batch.
 BATCH_TRIANGLES :: 1024
@@ -61,6 +63,8 @@ Reef_Layer :: enum {Opaque, Cutaway, Shadow}
 
 Mobile_View :: struct {
 	index: ^Reef_Index,
+	actors: Actor_Index,
+	draws: [Actor_Pass]Run_List(MAX_ACTORS),
 	plants: Plant_View,
 	reef: [Reef_Layer]Run_List(MAX_BATCHES),
 	fish, casters: Run_List(MAX_FISH),
@@ -82,8 +86,10 @@ push_run :: proc(list: ^Run_List($N), span: Range) {
 }
 
 prepare_mobile :: proc(
-	m: ^Mobile_View, world: ^Landscape, view, sun: [6]Vec4, eye: Vec3, school: []Vec4,
+	m: ^Mobile_View, world: ^Landscape, view, sun: [6]Vec4, eye: Vec3,
+	school: []Vec4, models: []Matrix,
 ) {
+	prepare_actors(m, models, view, sun)
 	prepare_plants(&m.plants, world, view, sun, eye)
 	m.tiles = 0
 	for &list in m.reef {
@@ -174,6 +180,52 @@ prepare_plants :: proc(
 				}
 			}
 			span.count = plants.count - span.first
+		}
+	}
+}
+
+// Keep the original draw order, particularly for overlapping jellyfish.
+// Model zero denotes a range that must always be drawn (Lumi, sky or effects).
+MAX_ACTORS :: 32
+Actor_Pass :: enum {Opaque, Glass, Shadow}
+
+Actor_Batch :: struct {
+	span: Range,
+	model: u32,
+	radius: f32,
+}
+
+Actor_List :: struct {
+	groups: [MAX_ACTORS]Actor_Batch,
+	count: u32,
+}
+
+Actor_Index :: struct {
+	opaque, glass: Actor_List,
+}
+#assert(size_of(Actor_Index) == 2 * (16 * MAX_ACTORS + 4))
+
+prepare_actors :: proc(m: ^Mobile_View, models: []Matrix, view, sun: [6]Vec4) {
+	for &list, pass in m.draws {
+		list.count = 0
+		actors := &m.actors.glass if pass == .Glass else &m.actors.opaque
+		clip := sun if pass == .Shadow else view
+		for group in actors.groups[:actors.count] {
+			if group.model != 0 {
+				// The scene matrices combine rotation, translation and uniform scale.
+				model := &models[group.model]
+				center := Vec3{model[0, 3], model[1, 3], model[2, 3]}
+				scale_sq: f32
+				for axis in 0 ..< 3 {
+					scale_sq += model[axis, 0] * model[axis, 0]
+				}
+				radius := math.sqrt(scale_sq) * group.radius
+				extent := Vec3{radius, radius, radius}
+				if !intersects(center - extent, center + extent, clip) {
+					continue
+				}
+			}
+			push_run(&list, group.span)
 		}
 	}
 }

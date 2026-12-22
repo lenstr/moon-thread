@@ -72,7 +72,8 @@ render :: proc(
 		frame.light_clip = shadow_camera(camera.target)
 	}
 	gpu.prepare_view(
-		r, frame.world_clip, frame.light_clip, frame.eye_time.xyz, frame.school_position[:],
+		r, frame.world_clip, frame.light_clip, frame.eye_time.xyz,
+		frame.school_position[:], frame.model[:],
 	)
 	draw_interface(&scratch.screen, r, g, frame, opt)
 	if !opt.stats || opt.menu.page != .Dive {

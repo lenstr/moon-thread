@@ -59,6 +59,9 @@ setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
 	layout := make_layout(r.device, group)
 	defer w.PipelineLayoutRelease(layout)
 	r.shadow.pipeline = make_scene_pipeline(r, module, layout, .Shadow)
+	if r.mobile != nil {
+		r.reef[.Shadow] = make_scene_pipeline(r, module, layout, .Shadow, reef = true)
+	}
 }
 
 release_shadow :: proc(shadow: ^Shadow) {

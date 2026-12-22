@@ -4,6 +4,7 @@ package main
 
 import "core:fmt"
 import "core:mem"
+import la "core:math/linalg"
 import "core:os"
 import "core:slice"
 import "gpu"
@@ -67,6 +68,58 @@ write_mesh :: proc(name: string, values: []$T) -> bool {
 	return write_asset(name, data)
 }
 
+// Conservative local radii include fin, tail and tentacle movement in
+// ocean.wgsl. All affected models use a uniform scale in the scene.
+actor_radius :: proc(v: ^gpu.Vertex, model: u32) -> f32 {
+	distance := la.length(v.position)
+	weight := abs(v.data.y)
+	switch model {
+	case WHALE:
+		return distance + .82 * weight
+	case LEVIATHAN:
+		return distance + 1.81 * weight + .22
+	case TURTLE, HATCHLING:
+		return distance + .51 * weight + .08
+	case MANTA:
+		// Maximum wing fold, tail swing and lateral movement.
+		return distance + 3.5 + .14 * weight
+	case:
+		// The jelly's breathing scales the deformed body by at most 1.09.
+		return 1.1 * (distance + .18 * weight)
+	}
+}
+
+index_actors :: proc(list: ^gpu.Actor_List, b: ^Builder, first, end: u32) -> bool {
+	for cursor := first; cursor < end; cursor += 3 {
+		triangle := b.solid[cursor:cursor + 3]
+		model := u32(b.verts[triangle[0]].data.w)
+		if model < JELLY_START {
+			model = 0
+		}
+		if list.count == 0 || list.groups[list.count - 1].model != model {
+			if model >= OBJECTS || list.count == gpu.MAX_ACTORS {
+				return false
+			}
+			group := &list.groups[list.count]
+			group.model = model
+			group.span.first = cursor
+			list.count += 1
+		}
+		group := &list.groups[list.count - 1]
+		group.span.count += 3
+		if model != 0 {
+			for i in triangle {
+				v := &b.verts[i]
+				if u32(v.data.w) != model {
+					return false
+				}
+				group.radius = max(group.radius, actor_radius(v, model))
+			}
+		}
+	}
+	return true
+}
+
 // Run only in the build tool. The browser uploads these buffers directly,
 // without holding every source mesh or voxelizing the rocks on the main thread.
 bake_web :: proc() -> bool {
@@ -79,6 +132,12 @@ bake_web :: proc() -> bool {
 	}
 	if !gpu.index_reef_batches(&layout.reef, &layout.base.world, builder.verts[:], builder.solid[:]) {
 		fmt.eprintln("The reef exceeds the batch index capacity")
+		return false
+	}
+	scene := &layout.base
+	if !index_actors(&layout.actors.opaque, &builder, scene.world.terrain_count, scene.opaque_count) ||
+	   !index_actors(&layout.actors.glass, &builder, scene.opaque_count, scene.indices) {
+		fmt.eprintln("Invalid animated model ranges")
 		return false
 	}
 	// Page zero is empty. The remainder of the fixed capacity is already

@@ -181,7 +181,9 @@ intersects :: proc(low, high: Vec3, clip: [6]Vec4) -> bool {
 	return true
 }
 
-prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3, school: []Vec4 = nil) {
+prepare_view :: proc(
+	r: ^Renderer, camera, light: Matrix, eye: Vec3, school: []Vec4 = nil, models: []Matrix = nil,
+) {
 	view, sun := planes(camera), planes(light)
 	for &cell in r.world.cells {
 		cell.view = intersects(cell.low, cell.high, view)
@@ -194,7 +196,7 @@ prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3, school: []V
 		cell.cutaway = distance_squared < 17 * 17
 	}
 	if r.mobile != nil {
-		prepare_mobile(r.mobile, &r.world, view, sun, eye, school)
+		prepare_mobile(r.mobile, &r.world, view, sun, eye, school, models)
 	}
 }
 
@@ -202,9 +204,12 @@ draw_landscape :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow: bool, cu
 	if r.mobile != nil {
 		layer := Reef_Layer.Shadow if shadow else (Reef_Layer.Cutaway if cutaway else Reef_Layer.Opaque)
 		list := &r.mobile.reef[layer]
+		w.RenderPassEncoderSetPipeline(pass, r.reef[layer])
 		for span in list.ranges[:list.count] {
 			w.RenderPassEncoderDrawIndexed(pass, span.count, 1, span.first, 0, 0)
 		}
+		actors := r.shadow.pipeline if shadow else (r.nearby if cutaway else r.opaque)
+		w.RenderPassEncoderSetPipeline(pass, actors)
 		for span, i in r.mobile.plants.spans[layer] {
 			if span.count != 0 {
 				model := r.world.models[i]

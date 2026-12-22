@@ -3,12 +3,25 @@ package gpu
 import "base:intrinsics"
 import w "deps:wgpu"
 
+draw_actors :: proc(r: ^Renderer, pass: w.RenderPassEncoder, phase: Actor_Pass) {
+	if r.mobile != nil {
+		list := &r.mobile.draws[phase]
+		for span in list.ranges[:list.count] {
+			w.RenderPassEncoderDrawIndexed(pass, span.count, 1, span.first, 0, 0)
+		}
+		return
+	}
+	glass := phase == .Glass
+	start := r.opaque_count if glass else r.world.terrain_count
+	end := r.indices if glass else r.opaque_count
+	if end > start {
+		w.RenderPassEncoderDrawIndexed(pass, end - start, 1, start, 0, 0)
+	}
+}
+
 draw_solids :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow := false) {
 	draw_landscape(r, pass, shadow)
-	start := r.world.terrain_count
-	if r.opaque_count > start {
-		w.RenderPassEncoderDrawIndexed(pass, r.opaque_count - start, 1, start, 0, 0)
-	}
+	draw_actors(r, pass, .Shadow if shadow else .Opaque)
 	if r.mobile != nil {
 		fish := &r.mobile.casters if shadow else &r.mobile.fish
 		for span in fish.ranges[:fish.count] {
@@ -55,7 +68,7 @@ scene_pass :: proc(r: ^Renderer, encoder: w.CommandEncoder) {
 	draw_landscape(r, pass, false, true)
 	if r.indices > r.opaque_count {
 		w.RenderPassEncoderSetPipeline(pass, r.translucent)
-		w.RenderPassEncoderDrawIndexed(pass, r.indices - r.opaque_count, 1, r.opaque_count, 0, 0)
+		draw_actors(r, pass, .Glass)
 	}
 	w.RenderPassEncoderEnd(pass)
 }

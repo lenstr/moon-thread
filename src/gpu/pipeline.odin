@@ -83,6 +83,7 @@ Scene_Phase :: enum {Opaque, Nearby, Translucent, Shadow}
 
 make_scene_pipeline :: proc(
 	r: ^Renderer, module: w.ShaderModule, layout: w.PipelineLayout, phase: Scene_Phase,
+	reef := false,
 ) -> w.RenderPipeline {
 	attributes := [?]w.VertexAttribute{
 		{format = .Float32x3, offset = u64(offset_of(Vertex, position)), shaderLocation = 0},
@@ -107,6 +108,10 @@ make_scene_pipeline :: proc(
 		writeMask = w.ColorWriteMaskFlags_All,
 	}
 	shadow := phase == .Shadow
+	vertex := "vs_shadow" if shadow else "vs_main"
+	if reef {
+		vertex = "vs_reef_shadow" if shadow else "vs_reef"
+	}
 	fragment := w.FragmentState{
 		module = module, entryPoint = "fs_main", targetCount = 1, targets = &target,
 	}
@@ -126,7 +131,7 @@ make_scene_pipeline :: proc(
 		layout = layout,
 		vertex = {
 			module = module,
-			entryPoint = "vs_shadow" if shadow else "vs_main",
+			entryPoint = vertex,
 			bufferCount = 1,
 			buffers = &buffer,
 		},
@@ -181,6 +186,10 @@ setup_pipelines :: proc(r: ^Renderer, shader: string, textures: [3]w.TextureView
 	r.opaque = make_scene_pipeline(r, module, scene_layout, .Opaque)
 	if intrinsics.atomic_load(&r.failed) {
 		return false
+	}
+	if r.mobile != nil {
+		r.reef[.Opaque] = make_scene_pipeline(r, module, scene_layout, .Opaque, reef = true)
+		r.reef[.Cutaway] = make_scene_pipeline(r, module, scene_layout, .Nearby, reef = true)
 	}
 	r.nearby = make_scene_pipeline(r, module, scene_layout, .Nearby)
 	r.translucent = make_scene_pipeline(r, module, scene_layout, .Translucent)

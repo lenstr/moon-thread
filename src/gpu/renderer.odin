@@ -46,6 +46,7 @@ Renderer :: struct {
 	scene_group:    w.BindGroup,
 	post_layout:    w.BindGroupLayout,
 	post_sampler:   w.Sampler,
+	reef:           [Reef_Layer]w.RenderPipeline,
 	opaque:         w.RenderPipeline,
 	nearby:         w.RenderPipeline,
 	translucent:    w.RenderPipeline,
@@ -115,6 +116,12 @@ release_scene_pipelines :: proc(r: ^Renderer) {
 	if r.post_sampler != nil {
 		w.SamplerRelease(r.post_sampler)
 		r.post_sampler = nil
+	}
+	for &pipeline in r.reef {
+		if pipeline != nil {
+			w.RenderPipelineRelease(pipeline)
+			pipeline = nil
+		}
 	}
 	pipelines := [?]^w.RenderPipeline{
 		&r.opaque, &r.nearby, &r.translucent, &r.shafts, &r.post, &r.window_post,
