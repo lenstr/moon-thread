@@ -77,7 +77,7 @@
 | [Удильщик](../assets/audio/voices/Angler.wav) | У самок некоторых глубоководных удильщиков в светящейся приманке живут бактерии. | [MBARI](https://www.mbari.org/animal/deep-sea-anglerfish/) |
 | [Кальмар](../assets/audio/voices/Squid.wav) | Кальмар выталкивает воду через воронку и движется в противоположную сторону. | [American Museum of Natural History](https://www.amnh.org/learn-teach/resources-for-learning/hall-of-ocean-life/water-vertebrates-locomotion) |
 | [Рыба-топорик](../assets/audio/voices/Hatchetfish.wav) | Светящиеся органы на брюшке помогают рыбе-топорику скрыть силуэт от хищника внизу. | [Monterey Bay Aquarium](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/hatchetfish) |
-| [Гребневик](../assets/audio/voices/CombJelly.wav) | Ряды гребных ресничек преломляют и рассеивают свет. Так возникают радужные переливы. | [Monterey Bay Aquarium](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/comb-jelly) |
+| [Гребневик](../assets/audio/voices/CombJelly.wav) | На рядах движущихся ресничек белый свет разделяется на цвета радуги. | [Monterey Bay Aquarium](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/comb-jelly) |
 | [Наутилус](../assets/audio/voices/Nautilus.wav) | Подрастая, наутилус достраивает раковину и переселяется в новую камеру. | [Monterey Bay Aquarium](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/chambered-nautilus) |
 
 ## Жемчужные гроты

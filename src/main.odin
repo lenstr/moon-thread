@@ -528,7 +528,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
-		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50]")
+		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50|--story=1..50]")
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}
