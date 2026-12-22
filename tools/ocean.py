@@ -80,7 +80,9 @@ def petal(origin, a, length, width, height, color, *, bow=0.28, steps=10):
             tint = mix(tint, (1.0, 0.85, 0.7), 0.57 * t**5 + (0.24 if j == 3 else 0))
             row.append((p, tint, t**2))
         rows.append(row)
+    first = mesh.count
     mesh.patch(rows, FLORA, False)
+    mesh.record(first, r.Shape.PETAL, *origin, a, length, width, height, *color, bow)
 
 
 def lotus(origin: Vec, radius: float, color: Vec, large=False):
@@ -779,6 +781,13 @@ def crystal_cave():
 
 
 def main():
+    sections = {
+        r.lagoon: "reef-lagoon",
+        thermal_garden: "reef-gardens",
+        shelters: "reef-passages",
+        wild_reef: "reef-wild",
+        crystal_cave: "reef-cavern",
+    }
     for part in (
         r.lagoon,
         ringway,
@@ -795,7 +804,10 @@ def main():
         crystal_cave,
     ):
         part()
+        if part in sections:
+            mesh.program.finish_section(sections[part], mesh.count)
         print(part.__name__, mesh.count, len(mesh.indices) // 3)
+    mesh.program.finish()
     mesh.save(ASSETS / "reef.mesh")
     grove.bake(mesh, ASSETS / "grove.mesh")
 

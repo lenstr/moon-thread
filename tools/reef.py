@@ -12,6 +12,7 @@ from struct import Struct, pack
 from sys import byteorder
 
 from prepare import atomic_output
+from web_reef import ReefProgram, Shape
 
 type Vec = tuple[float, float, float]
 
@@ -74,6 +75,7 @@ class Mesh:
     def __init__(self) -> None:
         self.data = bytearray()
         self.indices = array("I")
+        self.program = ReefProgram()
 
     @property
     def count(self) -> int:
@@ -96,6 +98,9 @@ class Mesh:
                 0,
             )
         )
+
+    def record(self, first: int, shape: Shape, *values: float) -> None:
+        self.program.record(first, self.count - first, shape, *values)
 
     def strip(self, n: int, wrap=True):
         """Join the two most recently appended rows of the patch."""
@@ -172,6 +177,9 @@ def bulb(
                 top - sides + k,
             )
         )
+    mesh.record(
+        bottom, Shape.BULB, *p, *radii, *color, material, motion, emission, sides
+    )
 
 
 def tube(
@@ -186,11 +194,17 @@ def tube(
     start_sway=0.0,
 ):
     """Carry a local frame along the curve to avoid twisting thin branches."""
-    axis = (0, 0, 1) if abs(unit(sub(path[1], path[0]))[2]) < 0.9 else (1, 0, 0)
+    first = mesh.count
+    bearing = abs(unit(sub(path[1], path[0]))[2])
+    axis = (0, 0, 1) if bearing < 0.9 else (1, 0, 0)
+    stable = abs(bearing - 0.9) > 0.00001
     end = len(path) - 1
     for i, (p, radius) in enumerate(zip(path, radii, strict=True)):
         tangent = unit(sub(path[min(end, i + 1)], path[max(0, i - 1)]))
-        side = unit(cross(tangent, axis))
+        normal_axis = cross(tangent, axis)
+        if max(map(abs, normal_axis)) < 0.001:
+            stable = False
+        side = unit(normal_axis)
         axis = cross(side, tangent)
         value = mix(color, tip, i / end) if tip else color
         weight = start_sway + (sway - start_sway) * (i / end) ** 2
@@ -201,6 +215,27 @@ def tube(
             mesh.append(pos, normal, value, material, weight, emission)
         if i:
             mesh.strip(sides)
+    # A right-angle turn may flip the local frame after rounding. Keep
+    # the exact mesh in that case, as for the hand-shaped surfaces.
+    if not stable:
+        return
+    # Store successive displacements in the local frame. Taking differences
+    # of world-space f32 positions would twist small stems far from the origin.
+    points = [*path[0], radii[0]]
+    for i in range(1, len(path)):
+        points.extend((*sub(path[i], path[i - 1]), radii[i]))
+    mesh.record(
+        first,
+        Shape.TUBE,
+        sides,
+        material,
+        start_sway,
+        sway,
+        emission,
+        *color,
+        *(tip or color),
+        *points,
+    )
 
 
 def ring(p, radius, thickness, color, normal=(0, 1, 0), material=GOLD, steps=48):
@@ -251,7 +286,23 @@ def sand():
             tint = mix(base, (1.0, 0.93, 0.83), path)
             row.append(((x, h, z), mul(tint, 1.0 - 0.65 * shelter), 0))
         rows.append(row)
+    first = mesh.count
     mesh.patch(rows, SAND, wrap=False)
+    # A row on either side keeps the normals continuous across uploads.
+    width = len(axis)
+    for start in range(0, width, 36):
+        end = min(start + 36, width)
+        ring = rows[max(0, start - 1) : end + 1]
+        heights = [p[1] for row in ring for p, _, _ in row]
+        mesh.program.record(
+            first + start * width,
+            (end - start) * width,
+            Shape.SAND,
+            start,
+            width,
+            *axis,
+            *heights,
+        )
 
 
 def cradle():
@@ -332,7 +383,9 @@ def rock(center, size, tint, sides=12, taper=0.3):
             color = mul(tint, min(1, 0.78 + 0.19 * height + 0.055 * lobe))
             row.append((add(center, (x, y, z)), color, 0))
         rows.append(row)
+    first = mesh.count
     mesh.patch(rows, STONE)
+    mesh.record(first, Shape.ROCK, *center, *size, *tint, taper, phase, dx, dz)
 
 
 def cliffs():
@@ -618,7 +671,9 @@ def mooncap(p: Vec, size: float, color: Vec):
             tint = mix(color, (1.0, 0.88, 0.91), 0.22 * (i % 2))
             row.append((add(head, mul(offset, size)), mul(tint, light), 0))
         rows.append(row)
+    first = mesh.count
     mesh.patch(rows, LIGHT)
+    mesh.record(first, Shape.CAP, *head, size, *color)
 
 
 def pinnacle(base: Vec, height: float, radius: float):
@@ -1076,7 +1131,9 @@ def kelp(p, height, angle, tint):
             if i in (12, 17, 20, 22) and leaf % 2:
                 r = length * 0.007
                 bulb(centre, (r, 1.62 * r, r), ICE, LIGHT, 5, weight, 3.2)
+        first = mesh.count
         mesh.patch(rows, FLORA, False)
+        mesh.record(first, Shape.KELP, *p, length, angle, leaf, lean, *tint)
 
 
 def moon_shrine():

@@ -90,6 +90,26 @@ moon_stage :: proc "c" (size: int) -> rawptr {
 }
 
 @(export)
+moon_reef :: proc "c" (size, offset, capacity: int) -> int {
+	context = runtime.default_context()
+	r := &web.renderer
+	stride :: size_of(gpu.Vertex)
+	if size <= 0 || size > min(MESH_BLOCK_BYTES, len(assets.staging)) ||
+	   offset < 0 || offset % stride != 0 || capacity <= 0 ||
+	   u64(offset) + u64(capacity) > r.vertex_bytes {
+		return 0
+	}
+	vertices := ([^]gpu.Vertex)(raw_data(assets.decoded[:]))[:MESH_BLOCK_BYTES / stride]
+	bytes := unpack_reef(vertices, assets.staging[:size]) * stride
+	if bytes == 0 || bytes > capacity {
+		return 0
+	}
+	w.QueueWriteBuffer(r.queue, r.vertex_buffer, u64(offset), raw_data(vertices), uint(bytes))
+	assets.received[0] += u64(bytes)
+	return bytes
+}
+
+@(export)
 moon_mesh :: proc "c" (index, size, offset, spacing, copies, step: int) -> bool {
 	context = runtime.default_context()
 	r := &web.renderer

@@ -127,11 +127,19 @@ def main() -> None:
     for part in parts:
         name = part.pop("name")
         entry = manifest[name]
-        if part["offset"] != offset or part["bytes"] != entry["size"] * part["copies"]:
+        if part["offset"] != offset or part["bytes"] <= 0:
             raise ValueError(f"Inconsistent vertex range for {name}")
+        if not part["procedural"] and part["bytes"] != entry["size"] * part["copies"]:
+            raise ValueError(f"Inconsistent model copies for {name}")
         entry["mesh"] = part
         offset += part["bytes"]
     install(WEB / "assets.json", (json.dumps(manifest, indent=2) + "\n").encode())
+    # Do not keep retired monolithic buffers in a local incremental build.
+    for path in (WEB / "assets").iterdir():
+        if path.suffix == ".gz" or (
+            path.suffix == ".bin" and path.stem not in manifest
+        ):
+            path.unlink()
     raw = sum(int(item["size"]) for item in manifest.values())
     packed = sum(int(item["download"]) for item in manifest.values())
     print(

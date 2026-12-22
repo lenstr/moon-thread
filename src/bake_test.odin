@@ -207,3 +207,27 @@ moving_models_keep_scale_shadow_and_glass_order :: proc(t: ^testing.T) {
 	gpu.prepare_actors(m, models[:], gpu.planes(view), gpu.planes(light))
 	testing.expect(t, glass.count == 1 && glass.ranges[0] == gpu.Range{115, 6})
 }
+
+@(test)
+reef_packet_requires_whole_surfaces :: proc(t: ^testing.T) {
+	// A lossless patch with one vertex and sixteen zero deltas.
+	packet: [3 + 16]u32
+	packet[1] = 1
+	packet[2] = size_of(gpu.Vertex)
+	data := ([^]byte)(&packet)[:size_of(packet)]
+	target := [1]gpu.Vertex{{position = {1, 2, 3}}}
+	testing.expect(t, unpack_reef(target[:], data) == 1)
+	testing.expect(t, target[0] == gpu.Vertex{})
+	for length in 0 ..< len(data) {
+		testing.expect(t, unpack_reef(target[:], data[:length]) == 0)
+	}
+	packet[1] = 2
+	testing.expect(t, unpack_reef(target[:], data) == 0)
+	packet[1] = 1
+	for shape in ([?]Reef_Shape{.Rock, .Bulb, .Tube, .Petal, .Kelp, .Cap, .Sand}) {
+		packet[0] = u32(shape)
+		testing.expect(t, unpack_reef(target[:], data) == 0)
+	}
+	packet[0] = 0xFFFF_FFFF
+	testing.expect(t, unpack_reef(target[:], data) == 0)
+}

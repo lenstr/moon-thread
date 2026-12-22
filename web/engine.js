@@ -279,13 +279,39 @@ class Resources {
         const stream = await this.stream(name);
         signal.throwIfAborted();
         const entry = this.manifest[name];
-        const block = staging.length;
         const index = name === "indices" ? 1 : 0;
         const { offset, copies, step } = entry.mesh ?? { offset: 0, copies: 1, step: 0 };
-        const reader = stream.getReader();
-        signal.addEventListener("abort", () => reader.cancel().catch(() => {}), { once: true });
-        let buffered = 0;
         let sent = 0;
+        for await (const packet of meshPackets(stream, staging, entry, name, signal)) {
+            signal.throwIfAborted();
+            copyBytes(game, packet);
+            if (entry.mesh?.procedural) {
+                const bytes = game.moon_reef(packet.length, offset + sent, entry.mesh.bytes - sent);
+                checkAsset(bytes > 0, name);
+                sent += bytes;
+            } else {
+                const ok = game.moon_mesh(index, packet.length, offset + sent, entry.size, copies, step);
+                checkAsset(ok, name);
+                sent += packet.length * copies;
+            }
+        }
+        checkAsset(sent === (entry.mesh?.bytes ?? entry.size), name);
+    }
+}
+
+// A reef packet has a four-byte length followed by complete shapes.
+// Ordinary mesh blocks have a fixed size except for the last one.
+// Network reads can split either type, even inside a length prefix.
+async function* meshPackets(stream, staging, entry, name, signal) {
+    const reader = stream.getReader();
+    const cancel = () => reader.cancel().catch(() => {});
+    signal.addEventListener("abort", cancel, { once: true });
+    const header = new DataView(staging.buffer, 0, 4);
+    let buffered = 0;
+    let consumed = 0;
+    let prefix = entry.mesh?.procedural;
+    let target = prefix ? 4 : Math.min(staging.length, entry.size);
+    try {
         for (;;) {
             const { value, done } = await reader.read();
             signal.throwIfAborted();
@@ -294,23 +320,31 @@ class Resources {
             }
             let start = 0;
             while (start < value.length) {
-                const count = Math.min(value.length - start, block - buffered);
+                checkAsset(consumed < entry.size, name);
+                const count = Math.min(value.length - start, target - buffered);
                 staging.set(value.subarray(start, start + count), buffered);
                 buffered += count;
+                consumed += count;
                 start += count;
-                if (buffered === block || sent + buffered === entry.size) {
-                    checkAsset(sent + buffered <= entry.size, name);
-                    copyBytes(game, staging.subarray(0, buffered));
-                    const ok = game.moon_mesh(
-                        index, buffered, offset + sent, entry.size, copies, step,
-                    );
-                    checkAsset(ok, name);
-                    sent += buffered;
-                    buffered = 0;
+                if (buffered < target) {
+                    continue;
                 }
+                if (prefix) {
+                    target = header.getUint32(0, true);
+                    checkAsset(target > 0 && target <= staging.length && consumed + target <= entry.size, name);
+                    prefix = false;
+                } else {
+                    yield staging.subarray(0, buffered);
+                    prefix = entry.mesh?.procedural;
+                    target = prefix ? 4 : Math.min(staging.length, entry.size - consumed);
+                }
+                buffered = 0;
             }
         }
-        checkAsset(sent === entry.size && buffered === 0, name);
+        checkAsset(consumed === entry.size && buffered === 0, name);
+    } finally {
+        signal.removeEventListener("abort", cancel);
+        cancel();
     }
 }
 
