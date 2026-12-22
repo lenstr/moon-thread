@@ -107,3 +107,7 @@ run = "uv run --script tools/pages.py"
 [tasks.verify-pwa]
 depends = ["pages"]
 run = "uv run --script tools/verify_pwa.py"
+
+[tasks.measure-web]
+depends = ["pages"]
+run = "uv run --script tools/measure_web.py"

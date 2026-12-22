@@ -20,7 +20,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from check_pages import check_site, release
+from check_pages import check_site, release, worker_parts
 from pages import PAGES, RELEASE_MARKER, digest, integrity, seal
 from playwright.sync_api import BrowserContext, Page, sync_playwright
 from verify_web import (
@@ -40,13 +40,16 @@ BASE = "/moon-thread/"
 INTERRUPT_AT = 512 * 1024 + 211
 
 
-def next_build(destination: Path) -> str:
-    shutil.copytree(PAGES, destination)
-    (destination / "sw.js").unlink()
+def next_build(destination: Path, source: Path = PAGES) -> str:
+    # Benchmark a one-document update with the worker that actually
+    # shipped in the given release, including a previous version.
+    _, template = worker_parts(source)
+    copy_for_update(source, destination)
     document = destination / "index.html"
-    html = document.read_text().replace(release(PAGES), RELEASE_MARKER)
-    document.write_text(html.replace("<body>", '<body data-updated="true">'))
-    return seal(destination)
+    document.write_text(
+        document.read_text().replace("<body>", '<body data-updated="true">')
+    )
+    return seal(destination, template)
 
 
 class Rollout:
@@ -614,7 +617,9 @@ def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
         raise
 
 
-def check_browser(url: str, rollout: Rollout | None = None) -> None:
+def check_browser(
+    url: str, rollout: Rollout | None = None, reference: Path | None = None
+) -> None:
     OUTPUT.mkdir(parents=True, exist_ok=True)
     # A disposable persistent profile enables the real installability checks.
     # An incognito context, even a fresh one, always prohibits PWA installation.
@@ -628,6 +633,13 @@ def check_browser(url: str, rollout: Rollout | None = None) -> None:
         )
         try:
             run(browser, url, rollout)
+            if reference:
+                page = browser.pages[0]
+                expect(
+                    version(page) == release(reference), "Unexpected published release"
+                )
+                check_cache(page, url, reference)
+                print("Installed files match the Pages artifact", flush=True)
         finally:
             browser.close()
 
@@ -639,7 +651,7 @@ def check_artifact(root: Path) -> None:
     with local_site(rollout) as url:
         # A release candidate is read-only. Only the local rollout test
         # should switch the server to synthetic updates from build/pages.
-        check_browser(url)
+        check_browser(url, reference=root)
         for script in ("verify_mobile.py", "verify_web.py"):
             subprocess.run(
                 ["uv", "run", "--script", f"tools/{script}", "--url", url],
@@ -651,6 +663,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--url", help="Smoke-test an existing deployment")
+    parser.add_argument(
+        "--reference", type=Path, help="Compare a live cache with this artifact"
+    )
     source.add_argument(
         "--artifact",
         type=Path,
@@ -658,8 +673,12 @@ def main() -> None:
         help="Check PWA, touch and desktop browsers against an extracted Pages site",
     )
     args = parser.parse_args()
+    if args.reference:
+        if not args.url:
+            parser.error("--reference requires --url")
+        check_site(args.reference)
     if args.url:
-        check_browser(args.url)
+        check_browser(args.url, reference=args.reference)
     elif args.artifact:
         check_artifact(args.artifact)
     else:

@@ -104,9 +104,10 @@ def shell(root: Path) -> None:
     (root / "index.html").write_text(html)
 
 
-def seal(root: Path) -> str:
+def seal(root: Path, template: str | None = None) -> str:
     """Version the worker and all delivered files without dates or checkout paths."""
-    template = (PWA / "worker.js").read_text()
+    if template is None:
+        template = (PWA / "worker.js").read_text()
     fingerprint = hashlib.sha256(template.encode())
     files: dict[str, str] = {}
     for path in sorted(root.rglob("*")):

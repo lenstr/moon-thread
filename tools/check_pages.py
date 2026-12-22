@@ -20,6 +20,15 @@ def release(root: Path) -> str:
     return match[1]
 
 
+def worker_parts(root: Path) -> tuple[dict[str, str], str]:
+    worker = (root / "sw.js").read_text()
+    prefix = f'const RELEASE = "{release(root)}";\nconst PRECACHE = '
+    if not worker.startswith(prefix):
+        raise ValueError("Service worker and HTML releases do not match")
+    manifest, end = json.JSONDecoder().raw_decode(worker, len(prefix))
+    return manifest, worker[end:].removeprefix(";\n\n")
+
+
 def check_site(root: Path) -> str:
     # Files added by the exporter must never become part of the public site.
     # Read only actual files under the export root, not paths from the manifest.
@@ -31,11 +40,7 @@ def check_site(root: Path) -> str:
             files[path.relative_to(root).as_posix()] = path
 
     version = release(root)
-    worker = (root / "sw.js").read_text()
-    prefix = f'const RELEASE = "{version}";\nconst PRECACHE = '
-    if not worker.startswith(prefix):
-        raise ValueError("Service worker and HTML releases do not match")
-    manifest, _ = json.JSONDecoder().raw_decode(worker, len(prefix))
+    manifest, _ = worker_parts(root)
     if files.keys() != manifest.keys():
         extra = sorted(files.keys() - manifest.keys())
         missing = sorted(manifest.keys() - files.keys())
