@@ -145,7 +145,7 @@ bake_web :: proc() -> bool {
 	used := int(offset_of(Terrain, bits)) + (terrain.used + 1) * size_of(terrain.bits[0])
 	if !write_asset("terrain", mem.ptr_to_bytes(&terrain)[:used]) ||
 	   !write_asset("geometry", mem.ptr_to_bytes(&layout)) ||
-	   !write_mesh("vertices", builder.verts[:]) ||
+	   !write_vertices(builder.verts[:]) ||
 	   !write_mesh("indices", builder.solid[:]) ||
 	   !write_asset("plants", mem.slice_to_bytes(builder.plants)) {
 		return false

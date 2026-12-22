@@ -54,6 +54,7 @@ class Rollout:
         self.stale = False
         self.count: Counter[str] = Counter()
         self.break_once: set[str] = set()
+        self.interrupted = Event()
         self.disconnect = Event()
         self.resumed: dict[str, int] = {}
 
@@ -68,6 +69,14 @@ class Rollout:
 
     def transfers(self) -> int:
         return sum(n for name, n in self.count.items() if name.endswith(".bin"))
+
+    def check_payloads(self) -> None:
+        expected = Counter(path.name for path in (self.site / "assets").glob("*.bin"))
+        actual = Counter({k: n for k, n in self.count.items() if k.endswith(".bin")})
+        expect(
+            expected == actual,
+            f"Extra or missing downloads: {actual - expected}, {expected - actual}",
+        )
 
 
 @contextmanager
@@ -116,6 +125,8 @@ def local_site(rollout: Rollout) -> Iterator[str]:
                     if broken:
                         self.wfile.write(stream.read(INTERRUPT_AT))
                         self.wfile.flush()
+                        if not rollout.break_once:
+                            rollout.interrupted.set()
                         # A loopback server can close before the browser has
                         # observed even its first bytes. The test releases
                         # both connections once real progress is visible.
@@ -323,7 +334,7 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
         snap(page, "new-version")
         expect(page.is_visible("#later"), "No option to postpone the update")
         expect(version(page) == original, "Ready update forced a restart")
-        expect(rollout.transfers() == 16, "Unchanged models downloaded again")
+        rollout.check_payloads()
         for size in [(320, 568), (568, 320), (390, 844)]:
             page.set_viewport_size({"width": size[0], "height": size[1]})
             frames(page, 4)
@@ -399,17 +410,18 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
 
 def check_interruption(context: BrowserContext) -> None:
     broken = Rollout()
-    broken.break_once.update({"vertices", "terrain"})
+    broken.break_once.update({"lumi", "terrain"})
     with local_site(broken) as url:
         page = context.new_page()
         page.goto(url + "?verify")
         try:
-            page.wait_for_function("document.querySelector('#progress').value > 0.25")
+            expect(broken.interrupted.wait(timeout=10), "Both transfers must start")
+            page.wait_for_function("document.querySelector('#progress').value > 0")
             frames(page, 4)
         finally:
             broken.disconnect.set()
         wait_for_game(page)
-        for resource in ("vertices", "terrain"):
+        for resource in ("lumi", "terrain"):
             offset = broken.resumed.get(resource, 0)
             expect(
                 0 < offset <= INTERRUPT_AT,
@@ -450,10 +462,7 @@ def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
         check_install(page, url)
         if rollout:
             print("Initial payload requests", rollout.transfers(), flush=True)
-            expect(
-                rollout.transfers() == 16,
-                "First launch downloaded assets more than once",
-            )
+            rollout.check_payloads()
         page.click("#play")
         collect_pearl(page)
         saved = page.evaluate("key => localStorage.getItem(key)", TEST_BOOK)

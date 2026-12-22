@@ -208,6 +208,13 @@ class Resources {
         this.total = Object.values(manifest).reduce((sum, entry) => sum + entry.download, 0);
         this.loaded = 0;
         this.progressFrame = 0;
+        this.models = Object.keys(manifest).filter(name => manifest[name].mesh);
+        this.vertexBytes = 0;
+        for (const name of this.models) {
+            const { mesh } = manifest[name];
+            checkAsset(mesh.offset === this.vertexBytes && mesh.bytes > 0, name);
+            this.vertexBytes += mesh.bytes;
+        }
     }
 
     async stream(name) {
@@ -253,17 +260,28 @@ class Resources {
         }
     }
 
-    // Decode at most one 1 MiB block into the reusable staging area. Bytes
-    // from a ReadableStream may straddle any block or vertex boundary.
-    async mesh(game, name, index, signal) {
+    // Three streams overlap network latency while bounding partial blocks.
+    // No task yields between a write to shared Wasm memory and its upload.
+    async meshes(game, signal) {
+        const names = [...this.models, "indices"];
+        const next = names.values();
+        const worker = async () => {
+            const block = new Uint8Array(game.moon_block_bytes());
+            for (const name of next) {
+                await this.mesh(game, name, block, signal);
+            }
+        };
+        await Promise.all([worker(), worker(), worker()]);
+    }
+
+    async mesh(game, name, staging, signal) {
         signal.throwIfAborted();
         const stream = await this.stream(name);
         signal.throwIfAborted();
         const entry = this.manifest[name];
-        const block = game.moon_block_bytes();
-        const pointer = game.moon_stage(block);
-        checkAsset(pointer, name);
-        const staging = new Uint8Array(game.memory.buffer, pointer, block);
+        const block = staging.length;
+        const index = name === "indices" ? 1 : 0;
+        const { offset, copies, step } = entry.mesh ?? { offset: 0, copies: 1, step: 0 };
         const reader = stream.getReader();
         signal.addEventListener("abort", () => reader.cancel().catch(() => {}), { once: true });
         let buffered = 0;
@@ -281,7 +299,12 @@ class Resources {
                 buffered += count;
                 start += count;
                 if (buffered === block || sent + buffered === entry.size) {
-                    checkAsset(game.moon_mesh(index, buffered), name);
+                    checkAsset(sent + buffered <= entry.size, name);
+                    copyBytes(game, staging.subarray(0, buffered));
+                    const ok = game.moon_mesh(
+                        index, buffered, offset + sent, entry.size, copies, step,
+                    );
+                    checkAsset(ok, name);
                     sent += buffered;
                     buffered = 0;
                 }
@@ -348,8 +371,7 @@ async function loadScene(game, gpu, device, assets, width, height, mobile) {
         assets.read("plants"),
         texture("interface.atlas"),
         Promise.all(materials),
-        assets.mesh(game, "vertices", 0, upload.signal)
-            .then(() => assets.mesh(game, "indices", 1, upload.signal)),
+        assets.meshes(game, upload.signal),
     ]).catch(error => {
         // A failed texture can race a retry while the old mesh stream is
         // still writing into the same reusable Wasm staging buffer.
@@ -430,7 +452,7 @@ export async function loadEngine(width, height, progress, fail, lost, checking, 
         const bgra = navigator.gpu.getPreferredCanvasFormat() === "bgra8unorm";
         const timestamps = device.features.has("timestamp-query");
         const opened = game.moon_device(
-            handle, bgra, timestamps, manifest.vertices.size, manifest.indices.size,
+            handle, bgra, timestamps, assets.vertexBytes, manifest.indices.size,
         );
         checkAsset(opened, "WebGPU");
         await loadScene(game, gpu, device, assets, width, height, light);

@@ -90,23 +90,34 @@ moon_stage :: proc "c" (size: int) -> rawptr {
 }
 
 @(export)
-moon_mesh :: proc "c" (index, size: int) -> bool {
+moon_mesh :: proc "c" (index, size, offset, spacing, copies, step: int) -> bool {
 	context = runtime.default_context()
 	r := &web.renderer
 	if index < 0 || index > 1 || size <= 0 || size > MESH_BLOCK_BYTES || size > len(assets.staging) {
 		return false
 	}
-	offset := assets.received[index]
 	limit := r.vertex_bytes if index == 0 else r.index_bytes
 	stride := size_of(gpu.Vertex) if index == 0 else size_of(u32)
-	if size % stride != 0 || u64(size) != min(MESH_BLOCK_BYTES, limit - offset) {
+	if offset < 0 || size % stride != 0 || offset % stride != 0 ||
+	   spacing < size || spacing % stride != 0 || copies < 1 || copies > JELLIES ||
+	   (index == 1 && copies != 1) ||
+	   u64(offset) + u64(copies - 1) * u64(spacing) + u64(size) > limit {
 		return false
 	}
 	words := assets.decoded[:size / size_of(u32)]
 	unpack_mesh_block(words, assets.staging[:size], stride / size_of(u32))
 	buffer := r.vertex_buffer if index == 0 else r.index_buffer
-	w.QueueWriteBuffer(r.queue, buffer, offset, raw_data(words), uint(size))
-	assets.received[index] += u64(size)
+	for instance in 0 ..< copies {
+		if instance > 0 {
+			vertices := ([^]gpu.Vertex)(raw_data(words))[:size / size_of(gpu.Vertex)]
+			for &vertex in vertices {
+				vertex.data.w += f32(step)
+			}
+		}
+		at := u64(offset) + u64(instance) * u64(spacing)
+		w.QueueWriteBuffer(r.queue, buffer, at, raw_data(words), uint(size))
+	}
+	assets.received[index] += u64(size) * u64(copies)
 	return true
 }
 

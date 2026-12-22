@@ -7,6 +7,19 @@ import "core:testing"
 import "gpu"
 
 @(test)
+web_instances_preserve_every_vertex :: proc(t: ^testing.T) {
+	first := gpu.Vertex{position = {2, -1, 0}, data = {3, 0.125, 1, 8}}
+	second := first
+	second.data.w -= 1
+	vertices := [?]gpu.Vertex{first, second}
+	testing.expect(t, same_copies(vertices[:], 2, -1))
+	testing.expect(t, !same_copies(vertices[:], 2, 1))
+	testing.expect(t, !same_copies(vertices[:], 3, -1))
+	vertices[1].data.y += 0.001
+	testing.expect(t, !same_copies(vertices[:], 2, -1))
+}
+
+@(test)
 lossless_mesh_planes :: proc(t: ^testing.T) {
 	// Cover negative deltas, signed zero, wrapping, and all exponent bits.
 	words := [?]u32{

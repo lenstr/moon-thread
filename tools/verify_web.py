@@ -466,11 +466,11 @@ def check_streaming(browser: Browser, url: str) -> None:
         const fetchResource = window.fetch.bind(window);
         window.fetch = async (url, options) => {
             const response = await fetchResource(url, options);
-            if (!String(url).startsWith("assets/vertices.")) {
+            if (!String(url).startsWith("assets/lumi.")) {
                 return response;
             }
             const data = new Uint8Array(await response.arrayBuffer());
-            const boundary = 8 * 1024 * 1024;
+            const boundary = 512 * 1024;
             return new Response(new ReadableStream({
                 start(controller) {
                     window.sendMesh = () => controller.enqueue(data.subarray(0, boundary));
@@ -489,7 +489,7 @@ def check_streaming(browser: Browser, url: str) -> None:
     value = page.locator("#progress").evaluate("bar => bar.value")
     page.evaluate("window.sendMesh()")
     page.wait_for_function(
-        "before => document.querySelector('#progress').value > before + 0.08",
+        "before => document.querySelector('#progress').value > before + 0.005",
         arg=value,
     )
     expect(page.is_hidden("#play"), "Game started with a partial mesh")
@@ -497,7 +497,7 @@ def check_streaming(browser: Browser, url: str) -> None:
     page.screenshot(path=OUTPUT / "partial-download.png")
     page.evaluate("window.corruptMesh()")
     page.wait_for_selector("#problem")
-    expect("vertices" in page.inner_text("#message"), "Missed a corrupt mesh block")
+    expect("lumi" in page.inner_text("#message"), "Missed a corrupt mesh block")
     page.close()
 
 

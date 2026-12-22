@@ -22,7 +22,6 @@ RAW = Path("build/web-raw")
 SCENE = (
     "geometry",
     "terrain",
-    "vertices",
     "indices",
     "plants",
     "material-0",
@@ -43,6 +42,7 @@ class Asset(TypedDict):
     encoding: str
     header: NotRequired[int]
     regions: NotRequired[list[Region]]
+    mesh: NotRequired[dict[str, int]]
     block_bytes: NotRequired[int]
     blocks: NotRequired[list[str]]
 
@@ -114,13 +114,23 @@ def package(path: Path) -> tuple[str, Asset]:
 
 
 def main() -> None:
-    sources = [RAW / name for name in SCENE]
+    parts = json.loads((RAW / "parts.json").read_text())
+    sources = [RAW / part["name"] for part in parts]
+    sources.extend(RAW / name for name in SCENE)
     sources.append(Path("assets/interface.atlas"))
     audio = Path("assets/audio")
     clips = json.loads((audio / "production.json").read_text())
     sources.extend(audio / clip["file"] for clip in clips)
     with ThreadPoolExecutor(max_workers=4) as pool:
         manifest = dict(pool.map(package, sources))
+    offset = 0
+    for part in parts:
+        name = part.pop("name")
+        entry = manifest[name]
+        if part["offset"] != offset or part["bytes"] != entry["size"] * part["copies"]:
+            raise ValueError(f"Inconsistent vertex range for {name}")
+        entry["mesh"] = part
+        offset += part["bytes"]
     install(WEB / "assets.json", (json.dumps(manifest, indent=2) + "\n").encode())
     raw = sum(int(item["size"]) for item in manifest.values())
     packed = sum(int(item["download"]) for item in manifest.values())

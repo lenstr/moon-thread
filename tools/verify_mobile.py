@@ -97,6 +97,7 @@ def check_quality(page: Page) -> None:
         page.evaluate("!localStorage.getItem('moon-thread:graphics')"),
         "Changed the real graphics preference",
     )
+    before_downloads = page.evaluate("performance.getEntriesByType('resource').length")
     page.evaluate("""() => {
         window.releasedTargets = [];
         const destroy = GPUTexture.prototype.destroy;
@@ -128,8 +129,11 @@ def check_quality(page: Page) -> None:
         "Superseded frame targets were left for garbage collection",
     )
     expect(
-        page.evaluate("""() => performance.getEntriesByType("resource")
-            .filter(entry => entry.name.includes("vertices")).length === 1"""),
+        page.evaluate(
+            """start => performance.getEntriesByType("resource").slice(start)
+                .every(entry => !entry.name.includes("/assets/"))""",
+            before_downloads,
+        ),
         "Changing quality reloaded the mesh",
     )
     page.reload()
