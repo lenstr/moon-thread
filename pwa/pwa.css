@@ -5,6 +5,10 @@
     gap: 10px;
 }
 
+#menu.restoring #edition, #menu.failed #edition {
+    display: none;
+}
+
 #menu.ready #edition {
     position: fixed;
     top: calc(var(--top) + clamp(13px, 3.1dvh, 36px));

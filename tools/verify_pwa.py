@@ -21,7 +21,15 @@ from urllib.parse import urlsplit
 
 from pages import PAGES, RELEASE_MARKER, seal
 from playwright.sync_api import BrowserContext, Page, sync_playwright
-from verify_web import browser_binary, collect_pearl, frames, state, wait_for_game
+from verify_web import (
+    DEVICE_PROBE,
+    browser_binary,
+    check_recovery,
+    collect_pearl,
+    frames,
+    state,
+    wait_for_game,
+)
 from web_checks import PLAYER_BOOK, TEST_BOOK, expect
 
 OUTPUT = Path("build/pwa-checks")
@@ -235,6 +243,8 @@ def check_offline(page: Page, url: str, expected: str) -> None:
         frames(page, 4)
         expect(state(page)["map_open"], "Offline atlas did not open")
         snap(page, "offline")
+        check_recovery(page)
+        expect(state(page)["pearls"] == 1, "Offline GPU recovery lost the journal")
         play_from_home_screen(page, url)
     finally:
         context.set_offline(False)
@@ -428,6 +438,7 @@ def check_interruption(context: BrowserContext) -> None:
 def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
     context.set_default_timeout(20000)
     page = context.pages[0]
+    page.add_init_script(DEVICE_PROBE)
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on(

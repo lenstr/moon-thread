@@ -18,6 +18,14 @@ PORT = 4182
 
 
 class GameHandler(SimpleHTTPRequestHandler):
+    def do_GET(self) -> None:
+        try:
+            super().do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            # The browser cancels an in-flight mesh when another resource
+            # fails verification or a tab navigates away mid-transfer.
+            return
+
     def end_headers(self) -> None:
         # Keep caches local to each asset revision. The game and its manifest
         # are tiny compared to the geometry and must always agree after a build.

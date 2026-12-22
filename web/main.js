@@ -21,6 +21,8 @@ const graphics = new Graphics(checking);
 let engine;
 let sound;
 let phase = "loading";
+let recovery;
+let lastRecovery = -Infinity;
 let frameRequest = 0;
 let lastFrame = 0;
 let capture = false;
@@ -73,6 +75,73 @@ function showNotice(message) {
     }, 3000);
 }
 
+function deviceLost() {
+    if (!controls || phase === "restoring") {
+        fail(new Error("Связь с WebGPU прервалась при загрузке. Попробуйте ещё раз."));
+        return;
+    }
+    // Never loop on a driver that repeatedly returns a lost device.
+    recovery = phase === "title" ? "title" : "paused";
+    if (performance.now() - lastRecovery < 30000) {
+        fail(new Error("Браузер снова прервал работу WebGPU. Игра на паузе. " +
+            "Попробуйте восстановить графику через несколько секунд."));
+        return;
+    }
+    restoreGraphics();
+}
+
+async function restoreGraphics() {
+    phase = "restoring";
+    stopFrames();
+    document.querySelector("dialog[open]")?.close();
+    menu.hidden = false;
+    menu.className = "restoring";
+    tools.hidden = true;
+    choices.hidden = true;
+    notice.hidden = true;
+    document.querySelector("#problem").hidden = true;
+    document.querySelector("#message").textContent = "";
+    loading.hidden = false;
+    progress.value = 0;
+    stage.textContent = "Восстанавливаем графику…";
+    percent.textContent = "";
+    if (document.hidden) {
+        await new Promise(resolve => {
+            document.addEventListener("visibilitychange", resolve, { once: true });
+        });
+    }
+
+    try {
+        lastRecovery = performance.now();
+        await engine.restore(width, height, graphics.light);
+        if (phase !== "restoring") {
+            return;
+        }
+        loading.hidden = true;
+        tools.hidden = false;
+        choices.hidden = false;
+        phase = recovery;
+        recovery = undefined;
+        if (phase === "title") {
+            menu.className = "ready";
+        } else {
+            showPause(controls.readFlags());
+            showNotice("Графика восстановлена. Погружение на паузе");
+        }
+        redraw(true);
+    } catch (error) {
+        fail(error);
+    }
+}
+
+function retry() {
+    if (recovery) {
+        restoreGraphics();
+    } else {
+        location.reload();
+    }
+}
+
 function fail(error) {
     if (phase === "failed") {
         return;
@@ -87,6 +156,8 @@ function fail(error) {
     loading.hidden = true;
     choices.hidden = true;
     document.querySelector("#problem").hidden = false;
+    document.querySelector("#retry").textContent = recovery
+        ? "Восстановить графику" : "Попробовать снова";
     const message = error?.message ?? "";
     document.querySelector("#message").textContent = /[а-яё]/i.test(message)
         ? message
@@ -99,7 +170,9 @@ function updateLoading(loaded, total) {
     const mib = (loaded / 1048576).toFixed(1).replace(".", ",");
     const amount = loaded < 1048576 ? Math.round(loaded / 1024) + " КиБ" : mib + " МиБ";
     percent.textContent = amount + " · " + Math.floor(fraction * 100) + "%";
-    if (loaded === total) {
+    if (phase === "restoring") {
+        stage.textContent = "Восстанавливаем графику…";
+    } else if (loaded === total) {
         stage.textContent = "Открываем океан…";
     } else {
         stage.textContent = fraction < .6 ? "Собираем риф…" : "Зажигаем звёзды…";
@@ -314,7 +387,9 @@ function checkInterface() {
         state: engine.state,
         audio: () => sound?.sample(),
         memory: () => engine.game.memory.buffer.byteLength,
-        timestamps: engine.device.features.has("timestamp-query"),
+        get timestamps() {
+            return engine.device?.features.has("timestamp-query") ?? false;
+        },
         readyMs: performance.now(),
         replay(route, tick, pixelsX, pixelsY) {
             if (phase !== "playing" || !engine.game.moon_replay(route, tick, false, true)) {
@@ -358,8 +433,8 @@ async function setup() {
             resize();
         }
     });
-    document.querySelector("#retry").addEventListener("click", () => location.reload());
-    engine = await loadEngine(width, height, updateLoading, fail, checking, graphics.light);
+    document.querySelector("#retry").addEventListener("click", retry);
+    engine = await loadEngine(width, height, updateLoading, fail, deviceLost, checking, graphics.light);
     try {
         sound = await loadSounds(engine.game, engine.assets, checking);
     } catch (error) {

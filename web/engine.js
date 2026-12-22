@@ -15,18 +15,47 @@ class BrowserGPU extends odin.WebGPUInterface {
     }
 }
 
-async function openDevice() {
+async function openDevice(mobile) {
     if (!isSecureContext) {
         throw new Error("Откройте игру через localhost или HTTPS.");
     }
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
-    if (!adapter) {
-        throw new Error(
-            "Нужен WebGPU. Откройте игру в обычном браузере с включённым аппаратным ускорением.",
-        );
+    const gpu = navigator.gpu;
+    if (!gpu) {
+        const android = /Android/.test(navigator.userAgent);
+        const suggestion = android
+            ? "Попробуйте открыть игру в Chrome или Brave на этом телефоне."
+            : "Откройте игру в браузере с поддержкой WebGPU и аппаратным ускорением.";
+        throw new Error("Браузер не предоставляет WebGPU. " + suggestion);
     }
-    const features = adapter.features.has("timestamp-query") ? ["timestamp-query"] : [];
-    return adapter.requestDevice({ label: "Лунная нить", requiredFeatures: features });
+
+    // The browser may still be restarting its GPU process after a background
+    // tab is brought back. Retry without an adapter hint or optional timers.
+    let found = false;
+    for (const delay of [0, 400, 1200]) {
+        if (delay) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        try {
+            const options = mobile || delay ? {} : { powerPreference: "high-performance" };
+            const adapter = await gpu.requestAdapter(options);
+            if (!adapter) {
+                continue;
+            }
+            found = true;
+            const timestamps = !delay && adapter.features.has("timestamp-query");
+            return await adapter.requestDevice({
+                label: "Лунная нить",
+                requiredFeatures: timestamps ? ["timestamp-query"] : [],
+            });
+        } catch (error) {
+            console.warn("WebGPU", error);
+        }
+    }
+    if (found) {
+        throw new Error("WebGPU не смог открыть графическое устройство. Попробуйте ещё раз.");
+    }
+    throw new Error("WebGPU доступен, но браузер не нашёл графический адаптер. " +
+        "Закройте другие тяжёлые вкладки и повторите попытку.");
 }
 
 async function instantiate(checking) {
@@ -223,18 +252,22 @@ class Resources {
 
     // Decode at most one 1 MiB block into the reusable staging area. Bytes
     // from a ReadableStream may straddle any block or vertex boundary.
-    async mesh(game, name, index) {
+    async mesh(game, name, index, signal) {
+        signal.throwIfAborted();
         const stream = await this.stream(name);
+        signal.throwIfAborted();
         const entry = this.manifest[name];
         const block = game.moon_block_bytes();
         const pointer = game.moon_stage(block);
         checkAsset(pointer, name);
         const staging = new Uint8Array(game.memory.buffer, pointer, block);
         const reader = stream.getReader();
+        signal.addEventListener("abort", () => reader.cancel().catch(() => {}), { once: true });
         let buffered = 0;
         let sent = 0;
         for (;;) {
             const { value, done } = await reader.read();
+            signal.throwIfAborted();
             if (done) {
                 break;
             }
@@ -266,6 +299,7 @@ async function loadScene(game, assets, width, height, mobile) {
     // stream writes to the staging buffer until the network phase finishes.
     const capacity = assets.manifest["interface.atlas"].size;
     checkAsset(game.moon_stage(capacity), "интерфейс");
+    const upload = new AbortController();
     const materials = [0, 1, 2].map(index => assets.read("material-" + index));
     const [geometry, terrain, plants, atlas, textures] = await Promise.all([
         assets.read("geometry"),
@@ -273,8 +307,14 @@ async function loadScene(game, assets, width, height, mobile) {
         assets.read("plants"),
         assets.read("interface.atlas"),
         Promise.all(materials),
-        assets.mesh(game, "vertices", 0).then(() => assets.mesh(game, "indices", 1)),
-    ]);
+        assets.mesh(game, "vertices", 0, upload.signal)
+            .then(() => assets.mesh(game, "indices", 1, upload.signal)),
+    ]).catch(error => {
+        // A failed texture can race a retry while the old mesh stream is
+        // still writing into the same reusable Wasm staging buffer.
+        upload.abort();
+        throw error;
+    });
     copyBytes(game, geometry, game.moon_geometry);
     copyBytes(game, terrain, game.moon_terrain);
     for (const [index, data] of textures.entries()) {
@@ -296,36 +336,70 @@ export function readString(game, pointer) {
     return new TextDecoder().decode(bytes.subarray(0, end));
 }
 
-export async function loadEngine(width, height, progress, fail, checking, mobile) {
+export async function loadEngine(width, height, progress, fail, lost, checking, mobile) {
     const [device, { game, gpu }, manifest] = await Promise.all([
-        openDevice(),
+        openDevice(mobile),
         instantiate(checking),
-        fetch("assets.json", { cache: "no-cache" }).then((response) => response.json()),
+        fetch("assets.json", { cache: "no-cache" }).then(response => response.json()),
     ]);
-    device.addEventListener("uncapturederror", (event) => fail(event.error));
-    device.lost.then((info) => {
-        if (info.reason !== "destroyed") {
-            fail(new Error("Связь с видеокартой прервана. Обновите страницу, чтобы продолжить."));
-        }
-    });
-    device.pushErrorScope("validation");
-    const handle = gpu.devices.create(device);
-    const bgra = navigator.gpu.getPreferredCanvasFormat() === "bgra8unorm";
-    const timestamps = device.features.has("timestamp-query");
-    const opened = game.moon_device(
-        handle, bgra, timestamps, manifest.vertices.size, manifest.indices.size,
-    );
-    checkAsset(opened, "WebGPU");
-    const assets = new Resources(manifest, progress);
-    await loadScene(game, assets, width, height, mobile);
-    const error = await device.popErrorScope();
-    if (error) {
-        throw error;
-    }
-    return {
+    const engine = {
         game,
-        device,
-        assets,
+        device: null,
+        assets: new Resources(manifest, progress),
         state: () => JSON.parse(readString(game, game.moon_state())),
+        async restore(width, height, light) {
+            if (engine.device) {
+                const previous = engine.device;
+                engine.device = null;
+                game.moon_release_device();
+                previous.destroy();
+            }
+            // The audio bank and the live game belong to this page, not the
+            // device. Only upload scene resources from the same release.
+            const scene = Object.fromEntries(
+                Object.entries(manifest).filter(([name]) => !name.endsWith(".wav")),
+            );
+            const assets = new Resources(scene, progress);
+            await attach(await openDevice(light), assets, width, height, light);
+        },
     };
+
+    async function attach(device, assets, width, height, light) {
+        engine.device = device;
+        let initializing = true;
+        let interrupted;
+        device.addEventListener("uncapturederror", event => {
+            if (initializing) {
+                interrupted = event.error;
+            } else if (engine.device === device) {
+                fail(event.error);
+            }
+        });
+        device.lost.then(() => {
+            if (initializing) {
+                // Finish any upload already touching the shared staging buffer
+                // before making a manual retry available.
+                interrupted = new Error("Связь с WebGPU прервалась при загрузке. Попробуйте ещё раз.");
+            } else if (engine.device === device) {
+                lost();
+            }
+        });
+        device.pushErrorScope("validation");
+        const handle = gpu.devices.create(device);
+        const bgra = navigator.gpu.getPreferredCanvasFormat() === "bgra8unorm";
+        const timestamps = device.features.has("timestamp-query");
+        const opened = game.moon_device(
+            handle, bgra, timestamps, manifest.vertices.size, manifest.indices.size,
+        );
+        checkAsset(opened, "WebGPU");
+        await loadScene(game, assets, width, height, light);
+        const error = await device.popErrorScope();
+        if (interrupted || error) {
+            throw interrupted ?? error;
+        }
+        initializing = false;
+    }
+
+    await attach(device, engine.assets, width, height, mobile);
+    return engine;
 }

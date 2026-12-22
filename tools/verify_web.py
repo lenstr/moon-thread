@@ -486,12 +486,119 @@ def check_streaming(browser: Browser, url: str) -> None:
     page.close()
 
 
+# Retire only the GPUDevice of a disposable test page. This exercises the
+# browser's actual lost promise, without interrupting the shared GPU process.
+DEVICE_PROBE = """
+if (new URLSearchParams(location.search).has("verify")) {
+    const request = GPUAdapter.prototype.requestDevice;
+    window.deviceCount = 0;
+    GPUAdapter.prototype.requestDevice = async function(options) {
+        const device = await request.call(this, options);
+        window.deviceCount++;
+        window.dropDevice = () => device.destroy();
+        return device;
+    };
+}
+"""
+
+
+def check_recovery(page: Page) -> None:
+    memory = page.evaluate("moonCheck.memory()")
+    before = page.evaluate("""() => {
+        const state = moonCheck.state();
+        dropDevice();
+        return state;
+    }""")
+    page.wait_for_selector("#menu.paused, #problem:not([hidden])", timeout=30000)
+    expect(page.is_hidden("#problem"), page.inner_text("#message"))
+    page.wait_for_function("deviceCount === 2 && moonCheck.state().submitted > 0")
+    after = state(page)
+    for field in (
+        "tick",
+        "position",
+        "phase",
+        "leg",
+        "replay",
+        "pin",
+        "pearls",
+        "map_open",
+        "stats",
+    ):
+        expect(after[field] == before[field], f"Device loss reset {field}")
+    expect(
+        page.evaluate("moonCheck.memory()") == memory, "Device loss grew Wasm memory"
+    )
+    page.click("#play")
+    if before["map_open"]:
+        page.keyboard.press("Escape")
+    page.wait_for_function(
+        "tick => moonCheck.state().tick > tick && moonCheck.audio().state === 'running'",
+        arg=before["tick"],
+    )
+
+
+def check_device_loss(browser: Browser, url: str) -> None:
+    page = browser.new_page(
+        viewport={"width": WIDTH, "height": HEIGHT}, service_workers="block"
+    )
+    page.add_init_script(DEVICE_PROBE)
+    # A missing adapter on the first attempt should be retried without
+    # relying on optional timestamp queries or power preferences.
+    page.add_init_script("""const request = GPU.prototype.requestAdapter;
+        window.attempts = 0;
+        GPU.prototype.requestAdapter = function(options) {
+            if (++attempts === 1) {
+                return Promise.resolve(null);
+            }
+            return request.call(this, options);
+        };""")
+    page.goto(url)
+    wait_for_game(page)
+    expect(page.evaluate("attempts === 2"), "Missing adapter was not retried")
+    page.click("#tours")
+    page.click('[data-route="trench"]')
+    page.keyboard.press("F4")
+    page.wait_for_function("moonCheck.state().tick > 90 && moonCheck.state().stats")
+    check_recovery(page)
+    page.wait_for_function("moonCheck.state().gpu_samples > 0 || !moonCheck.timestamps")
+    page.evaluate("dropDevice()")
+    page.wait_for_selector("#problem")
+    expect(page.evaluate("deviceCount === 2"), "Repeated loss caused an automatic loop")
+    expect("Восстановить" in page.inner_text("#retry"), "Missing manual recovery")
+    tick = state(page)["tick"]
+    page.route(
+        "**/assets/geometry.*",
+        lambda route: route.fulfill(status=200, body=b"Corrupt geometry"),
+        times=1,
+    )
+    page.click("#retry")
+    page.wait_for_selector("#problem")
+    expect("geometry" in page.inner_text("#message"), "Missed a failed restore upload")
+    page.click("#retry")
+    page.wait_for_selector("#menu.paused")
+    expect(page.evaluate("deviceCount === 4"), "Manual recovery failed")
+    expect(state(page)["tick"] == tick, "Manual recovery changed the game")
+    page.close()
+
+
 def check_failure_modes(browser: Browser, url: str) -> None:
     page = browser.new_page()
     page.add_init_script("Object.defineProperty(navigator, 'gpu', {value: undefined})")
     page.goto(url)
     page.wait_for_selector("#problem")
-    expect("WebGPU" in page.inner_text("#message"), "Missing WebGPU was not explained")
+    expect(
+        "не предоставляет WebGPU" in page.inner_text("#message"),
+        "Missing WebGPU was not explained",
+    )
+    page.close()
+
+    page = browser.new_page()
+    page.add_init_script("GPU.prototype.requestAdapter = async () => null")
+    page.goto(url)
+    page.wait_for_selector("#problem")
+    expect(
+        "адаптер" in page.inner_text("#message"), "Missing adapter was not explained"
+    )
     page.close()
 
     page = browser.new_page()
@@ -600,6 +707,7 @@ def check_game(
     page.close()
     scenes["portrait"] = check_portrait(browser, url)
     check_failure_modes(browser, url)
+    check_device_loss(browser, url)
     if url.startswith("http://127.0.0.1:"):
         check_streaming(browser, url)
     return report

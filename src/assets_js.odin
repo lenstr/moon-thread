@@ -19,6 +19,18 @@ Web_Assets :: struct {
 
 assets: Web_Assets
 
+// Keep the session, camera, archive and collision data intact when the
+// browser revokes the GPU device. All handles belong to the old device.
+@(export)
+moon_release_device :: proc "c" () {
+	context = runtime.default_context()
+	gpu.destroy(&web.renderer)
+	delete(assets.staging)
+	assets.staging = nil
+	assets.received = {}
+	reset_metrics(&web.scratch.metrics, &web.renderer, 0)
+}
+
 @(export)
 moon_device :: proc "c" (
 	device: w.Device, bgra, timestamps: bool, vertex_bytes, index_bytes: u32,
