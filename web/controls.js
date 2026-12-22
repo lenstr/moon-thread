@@ -12,11 +12,31 @@ function keyName(code) {
 }
 
 export function connectControls(game, canvas, playing, command, redraw) {
-    const { keys, actions } = JSON.parse(readString(game, game.moon_bindings()));
+    const { keys, actions, flags } = JSON.parse(readString(game, game.moon_bindings()));
     const codes = new Map(keys.map((name, index) => [name, index]));
+    const mask = Object.fromEntries(flags.map((name, i) => [name, 1 << i]));
+    const state = {};
+    let previous = -1;
     let pointer = null;
     let lastX = 0;
     let lastY = 0;
+
+    function readFlags() {
+        const value = game.moon_flags();
+        if (value !== previous) {
+            for (const flag of flags) {
+                state[flag] = Boolean(value & mask[flag]);
+            }
+            previous = value;
+        }
+        return state;
+    }
+
+    function press(name, shift = false, alt = false) {
+        const action = game.moon_press(codes.get(name), shift, alt);
+        command(actions[action]);
+        redraw();
+    }
 
     function clear() {
         pointer = null;
@@ -88,5 +108,5 @@ export function connectControls(game, canvas, playing, command, redraw) {
         const scale = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? .01 : .28;
         game.moon_look(0, 0, -event.deltaY * scale);
     }, { passive: false });
-    return clear;
+    return { clear, press, readFlags };
 }

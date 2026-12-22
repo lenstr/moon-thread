@@ -13,9 +13,9 @@ from xml.etree import ElementTree
 import resvg_py
 from PIL import Image, ImageDraw, ImageFont
 from prepare import atomic_output
+from ui_assets import UI, treasures
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
-UI = ASSETS / "ui"
 EM = 48
 ICON_BASE = 0x460
 WIDTH = 2048
@@ -88,21 +88,13 @@ def illustrations(atlas: Atlas) -> None:
         with Image.open(UI / f"{name}.png") as art:
             art.thumbnail((1016, 1016), Image.Resampling.LANCZOS)
             atlas.insert(ICON_BASE + index, art, index * 1024 + 4, 4)
-    # The source sheet has hand-painted cells. Keep all of the pearl and
-    # the hanging crescent clear of the seam between the last two rows.
-    with Image.open(UI / "treasures.png") as sheet:
-        columns = [0, 410, 818, sheet.width]
-        rows = [0, 392, 792, sheet.height]
-        for index in range(9):
-            y, x = divmod(index, 3)
-            item = sheet.crop((columns[x], rows[y], columns[x + 1], rows[y + 1]))
-            item.thumbnail((192, 192), Image.Resampling.LANCZOS)
-            atlas.insert(
-                ICON_BASE + 2 + index,
-                item,
-                1030 + (index % 5) * 204,
-                615 + (index // 5) * 206,
-            )
+    for index, (_, item) in enumerate(treasures()):
+        atlas.insert(
+            ICON_BASE + 2 + index,
+            item,
+            1030 + (index % 5) * 204,
+            615 + (index // 5) * 206,
+        )
 
 
 def controls(atlas: Atlas) -> None:

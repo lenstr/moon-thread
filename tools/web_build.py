@@ -1,11 +1,13 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
+# dependencies = ["pillow==12.2.0"]
 # ///
 """Compile the shared Odin game for the browser and copy its matching JS bindings."""
 
 import argparse
 import hashlib
+import io
 import os
 import shutil
 import subprocess
@@ -13,7 +15,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from PIL import Image
 from prepare import install
+from ui_assets import UI, treasures
 
 WEB = Path("build/web")
 STAMP = Path("build/web.stamp")
@@ -76,6 +80,30 @@ def compile_game(output: Path) -> None:
     )
 
 
+def game_page() -> bytes:
+    # Local references update in the same frame as the button's label. They
+    # also avoid a separate network request when an offline menu changes.
+    symbols = (UI / "symbols.svg").read_text()
+    symbols = symbols.replace("<svg ", '<svg hidden aria-hidden="true" ')
+    symbols = symbols.replace('<symbol id="', '<symbol id="mt-')
+    template = Path("web/index.html").read_text()
+    return template.replace("<!-- game symbols -->", symbols).encode()
+
+
+def web_art() -> None:
+    def publish(name: str, image: Image.Image) -> None:
+        data = io.BytesIO()
+        image.save(data, format="WEBP", quality=91, method=5)
+        install(WEB / f"{name}.webp", data.getvalue())
+
+    with Image.open(UI / "title.png") as logo:
+        logo.thumbnail((1360, 960), Image.Resampling.LANCZOS)
+        publish("title", logo)
+    for name, art in treasures():
+        if name in {"garden", "wreck", "spiral", "beacon", "pearl", "wand"}:
+            publish(name, art)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -97,8 +125,10 @@ def main() -> None:
     install(WEB / "ODIN-LICENSE.txt", (root / "LICENSE").read_bytes())
     install(WEB / "Nunito.ttf", Path("assets/fonts/Nunito.ttf").read_bytes())
     install(WEB / "OFL.txt", Path("assets/fonts/OFL.txt").read_bytes())
+    web_art()
+    install(WEB / "index.html", game_page())
     for source in Path("web").iterdir():
-        if source.suffix in {".html", ".js", ".css", ".svg"}:
+        if source.suffix in {".js", ".css", ".svg"}:
             install(WEB / source.name, source.read_bytes())
     install(STAMP, fingerprint())
 

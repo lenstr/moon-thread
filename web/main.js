@@ -1,6 +1,7 @@
 import { loadSounds } from "./audio.js";
 import { connectControls } from "./controls.js";
 import { loadEngine } from "./engine.js";
+import { connectMenus, showPause, showSound } from "./menus.js";
 
 const canvas = document.querySelector("#ocean");
 const menu = document.querySelector("#menu");
@@ -8,10 +9,9 @@ const loading = document.querySelector("#loading");
 const progress = document.querySelector("#progress");
 const stage = document.querySelector("#stage");
 const choices = document.querySelector("#choices");
-const play = document.querySelector("#play");
-const guide = document.querySelector("#guide");
+const percent = document.querySelector("#percent");
 const notice = document.querySelector("#notice");
-const soundButton = document.querySelector("#sound");
+const tools = document.querySelector("#tools");
 const checking = new URLSearchParams(location.search).has("verify");
 
 let engine;
@@ -20,7 +20,7 @@ let phase = "loading";
 let frameRequest = 0;
 let lastFrame = 0;
 let capture = false;
-let clearInput;
+let controls;
 let messageTimer;
 let width;
 let height;
@@ -28,7 +28,7 @@ let height;
 function resize() {
     if (canvas.classList.contains("benchmark")) {
         // CSS fits the fixed benchmark resolution to the new window.
-        redraw();
+        redraw(true);
         return;
     }
     // Limit the render area on scaled Retina desktops. Preserve the aspect
@@ -42,7 +42,7 @@ function resize() {
     );
     width = Math.max(1, Math.round(viewWidth * scale));
     height = Math.max(1, Math.round(viewHeight * scale));
-    redraw();
+    redraw(true);
 }
 
 function showNotice(message) {
@@ -61,10 +61,10 @@ function fail(error) {
     console.error(error);
     phase = "failed";
     stopFrames();
-    guide.close();
+    document.querySelector("dialog[open]")?.close();
     menu.hidden = false;
     menu.className = "failed";
-    soundButton.hidden = true;
+    tools.hidden = true;
     loading.hidden = true;
     choices.hidden = true;
     document.querySelector("#problem").hidden = false;
@@ -76,6 +76,7 @@ function fail(error) {
 
 function updateLoading(fraction) {
     progress.value = fraction;
+    percent.textContent = Math.floor(progress.position * 100) + "%";
     stage.textContent = fraction < .6 ? "Собираем риф…" : "Зажигаем звёзды…";
 }
 
@@ -139,11 +140,12 @@ function stopFrames() {
     frameRequest = 0;
     lastFrame = 0;
     count = 0;
-    clearInput?.();
+    controls?.clear();
 }
 
-function redraw() {
-    if (engine && !document.hidden && !frameRequest && (phase === "playing" || phase === "title")) {
+function redraw(resized = false) {
+    const visible = phase === "playing" || phase === "title" || (phase === "paused" && resized);
+    if (engine && visible && !document.hidden && !frameRequest) {
         frameRequest = requestAnimationFrame(frame);
     }
 }
@@ -158,6 +160,12 @@ function frame(time) {
         if (phase === "title") {
             if (!game.moon_title(width, height)) {
                 throw new Error("Не удалось открыть сцену у раковины.");
+            }
+            return;
+        }
+        if (phase === "paused") {
+            if (!game.moon_render(width, height)) {
+                throw new Error("Не удалось перерисовать сцену на паузе.");
             }
             return;
         }
@@ -177,7 +185,7 @@ function frame(time) {
             capture = false;
             savePicture();
         }
-        const atlas = Boolean(game.moon_map_open());
+        const atlas = controls.readFlags().Atlas;
         if (canvas.classList.contains("atlas") !== atlas) {
             canvas.classList.toggle("atlas", atlas);
         }
@@ -203,10 +211,7 @@ function toggleSound() {
         return;
     }
     sound.mute(!sound.muted);
-    const label = sound.muted ? "Включить звук" : "Выключить звук";
-    soundButton.setAttribute("aria-label", label);
-    soundButton.title = label + " (M)";
-    soundButton.classList.toggle("muted", sound.muted);
+    showSound(sound.muted);
     if (phase === "playing") {
         if (!sound.muted) {
             resumeAudio();
@@ -230,11 +235,9 @@ function start() {
 
 function pause() {
     stopFrames();
+    notice.hidden = true;
     phase = "paused";
-    menu.className = "paused";
-    play.querySelector("span").textContent = "Продолжить";
-    menu.hidden = false;
-    play.focus({ preventScroll: true });
+    showPause(controls.readFlags());
 }
 
 function command(action) {
@@ -243,6 +246,10 @@ function command(action) {
             pause();
             break;
         case "Fullscreen": {
+            if (!document.fullscreenEnabled) {
+                showNotice("Полный экран недоступен");
+                return;
+            }
             const change = document.fullscreenElement
                 ? document.exitFullscreen()
                 : document.documentElement.requestFullscreen();
@@ -312,26 +319,7 @@ async function setup() {
             resize();
         }
     });
-    soundButton.addEventListener("click", toggleSound);
-    play.addEventListener("click", start);
     document.querySelector("#retry").addEventListener("click", () => location.reload());
-    document.querySelector("#help").addEventListener("click", () => guide.showModal());
-    document.querySelector("#close").addEventListener("click", () => guide.close());
-    window.addEventListener("keydown", (event) => {
-        if (guide.open || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
-            return;
-        }
-        if ((phase === "title" || phase === "paused") && event.code === "KeyM") {
-            event.preventDefault();
-            toggleSound();
-        } else if (phase === "paused" && event.code === "Escape") {
-            event.preventDefault();
-            start();
-        } else if (phase === "title" && event.key === "Enter" && event.target === document.body) {
-            event.preventDefault();
-            start();
-        }
-    });
     engine = await loadEngine(width, height, updateLoading, fail, checking);
     try {
         sound = await loadSounds(engine.game, engine.assets, checking);
@@ -342,8 +330,8 @@ async function setup() {
     if (phase === "failed") {
         return;
     }
-    soundButton.hidden = !sound;
-    clearInput = connectControls(engine.game, canvas, () => phase === "playing", command, redraw);
+    controls = connectControls(engine.game, canvas, () => phase === "playing", command, redraw);
+    connectMenus({ start, command, controls, hasSound: Boolean(sound), phase: () => phase });
     if (checking) {
         checkInterface();
     }

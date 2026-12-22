@@ -183,6 +183,51 @@ def check_controls(page: Page) -> None:
     expect(abs(state(page)["position"][2]) < 0.01, "R did not reset the dive")
 
 
+def check_browser_menus(page: Page) -> None:
+    keyboard = page.keyboard
+    keyboard.press("Escape")
+    page.screenshot(path=OUTPUT / "pause.png")
+    empty = page.locator("#menu :visible > svg use").evaluate_all(
+        "icons => icons.filter(icon => !icon.getBBox().width).map(icon => icon.getAttribute('href'))"
+    )
+    expect(not empty, f"Missing menu icons {empty}")
+    page.click("#hints")
+    expect(not state(page)["hud"], "Pause menu did not turn off hints")
+    page.click("#hints")
+    page.click("#sound")
+    expect(page.evaluate("moonCheck.audio().muted"), "Menu mute failed")
+    page.click("#sound")
+    page.click("#atlas")
+    frames(page, 4)
+    expect(state(page)["map_open"], "Pause menu did not open the atlas")
+    keyboard.press("Escape")
+    keyboard.press("Escape")
+    original = state(page)
+    for route in ("lagoon", "trench", "wander"):
+        page.click("#tours")
+        if route == "lagoon":
+            page.screenshot(path=OUTPUT / "routes.png")
+            keyboard.press("Enter")
+        else:
+            page.click(f'[data-route="{route}"]')
+        frames(page, 6)
+        demo = state(page)
+        expect(demo["replay"] and not demo["map_open"], f"Could not start {route}")
+        expect(demo["deep"] == (route == "trench"), f"Wrong deep flag in {route}")
+        expect(demo["wander"] == (route == "wander"), f"Wrong wander flag in {route}")
+        keyboard.press("Escape")
+    page.click("#home")
+    player = state(page)
+    expect(
+        not player["replay"] and player["position"] == original["position"], "Lost dive"
+    )
+    keyboard.press("Escape")
+    with page.expect_download() as download:
+        page.click("#capture")
+    expect(download.value.suggested_filename.endswith(".png"), "No PNG from menu")
+    expect(page.is_hidden("#menu"), "Menu covered the capture")
+
+
 def check_demos(page: Page) -> None:
     for key, deep, wander in [
         ("p", False, False),
@@ -463,6 +508,7 @@ def check_game(
         page.close()
         return measurements
     check_controls(page)
+    check_browser_menus(page)
     check_demos(page)
     stats = check_panel(page)
     check_journal(page)

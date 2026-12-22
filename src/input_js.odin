@@ -1,6 +1,7 @@
 package main
 
 import "base:runtime"
+import la "core:math/linalg"
 
 // The names match the SDL scancodes used by the shared input handler.
 // Send the enum names once so the JS host never relies on their ordinals.
@@ -9,18 +10,54 @@ Key :: enum {
 	SPACE, C, LSHIFT, RSHIFT, Q, T, V, R, F, H, M, F1, F2, F3, F4, P,
 }
 
+// Publish the order once. Only the bit mask crosses the Wasm boundary
+// on subsequent frames, including when a new ability becomes available.
+Interface_Flag :: enum {
+	Atlas, Hud, Replay, Ride, Riding, Yarn,
+}
+
+@(export)
+moon_flags :: proc "c" () -> u32 {
+	context = runtime.default_context()
+	g := &web.game
+	flags: bit_set[Interface_Flag; u32]
+	if g.map_open {
+		flags += {.Atlas}
+	}
+	if web.options.hud && web.options.debug == 0 {
+		flags += {.Hud}
+	}
+	if web.options.replay {
+		flags += {.Replay}
+	}
+	if g.manta_bond || la.length(g.player - chart.manta) < 8.5 {
+		flags += {.Ride}
+	}
+	if g.riding {
+		flags += {.Riding}
+	}
+	if tally(g.dyes[:]) > 0 {
+		flags += {.Yarn}
+	}
+	return transmute(u32)flags
+}
+
 @(export)
 moon_bindings :: proc "c" () -> cstring {
 	context = runtime.default_context()
 	bindings: struct {
 		keys: [len(Key)]Key,
 		actions: [len(Host_Action)]Host_Action,
+		flags: [len(Interface_Flag)]Interface_Flag,
 	}
 	for key in Key {
 		bindings.keys[int(key)] = key
 	}
 	for action in Host_Action {
 		bindings.actions[int(action)] = action
+	}
+	for flag in Interface_Flag {
+		bindings.flags[int(flag)] = flag
 	}
 	return browser_json(bindings)
 }
@@ -33,6 +70,15 @@ moon_key :: proc "c" (code: int, down, shift, alt: bool) -> int {
 	}
 	web.keys[code] = down
 	if !down {
+		return int(Host_Action.None)
+	}
+	return moon_press(code, shift, alt)
+}
+
+@(export)
+moon_press :: proc "c" (code: int, shift, alt: bool) -> int {
+	context = runtime.default_context()
+	if code < 0 || code >= len(Key) {
 		return int(Host_Action.None)
 	}
 	action := press_key(&web.session, Key(code), shift, alt)
