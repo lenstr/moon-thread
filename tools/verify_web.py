@@ -177,6 +177,9 @@ def check_controls(page: Page) -> None:
     keyboard.press("Enter")
     expect(state(page)["pin"] == 2, "Atlas course was not set")
     keyboard.press("Tab")
+    # Picking uses the last rendered dial. Wait until it is visible before
+    # sending a native click that can otherwise precede requestAnimationFrame.
+    page.wait_for_selector("#ocean.atlas")
     page.mouse.click(285, 340)
     expect(state(page)["pin"] == 8, "Mouse did not place a free pin")
     keyboard.press("x")
