@@ -220,6 +220,17 @@ uv run --script tools/verify_pwa.py --url https://lenstr.github.io/moon-thread/
 uv run --script tools/verify_mobile.py --url https://lenstr.github.io/moon-thread/
 ```
 
+Для проверки уже собранного сайта укажите каталог, в котором лежит
+`index.html`. Команда поднимает временный сервер с путём `/moon-thread/`,
+проверяет PWA, касания, управление и кадры в браузерах. Содержимое
+каталога не меняется. Для эталонных кадров нужна нативная сборка
+из того же коммита.
+
+```sh
+mise run build
+uv run --script tools/verify_pwa.py --artifact build/pages
+```
+
 ### Проверки в браузерах
 
 [Проверка телефона](../tools/verify_mobile.py) открывает обычный Chromium

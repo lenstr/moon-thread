@@ -10,9 +10,10 @@ import json
 import mimetypes
 import re
 import shutil
+import subprocess
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -480,16 +481,11 @@ def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
         raise
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", help="Smoke-test an existing deployment")
-    args = parser.parse_args()
+def check_browser(url: str, rollout: Rollout | None = None) -> None:
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    rollout = None if args.url else Rollout()
-    site = local_site(rollout) if rollout else nullcontext(args.url)
     # A disposable persistent profile enables the real installability checks.
     # An incognito context, even a fresh one, always prohibits PWA installation.
-    with site as url, TemporaryDirectory() as profile, sync_playwright() as pw:
+    with TemporaryDirectory() as profile, sync_playwright() as pw:
         browser = pw.chromium.launch_persistent_context(
             profile,
             viewport={"width": 1216, "height": 684},
@@ -501,6 +497,42 @@ def main() -> None:
             run(browser, url, rollout)
         finally:
             browser.close()
+
+
+def check_artifact(root: Path) -> None:
+    print(f"Checking Pages artifact {release(root)} in {root}", flush=True)
+    rollout = Rollout()
+    rollout.site = root
+    with local_site(rollout) as url:
+        # A release candidate is read-only. Only the local rollout test
+        # should switch the server to synthetic updates from build/pages.
+        check_browser(url)
+        for script in ("verify_mobile.py", "verify_web.py"):
+            subprocess.run(
+                ["uv", "run", "--script", f"tools/{script}", "--url", url],
+                check=True,
+            )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--url", help="Smoke-test an existing deployment")
+    source.add_argument(
+        "--artifact",
+        type=Path,
+        metavar="DIR",
+        help="Check PWA, touch and desktop browsers against an extracted Pages site",
+    )
+    args = parser.parse_args()
+    if args.url:
+        check_browser(args.url)
+    elif args.artifact:
+        check_artifact(args.artifact)
+    else:
+        rollout = Rollout()
+        with local_site(rollout) as url:
+            check_browser(url, rollout)
 
 
 if __name__ == "__main__":
