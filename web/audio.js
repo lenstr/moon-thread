@@ -1,6 +1,6 @@
 import { readString } from "./engine.js";
 
-// Decode each WAV once, without an output device. The live AudioContext is
+// Decode each Opus recording once, without an output device. The live AudioContext is
 // created synchronously inside the player's first click or key press.
 export async function loadSounds(game, assets, checking) {
     const bank = JSON.parse(readString(game, game.moon_sounds()));
@@ -106,6 +106,24 @@ class Soundtrack {
                 this.play(i);
             }
         }
+    }
+
+    // Called once by the browser checks, outside the render loop.
+    recordings() {
+        const result = {};
+        for (const [name, buffer] of this.buffers) {
+            const samples = buffer.getChannelData(0);
+            let energy = 0;
+            for (const value of samples) {
+                energy += value * value;
+            }
+            result[name] = {
+                length: samples.length,
+                rms: Math.sqrt(energy / samples.length),
+                seam: Math.abs(samples.at(-1) - samples[0]),
+            };
+        }
+        return result;
     }
 
     // Only the isolated browser test connects an analyser to the final mix.

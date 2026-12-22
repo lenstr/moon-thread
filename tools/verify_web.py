@@ -25,6 +25,7 @@ from web_checks import (
     TEST_BOOK,
     WIDTH,
     atlas_power,
+    compare_recordings,
     compare_scene,
     expect,
     profile_routes,
@@ -137,6 +138,7 @@ def check_controls(page: Page) -> None:
     audio = page.evaluate("moonCheck.audio()")
     expect(audio["state"] == "idle" and audio["voices"] == 0, "Audio before a gesture")
     expect(audio["files"] == 7, "Some audio assets failed to decode")
+    compare_recordings(page.evaluate("moonCheck.recordings()"))
     page.click("#play")
     page.wait_for_function("moonCheck.state().tick >= 70")
     page.wait_for_function(

@@ -29,7 +29,7 @@ class GameHandler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         # Keep caches local to each asset revision. The game and its manifest
         # are tiny compared to the geometry and must always agree after a build.
-        versioned = self.path.startswith("/assets/") and ".gz?v=" in self.path
+        versioned = self.path.startswith("/assets/") and ".bin?v=" in self.path
         caching = "max-age=31536000, immutable" if versioned else "no-store"
         self.send_header("Cache-Control", caching)
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")

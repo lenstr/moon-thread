@@ -387,6 +387,7 @@ function checkInterface() {
     window.moonCheck = {
         state: engine.state,
         audio: () => sound?.sample(),
+        recordings: () => sound.recordings(),
         memory: () => engine.game.memory.buffer.byteLength,
         get timestamps() {
             return engine.device?.features.has("timestamp-query") ?? false;

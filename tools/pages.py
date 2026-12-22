@@ -48,14 +48,14 @@ def assets(root: Path) -> None:
     output = root / "assets"
     output.mkdir()
     for name, entry in manifest.items():
-        path = WEB / "assets" / f"{name}.gz"
+        path = WEB / "assets" / f"{name}.bin"
         checksum = digest(path)
         if (
             integrity(checksum) != entry["integrity"]
             or path.stat().st_size != entry["download"]
         ):
             raise ValueError(f"Inconsistent web asset: {name}")
-        # Keep the gzip payload opaque to HTTP content encoding. An unchanged
+        # Keep the encoded payload opaque to HTTP content encoding. An unchanged
         # model retains its URL across releases, including on the Pages CDN.
         entry["url"] = f"assets/{name}.{checksum.hex()}.bin"
         shutil.copyfile(path, root / entry["url"])

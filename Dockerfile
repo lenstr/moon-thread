@@ -45,6 +45,10 @@ RUN mise run setup \
     && uv sync --script tools/hud.py \
     && uv sync --script tools/pages.py
 
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 FROM tools AS game
 ENV MISE_OFFLINE=1 UV_OFFLINE=1
 COPY tools/ tools/

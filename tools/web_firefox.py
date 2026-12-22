@@ -17,6 +17,7 @@ from web_checks import (
     SAMPLE,
     TEST_BOOK,
     atlas_power,
+    compare_recordings,
     compare_scene,
     expect,
     profile_routes,
@@ -129,6 +130,7 @@ def check_firefox(url: str, profile: bool, power: bool) -> dict[str, Any]:
         memory = js("return moonCheck.memory()")
         print(f"{version}, Wasm {memory / 2**20:.2f} MiB", flush=True)
         expect(js("return moonCheck.audio().state") == "idle", "Audio before a gesture")
+        compare_recordings(js("return moonCheck.recordings()"))
         driver.find_element(By.ID, "play").click()
         if profile:
 

@@ -8,6 +8,7 @@ import base64
 import gzip
 import hashlib
 import json
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -37,6 +38,7 @@ class Asset(TypedDict):
     size: int
     download: int
     integrity: str
+    encoding: str
     block_bytes: NotRequired[int]
     blocks: NotRequired[list[str]]
 
@@ -45,13 +47,43 @@ def sha256(data: bytes) -> str:
     return base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
 
 
-def package(path: Path) -> tuple[str, Asset]:
-    data = path.read_bytes()
+def opus(path: Path) -> bytes:
+    # Ogg normally gets a random stream serial. A stable serial keeps the
+    # same sound in the offline cache even after a completely clean build.
+    return subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-i",
+            str(path),
+            "-map_metadata",
+            "-1",
+            "-c:a",
+            "libopus",
+            "-b:a",
+            "96k",
+            "-flags:a",
+            "+bitexact",
+            "-fflags",
+            "+bitexact",
+            "-f",
+            "opus",
+            "-",
+        ]
+    )
+
+
+def publish(name: str, data: bytes, encoding: str) -> tuple[str, Asset]:
     if not data:
-        raise ValueError(f"Empty resource: {path}")
-    compressed = gzip.compress(data, compresslevel=6, mtime=0)
-    install(WEB / "assets" / f"{path.name}.gz", compressed)
+        raise ValueError(f"Empty resource: {name}")
+    compressed = (
+        gzip.compress(data, compresslevel=6, mtime=0) if encoding == "gzip" else data
+    )
+    install(WEB / "assets" / f"{name}.bin", compressed)
     entry: Asset = {
+        "encoding": encoding,
         "size": len(data),
         "download": len(compressed),
         "integrity": "sha256-" + sha256(compressed),
@@ -62,7 +94,13 @@ def package(path: Path) -> tuple[str, Asset]:
             sha256(compressed[start : start + BLOCK_BYTES])
             for start in range(0, len(compressed), BLOCK_BYTES)
         ]
-    return path.name, entry
+    return name, entry
+
+
+def package(path: Path) -> tuple[str, Asset]:
+    if path.suffix == ".wav":
+        return publish(path.name, opus(path), "opus")
+    return publish(path.name, path.read_bytes(), "gzip")
 
 
 def main() -> None:

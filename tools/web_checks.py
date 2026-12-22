@@ -3,6 +3,8 @@
 import math
 import statistics
 import time
+import wave
+from array import array
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -40,6 +42,28 @@ SAMPLE = Path(__file__).with_name("web_sample.js").read_text()
 def expect(condition: bool, message: str) -> None:
     if not condition:
         raise RuntimeError(message)
+
+
+def compare_recordings(recordings: dict[str, dict[str, float]]) -> None:
+    """Compare the browser decoder with the original mono PCM used by SDL."""
+    originals = sorted(Path("assets/audio").glob("*.wav"))
+    expect(set(recordings) == {path.name for path in originals}, "Wrong sound bank")
+    worst_db = 0.0
+    for path in originals:
+        with wave.open(str(path)) as clip:
+            expect(clip.getparams()[:3] == (1, 2, 44100), f"Unexpected PCM: {path}")
+            samples = array("h", clip.readframes(clip.getnframes()))
+        audio = recordings[path.name]
+        # Rounding from Opus' 48 kHz clock can cost one 44.1 kHz sample.
+        expect(abs(audio["length"] - len(samples)) <= 1, f"Duration changed: {path}")
+        rms = math.sqrt(sum(x * x for x in samples) / len(samples)) / 32768
+        delta = abs(20 * math.log10(audio["rms"] / rms))
+        worst_db = max(worst_db, delta)
+        expect(delta < 0.25, f"Level changed by {delta:.3f} dB: {path}")
+        if path.name in {"moon.wav", "water.wav"}:
+            seam = abs(samples[-1] - samples[0]) / 32768
+            expect(audio["seam"] <= seam + 0.01, f"Discontinuous loop: {path}")
+    print(f"Web Audio: {len(originals)} clips, largest RMS change {worst_db:.3f} dB")
 
 
 def compare_scene(

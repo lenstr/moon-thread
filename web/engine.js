@@ -215,7 +215,7 @@ class Resources {
         checkAsset(entry, name);
         const version = encodeURIComponent(entry.integrity.slice(7, 23));
         try {
-            const url = entry.url ?? `assets/${name}.gz?v=${version}`;
+            const url = entry.url ?? `assets/${name}.bin?v=${version}`;
             let stream;
             if (entry.blocks) {
                 const verify = checkedBlocks(name, entry, bytes => this.advance(bytes));
@@ -226,7 +226,10 @@ class Resources {
                 stream = response.body;
                 this.advance(entry.download);
             }
-            return stream.pipeThrough(new DecompressionStream("gzip"));
+            if (entry.encoding === "gzip") {
+                return stream.pipeThrough(new DecompressionStream("gzip"));
+            }
+            return stream;
         } catch (error) {
             console.error(name, error);
             checkAsset(false, name);
