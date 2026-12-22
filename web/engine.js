@@ -52,6 +52,88 @@ function checkAsset(ok, name) {
     }
 }
 
+function reconnect(signal, attempt) {
+    return new Promise(resolve => {
+        function resume() {
+            clearTimeout(timer);
+            window.removeEventListener("online", resume);
+            signal.removeEventListener("abort", resume);
+            resolve();
+        }
+        const delay = navigator.onLine ? 400 * attempt : 15000;
+        const timer = setTimeout(resume, delay);
+        window.addEventListener("online", resume, { once: true });
+        signal.addEventListener("abort", resume, { once: true });
+    });
+}
+
+// A mobile connection can drop mid-block. Resume the immutable compressed
+// response at the byte already delivered to the verifier, keeping both the
+// hash block and the gzip decoder alive. A server may ignore Range and send
+// 200, in which case consume the duplicate prefix without publishing it.
+function download(name, url, entry) {
+    const abort = new AbortController();
+    let reader;
+    let offset = 0;
+    let skip = 0;
+    let retries = 0;
+
+    async function open() {
+        const headers = offset ? { Range: "bytes=" + offset + "-" } : {};
+        const response = await fetch(url, { signal: abort.signal, headers });
+        checkAsset(response.ok && response.body, name);
+        if (response.status === 206) {
+            const range = "bytes " + offset + "-" + (entry.download - 1) + "/" + entry.download;
+            checkAsset(response.headers.get("Content-Range") === range, name);
+            skip = 0;
+        } else {
+            checkAsset(response.status === 200, name);
+            skip = offset;
+        }
+        return response.body.getReader();
+    }
+
+    return new ReadableStream({
+        async pull(controller) {
+            while (!abort.signal.aborted) {
+                try {
+                    reader ??= await open();
+                    const { value, done } = await reader.read();
+                    if (done) {
+                        if (offset !== entry.download) {
+                            throw new TypeError("Incomplete response");
+                        }
+                        controller.close();
+                        return;
+                    }
+                    const omit = Math.min(skip, value.byteLength);
+                    skip -= omit;
+                    if (omit < value.byteLength) {
+                        offset += value.byteLength - omit;
+                        controller.enqueue(omit ? value.subarray(omit) : value);
+                        return;
+                    }
+                } catch (error) {
+                    if (abort.signal.aborted) {
+                        return;
+                    }
+                    // Fetch reports network failures as TypeError. A failed
+                    // status or hash check must not be retried as a disconnect.
+                    if (!(error instanceof TypeError) || retries >= 2 || offset >= entry.download) {
+                        checkAsset(false, name);
+                    }
+                    reader = undefined;
+                    retries++;
+                    await reconnect(abort.signal, retries);
+                }
+            }
+        },
+        cancel() {
+            abort.abort();
+        },
+    });
+}
+
 // Fetch integrity buffers the entire response, including the largest mesh.
 // Split only the verification work. Each file still uses one HTTP request
 // and only checked bytes can reach the gzip decoder or the graphics device.
@@ -105,13 +187,14 @@ class Resources {
         const version = encodeURIComponent(entry.integrity.slice(7, 23));
         try {
             const url = entry.url ?? `assets/${name}.gz?v=${version}`;
-            const options = entry.blocks ? {} : { integrity: entry.integrity };
-            const response = await fetch(url, options);
-            checkAsset(response.ok && response.body, name);
-            let stream = response.body;
+            let stream;
             if (entry.blocks) {
-                stream = stream.pipeThrough(checkedBlocks(name, entry, bytes => this.advance(bytes)));
+                const verify = checkedBlocks(name, entry, bytes => this.advance(bytes));
+                stream = download(name, url, entry).pipeThrough(verify);
             } else {
+                const response = await fetch(url, { integrity: entry.integrity });
+                checkAsset(response.ok && response.body, name);
+                stream = response.body;
                 this.advance(entry.download);
             }
             return stream.pipeThrough(new DecompressionStream("gzip"));

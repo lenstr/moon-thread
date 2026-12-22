@@ -16,7 +16,7 @@ from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from urllib.parse import urlsplit
 
 from pages import PAGES, RELEASE_MARKER, seal
@@ -26,6 +26,7 @@ from web_checks import PLAYER_BOOK, TEST_BOOK, expect
 
 OUTPUT = Path("build/pwa-checks")
 BASE = "/moon-thread/"
+INTERRUPT_AT = 1024 * 1024 + 211
 
 
 def release(root: Path) -> str:
@@ -51,6 +52,9 @@ class Rollout:
         self.site = PAGES
         self.stale = False
         self.count: Counter[str] = Counter()
+        self.break_once: set[str] = set()
+        self.disconnect = Event()
+        self.resumed: dict[str, int] = {}
 
     def file(self, path: str) -> Path | None:
         if not path.startswith(BASE) or ".." in path:
@@ -76,15 +80,48 @@ def local_site(rollout: Rollout) -> Iterator[str]:
                 return
             rollout.count[file.name] += 1
             mime = mimetypes.guess_type(file)[0] or "application/octet-stream"
-            self.send_response(200)
+            resource = file.name.split(".", 1)[0]
+            broken = resource in rollout.break_once
+            if broken:
+                rollout.break_once.remove(resource)
+            start = 0
+            length = file.stat().st_size
+            requested = self.headers.get("Range", "")
+            match = re.fullmatch(r"bytes=(\d+)-", requested)
+            if match:
+                offset = int(match.group(1))
+                if offset >= length:
+                    self.send_error(416)
+                    return
+                rollout.resumed[resource] = offset
+                # Simulate both a byte-serving CDN and an origin which
+                # ignores Range and returns the complete response.
+                if resource != "terrain":
+                    start = offset
+            self.send_response(206 if start else 200)
             self.send_header("Content-Type", mime)
-            self.send_header("Content-Length", str(file.stat().st_size))
+            self.send_header("Content-Length", str(length - start))
+            self.send_header("Accept-Ranges", "bytes")
+            if start:
+                self.send_header(
+                    "Content-Range", f"bytes {start}-{length - 1}/{length}"
+                )
             self.send_header(
                 "Cache-Control", "max-age=600" if path.endswith(".bin") else "no-store"
             )
             self.end_headers()
             try:
                 with file.open("rb") as stream:
+                    if broken:
+                        self.wfile.write(stream.read(INTERRUPT_AT))
+                        self.wfile.flush()
+                        # A loopback server can close before the browser has
+                        # observed even its first bytes. The test releases
+                        # both connections once real progress is visible.
+                        rollout.disconnect.wait(timeout=15)
+                        self.close_connection = True
+                        return
+                    stream.seek(start)
                     shutil.copyfileobj(stream, self.wfile)
             except (BrokenPipeError, ConnectionResetError):
                 # cache.addAll aborts its parallel fetches when one asset is stale.
@@ -357,6 +394,37 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
         )
 
 
+def check_interruption(context: BrowserContext) -> None:
+    broken = Rollout()
+    broken.break_once.update({"vertices", "terrain"})
+    with local_site(broken) as url:
+        page = context.new_page()
+        page.goto(url + "?verify")
+        try:
+            page.wait_for_function("document.querySelector('#progress').value > 0.25")
+            frames(page, 4)
+        finally:
+            broken.disconnect.set()
+        wait_for_game(page)
+        for resource in ("vertices", "terrain"):
+            offset = broken.resumed.get(resource, 0)
+            expect(
+                0 < offset <= INTERRUPT_AT,
+                f"Bad resume offset for {resource}: {offset}",
+            )
+        page.click("#play")
+        page.wait_for_function("moonCheck.state().tick >= 8")
+        page.keyboard.press("Tab")
+        page.wait_for_selector("#ocean.atlas")
+        expect(page.is_hidden("#problem"), "A broken response prevented play")
+        print(
+            "Recovered interrupted downloads using HTTP 206 and 200",
+            broken.resumed,
+            flush=True,
+        )
+        page.close()
+
+
 def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
     context.set_default_timeout(20000)
     page = context.pages[0]
@@ -389,6 +457,7 @@ def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
         check_offline(page, url, str(original))
         if rollout:
             check_updates(page, url, rollout, saved)
+            check_interruption(context)
         expect(
             page.evaluate("key => localStorage.getItem(key)", PLAYER_BOOK) is None,
             "Player journal changed",
