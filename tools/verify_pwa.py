@@ -21,7 +21,7 @@ from threading import Event, Thread
 from urllib.parse import urlsplit
 
 from check_pages import check_site, release
-from pages import PAGES, RELEASE_MARKER, seal
+from pages import PAGES, RELEASE_MARKER, digest, integrity, seal
 from playwright.sync_api import BrowserContext, Page, sync_playwright
 from verify_web import (
     DEVICE_PROBE,
@@ -32,6 +32,7 @@ from verify_web import (
     state,
     wait_for_game,
 )
+from web_assets import sha256
 from web_checks import PLAYER_BOOK, TEST_BOOK, expect
 
 OUTPUT = Path("build/pwa-checks")
@@ -52,6 +53,7 @@ class Rollout:
     def __init__(self) -> None:
         self.site = PAGES
         self.stale = False
+        self.corrupt = ""
         self.count: Counter[str] = Counter()
         self.break_once: set[str] = set()
         self.interrupted = Event()
@@ -116,12 +118,15 @@ def local_site(rollout: Rollout) -> Iterator[str]:
                 self.send_header(
                     "Content-Range", f"bytes {start}-{length - 1}/{length}"
                 )
-            self.send_header(
-                "Cache-Control", "max-age=600" if path.endswith(".bin") else "no-store"
-            )
+            cold = file.name in {"sw.js", "index.html", rollout.corrupt}
+            self.send_header("Cache-Control", "no-store" if cold else "max-age=600")
             self.end_headers()
             try:
                 with file.open("rb") as stream:
+                    if file.name == rollout.corrupt:
+                        self.wfile.write(bytes([stream.read(1)[0] ^ 1]))
+                        shutil.copyfileobj(stream, self.wfile)
+                        return
                     if broken:
                         self.wfile.write(stream.read(INTERRUPT_AT))
                         self.wfile.flush()
@@ -254,7 +259,7 @@ def check_offline(page: Page, url: str, expected: str) -> None:
         context.set_offline(False)
 
 
-def reject_incomplete(page: Page) -> None:
+def reject_incomplete(page: Page, reason: str) -> None:
     result = page.evaluate("""async () => {
         const registration = await navigator.serviceWorker.ready;
         const observed = new Promise((resolve, reject) => {
@@ -278,7 +283,7 @@ def reject_incomplete(page: Page) -> None:
         "Incomplete worker waiting",
     )
     expect(page.is_hidden("#new-version"), "Offered an incomplete update")
-    print("Stale HTML rejected, active release retained", flush=True)
+    print(f"{reason} rejected, active release retained", flush=True)
 
 
 def apply_update(page: Page, expected: str) -> None:
@@ -288,6 +293,122 @@ def apply_update(page: Page, expected: str) -> None:
     expect(version(page) == expected, "Wrong release after accepting the update")
     expect(page.is_hidden("#new-version"), "Update banner persisted after activation")
     expect(state(page)["pearls"] == 1, "New release lost the player's discovery")
+
+
+def check_cache(page: Page, url: str, root: Path) -> None:
+    """Compare every stored byte and reject obsolete or duplicate files."""
+    expected = {
+        file.relative_to(root).as_posix(): integrity(digest(file))
+        for file in root.rglob("*")
+        if file.is_file() and file.name != "sw.js"
+    }
+    cached = page.evaluate(
+        """async url => {
+            const cache = await caches.open("moon-thread:" + url + ":files");
+            const files = [];
+            for (const key of await cache.keys()) {
+                const response = await cache.match(key);
+                const bytes = await response.arrayBuffer();
+                const sha = await crypto.subtle.digest("SHA-256", bytes);
+                const hash = "sha256-" + btoa(String.fromCharCode(...new Uint8Array(sha)));
+                files.push([key.url.slice(url.length).split("?")[0], hash]);
+            }
+            return files;
+        }""",
+        url,
+    )
+    expect(len(cached) == len(expected), "Wrong number of stored responses")
+    expect(dict(cached) == expected, "Stored responses differ from the release")
+
+
+def change_model(root: Path, name: str) -> str:
+    """Change one gzip header without touching the actual vertex data."""
+    manifest = root / "assets.json"
+    files = json.loads(manifest.read_text())
+    entry = files[name]
+    old = root / entry["url"]
+    data = bytearray(old.read_bytes())
+    expect(data[:2] == b"\x1f\x8b", "Expected gzip model")
+    data[4] ^= 1
+    old.write_bytes(data)
+    checksum = digest(old)
+    entry["integrity"] = integrity(checksum)
+    if entry.get("blocks"):
+        entry["blocks"][0] = sha256(bytes(data[: entry["block_bytes"]]))
+    entry["url"] = f"assets/{name}.{checksum.hex()}.bin"
+    new = root / entry["url"]
+    old.rename(new)
+    manifest.write_text(json.dumps(files, indent=2) + "\n")
+    return new.name
+
+
+def copy_for_update(source: Path, destination: Path) -> None:
+    shutil.copytree(source, destination)
+    (destination / "sw.js").unlink()
+    document = destination / "index.html"
+    document.write_text(document.read_text().replace(release(source), RELEASE_MARKER))
+
+
+def check_one_model(page: Page, url: str, rollout: Rollout, destination: Path) -> None:
+    copy_for_update(rollout.site, destination)
+    model = change_model(destination, "jelly")
+    target = seal(destination)
+    page.context.new_cdp_session(page).send("Network.clearBrowserCache")
+    before = rollout.count.copy()
+    rollout.site = destination
+    page.evaluate(
+        "navigator.serviceWorker.ready.then(r => r.update()).then(() => true)"
+    )
+    page.wait_for_selector("#update", timeout=45000)
+    delta = rollout.count - before
+    del delta["sw.js"]
+    expected = {"index.html": 1, "assets.json": 1, model: 1}
+    expect(delta == expected, f"Unexpected downloads for one model: {delta}")
+    apply_update(page, target)
+    check_cache(page, url, destination)
+    print("Single model update reused all other packages", flush=True)
+
+
+def check_partial_update(
+    page: Page, url: str, rollout: Rollout, destination: Path, saved: str
+) -> None:
+    # Publish two changed packages. Only the second response is corrupt.
+    current = release(rollout.site)
+    copy_for_update(rollout.site, destination)
+    first = change_model(destination, "lumi")
+    second = change_model(destination, "whale")
+    target = seal(destination)
+    rollout.site = destination
+    rollout.corrupt = second
+    session = page.context.new_cdp_session(page)
+    session.send("Network.clearBrowserCache")
+    reject_incomplete(page, "Corrupt model")
+    expect(rollout.count[first] == rollout.count[second] == 1, "Missing patch files")
+    check_offline(page, url, current)
+    page.context.set_offline(True)
+    try:
+        # Keep the HTTP cache empty so only verified Cache Storage entries
+        # can avoid another network request after the failed installation.
+        session.send("Network.clearBrowserCache")
+        before = rollout.count.copy()
+        rollout.corrupt = ""
+        page.goto(url + "?verify")
+        wait_for_game(page)
+        page.context.set_offline(False)
+        page.wait_for_selector("#update", timeout=45000)
+        delta = rollout.count - before
+        del delta["sw.js"]
+        expect(delta == {second: 1}, f"Downloaded twice after interruption: {delta}")
+        page.context.set_offline(True)
+        apply_update(page, target)
+        check_cache(page, url, destination)
+        expect(
+            page.evaluate("key => localStorage.getItem(key)", TEST_BOOK) == saved,
+            "Partial update lost discoveries",
+        )
+    finally:
+        page.context.set_offline(False)
+    print("Kept the working release and retried only the corrupt model", flush=True)
 
 
 def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
@@ -306,7 +427,7 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
         page.wait_for_function("!document.querySelector('#edition').hidden")
         rollout.stale = True
         rollout.site = new
-        reject_incomplete(page)
+        reject_incomplete(page, "Stale HTML")
         expect(version(page) == original, "Failed update reloaded the page")
         check_offline(page, url, str(original))
         page.goto(url + "?verify")
@@ -329,12 +450,17 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
         session.send("Network.clearBrowserCache")
         context.set_offline(True)
         rollout.stale = False
+        previous = rollout.count.copy()
         context.set_offline(False)
         page.wait_for_selector("#new-version", timeout=45000)
         snap(page, "new-version")
         expect(page.is_visible("#later"), "No option to postpone the update")
         expect(version(page) == original, "Ready update forced a restart")
         rollout.check_payloads()
+        delta = rollout.count - previous
+        del delta["sw.js"]
+        expect(delta == {"index.html": 1}, f"Unchanged shell downloaded: {delta}")
+        print("HTML update requested only the document and worker", flush=True)
         for size in [(320, 568), (568, 320), (390, 844)]:
             page.set_viewport_size({"width": size[0], "height": size[1]})
             frames(page, 4)
@@ -394,7 +520,7 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
             page.wait_for_function("caches.keys().then(keys => keys.length === 2)")
             names = page.evaluate("caches.keys()")
             expect(marker in names, "Removed a sibling game's cache")
-            expect(any(name.endswith(updated) for name in names), "No active cache")
+            check_cache(page, url, new)
             expect(
                 page.evaluate("key => localStorage.getItem(key)", TEST_BOOK) == saved,
                 "Update mutated the journal",
@@ -406,6 +532,8 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
             f"Two tabs, deferred restart, offline activation and cache isolation OK: {updated}",
             flush=True,
         )
+        check_one_model(page, url, rollout, Path(directory) / "model")
+        check_partial_update(page, url, rollout, Path(directory) / "partial", saved)
 
 
 def check_interruption(context: BrowserContext) -> None:
