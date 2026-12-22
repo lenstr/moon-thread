@@ -1,3 +1,4 @@
+import { loadSounds } from "./audio.js";
 import { journal } from "./journal.js";
 
 // Adapt the pinned Odin WebGPU bindings at the browser boundary. The C API
@@ -466,10 +467,11 @@ export async function loadEngine(width, height, progress, fail, lost, checking, 
         instantiate(checking),
         fetch("assets.json", { cache: "no-cache" }).then(response => response.json()),
     ]);
+    checkAsset(manifest.terrain, "terrain");
     const engine = {
         game,
         device: null,
-        assets: new Resources(manifest, progress),
+        sound: null,
         state: () => JSON.parse(readString(game, game.moon_state())),
         async restore(width, height, light) {
             if (engine.device) {
@@ -524,6 +526,14 @@ export async function loadEngine(width, height, progress, fail, lost, checking, 
         initializing = false;
     }
 
-    await attach(device, engine.assets, width, height, mobile);
+    const assets = new Resources(manifest, progress);
+    const bank = JSON.parse(readString(game, game.moon_sounds()));
+    const scene = attach(device, assets, width, height, mobile);
+    const audio = loadSounds(bank, assets, checking).catch(error => {
+        console.warn(error);
+        return null;
+    });
+    const [, sound] = await Promise.all([scene, audio]);
+    engine.sound = sound;
     return engine;
 }

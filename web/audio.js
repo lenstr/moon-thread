@@ -1,9 +1,6 @@
-import { readString } from "./engine.js";
-
 // Decode each Opus recording once, without an output device. The live AudioContext is
 // created synchronously inside the player's first click or key press.
-export async function loadSounds(game, assets, checking) {
-    const bank = JSON.parse(readString(game, game.moon_sounds()));
+export async function loadSounds(bank, assets, checking) {
     const files = new Set(bank.clips.map((clip) => clip.file));
     const decoder = new OfflineAudioContext(1, 1, 44100);
     const buffers = new Map();

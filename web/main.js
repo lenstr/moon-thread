@@ -1,5 +1,4 @@
 import { Graphics } from "./quality.js";
-import { loadSounds } from "./audio.js";
 import { prepareTouch, touchEnabled } from "./touch.js";
 import { connectControls } from "./controls.js";
 import { loadEngine } from "./engine.js";
@@ -437,10 +436,8 @@ async function setup() {
     });
     document.querySelector("#retry").addEventListener("click", retry);
     engine = await loadEngine(width, height, updateLoading, fail, deviceLost, checking, graphics.light);
-    try {
-        sound = await loadSounds(engine.game, engine.assets, checking);
-    } catch (error) {
-        console.warn(error);
+    sound = engine.sound;
+    if (!sound) {
         showNotice("Аудиозаписи недоступны. Можно играть без звука.");
     }
     if (phase === "failed") {

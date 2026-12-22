@@ -466,6 +466,9 @@ def check_streaming(browser: Browser, url: str) -> None:
         const fetchResource = window.fetch.bind(window);
         window.fetch = async (url, options) => {
             const response = await fetchResource(url, options);
+            if (String(url).startsWith("assets/moon.wav.")) {
+                window.musicArrived = true;
+            }
             if (!String(url).startsWith("assets/lumi.")) {
                 return response;
             }
@@ -484,7 +487,7 @@ def check_streaming(browser: Browser, url: str) -> None:
         };
     }""")
     page.goto(url)
-    page.wait_for_function("window.sendMesh !== undefined")
+    page.wait_for_function("window.sendMesh !== undefined && window.musicArrived")
     frames(page, 8)
     value = page.locator("#progress").evaluate("bar => bar.value")
     page.evaluate("window.sendMesh()")
@@ -643,6 +646,19 @@ def check_failure_modes(browser: Browser, url: str) -> None:
     )
     page.click("#retry")
     wait_for_game(page)
+    page.close()
+
+    page = browser.new_page()
+    page.route(
+        "**/assets/moon.wav.*",
+        lambda route: route.fulfill(status=200, body=b"Corrupt music"),
+    )
+    page.goto(url)
+    wait_for_game(page)
+    expect(page.is_hidden("#sound"), "Audio controls remained after a failed decode")
+    page.click("#play")
+    page.wait_for_function("moonCheck.state().tick >= 5")
+    expect(page.is_hidden("#problem"), "A missing recording blocked the game")
     page.close()
 
     # Timestamp counters and persistent storage are both optional.

@@ -141,7 +141,7 @@ def local_site(rollout: Rollout) -> Iterator[str]:
                     stream.seek(start)
                     shutil.copyfileobj(stream, self.wfile)
             except (BrokenPipeError, ConnectionResetError):
-                # cache.addAll aborts its parallel fetches when one asset is stale.
+                # The browser can cancel in-flight downloads after an integrity error.
                 return
 
         def log_message(self, format: str, *args: object) -> None:
@@ -591,6 +591,10 @@ def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
         if rollout:
             print("Initial payload requests", rollout.transfers(), flush=True)
             rollout.check_payloads()
+            for name in ("game.wasm", "Nunito.ttf", "title.webp"):
+                expect(
+                    rollout.count[name] == 1, f"Fetched {name} twice on first launch"
+                )
         page.click("#play")
         collect_pearl(page)
         saved = page.evaluate("key => localStorage.getItem(key)", TEST_BOOK)
