@@ -1,0 +1,32 @@
+{
+    "name": "Лунная нить",
+    "short_name": "Лунная нить",
+    "lang": "ru",
+    "description": "Подводное путешествие с Люми. Исследуйте риф, находите жемчужины и зажгите маяк светом трёх мест.",
+    "id": "./",
+    "start_url": "./",
+    "scope": "./",
+    "display": "standalone",
+    "orientation": "any",
+    "background_color": "#081837",
+    "theme_color": "#081837",
+    "categories": ["games", "entertainment"],
+    "icons": [
+        {
+            "src": "icons/icon-192.png",
+            "type": "image/png",
+            "sizes": "192x192"
+        },
+        {
+            "src": "icons/icon-512.png",
+            "type": "image/png",
+            "sizes": "512x512"
+        },
+        {
+            "src": "icons/maskable-512.png",
+            "type": "image/png",
+            "sizes": "512x512",
+            "purpose": "maskable"
+        }
+    ]
+}

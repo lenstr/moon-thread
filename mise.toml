@@ -99,3 +99,11 @@ run = "uv run --script tools/verify_web.py --profile"
 [tasks.verify-mobile]
 depends = ["web-build"]
 run = "uv run --script tools/verify_mobile.py"
+
+[tasks.pages]
+depends = ["web-build"]
+run = "uv run --script tools/pages.py"
+
+[tasks.verify-pwa]
+depends = ["pages"]
+run = "uv run --script tools/verify_pwa.py"

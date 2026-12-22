@@ -65,9 +65,8 @@ class Resources {
         checkAsset(entry, name);
         const version = encodeURIComponent(entry.integrity.slice(7, 23));
         try {
-            const response = await fetch(`assets/${name}.gz?v=${version}`, {
-                integrity: entry.integrity,
-            });
+            const url = entry.url ?? `assets/${name}.gz?v=${version}`;
+            const response = await fetch(url, { integrity: entry.integrity });
             checkAsset(response.ok && response.body, name);
             return response.body.pipeThrough(new DecompressionStream("gzip"));
         } catch (error) {

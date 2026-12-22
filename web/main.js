@@ -345,6 +345,7 @@ async function setup() {
     menu.className = "ready";
     loading.hidden = true;
     choices.hidden = false;
+    window.dispatchEvent(new Event("moon-ready"));
     redraw();
 }
 

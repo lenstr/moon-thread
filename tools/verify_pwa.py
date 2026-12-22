@@ -1,0 +1,402 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = ["pillow==12.2.0", "playwright==1.66.1", "selenium==4.55.0"]
+# ///
+"""Verify real service workers, staged rollouts and recovery under a Pages project path."""
+
+import argparse
+import json
+import mimetypes
+import re
+import shutil
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from urllib.parse import urlsplit
+
+from pages import PAGES, RELEASE_MARKER, seal
+from playwright.sync_api import BrowserContext, Page, sync_playwright
+from verify_web import browser_binary, collect_pearl, frames, state, wait_for_game
+from web_checks import PLAYER_BOOK, TEST_BOOK, expect
+
+OUTPUT = Path("build/pwa-checks")
+BASE = "/moon-thread/"
+
+
+def release(root: Path) -> str:
+    match = re.search(
+        r'name="moon-release" content="([a-f0-9]+)"', (root / "index.html").read_text()
+    )
+    if not match:
+        raise RuntimeError("Missing HTML release marker")
+    return match[1]
+
+
+def next_build(destination: Path) -> str:
+    shutil.copytree(PAGES, destination)
+    (destination / "sw.js").unlink()
+    document = destination / "index.html"
+    html = document.read_text().replace(release(PAGES), RELEASE_MARKER)
+    document.write_text(html.replace("<body>", '<body data-updated="true">'))
+    return seal(destination)
+
+
+class Rollout:
+    def __init__(self) -> None:
+        self.site = PAGES
+        self.stale = False
+        self.count: Counter[str] = Counter()
+
+    def file(self, path: str) -> Path | None:
+        if not path.startswith(BASE) or ".." in path:
+            return None
+        name = path.removeprefix(BASE) or "index.html"
+        if name.startswith("/"):
+            return None
+        root = PAGES if self.stale and name == "index.html" else self.site
+        return root / name
+
+    def transfers(self) -> int:
+        return sum(n for name, n in self.count.items() if name.endswith(".bin"))
+
+
+@contextmanager
+def local_site(rollout: Rollout) -> Iterator[str]:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            path = urlsplit(self.path).path
+            file = rollout.file(path)
+            if not file or not file.is_file():
+                self.send_error(404)
+                return
+            rollout.count[file.name] += 1
+            mime = mimetypes.guess_type(file)[0] or "application/octet-stream"
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(file.stat().st_size))
+            self.send_header(
+                "Cache-Control", "max-age=600" if path.endswith(".bin") else "no-store"
+            )
+            self.end_headers()
+            try:
+                with file.open("rb") as stream:
+                    shutil.copyfileobj(stream, self.wfile)
+            except (BrokenPipeError, ConnectionResetError):
+                # cache.addAll aborts its parallel fetches when one asset is stale.
+                return
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
+    mimetypes.add_type("application/wasm", ".wasm")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.request_queue_size = 128
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}{BASE}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def version(page: Page) -> str | None:
+    return page.locator('meta[name="moon-release"]').get_attribute("content")
+
+
+def snap(page: Page, name: str) -> None:
+    page.screenshot(path=OUTPUT / f"{name}.png", scale="css")
+
+
+def check_install(page: Page, url: str) -> None:
+    page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=90000)
+    page.wait_for_function("!document.querySelector('#edition').hidden")
+    expect(
+        page.evaluate("navigator.serviceWorker.ready.then(r => r.scope)") == url,
+        "Wrong PWA scope",
+    )
+    metadata = page.evaluate("""async () => {
+        const response = await fetch(document.querySelector('link[rel="manifest"]').href);
+        const manifest = await response.json();
+        for (const icon of manifest.icons) {
+            const image = new Image();
+            image.src = icon.src;
+            await image.decode();
+            if (icon.sizes !== image.width + "x" + image.height) {
+                throw new Error("Icon size mismatch: " + icon.src);
+            }
+        }
+        return manifest;
+    }""")
+    expect(
+        metadata["display"] == "standalone" and metadata["start_url"] == "./",
+        "Broken manifest",
+    )
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Page.enable")
+    installability = cdp.send("Page.getInstallabilityErrors")
+    print("Installability", installability, flush=True)
+    expect(
+        not installability["installabilityErrors"],
+        "Browser reported an installation problem",
+    )
+    expect(page.is_hidden("#new-version"), "Unexpected update on first launch")
+    snap(page, "title")
+    # Exercise the install button without adding an app to the host computer.
+    page.evaluate("""() => {
+        const offer = new Event("beforeinstallprompt", { cancelable: true });
+        offer.prompt = async () => { window.promptCalled = true; };
+        dispatchEvent(offer);
+    }""")
+    page.click("#install")
+    expect(page.evaluate("window.promptCalled"), "Install request was ignored")
+    page.evaluate("dispatchEvent(new Event('appinstalled'))")
+    expect(page.is_hidden("#install"), "Installation still offered after appinstalled")
+
+
+def check_offline(page: Page, url: str, expected: str) -> None:
+    context = page.context
+    context.set_offline(True)
+    try:
+        page.goto(url + "index.html?verify&offline")
+        wait_for_game(page)
+        expect(version(page) == expected, "Did not load the expected version offline")
+        expect(state(page)["pearls"] == 1, "Offline launch lost saved data")
+        page.click("#play")
+        page.wait_for_function(
+            "moonCheck.audio().state === 'running' && moonCheck.audio().rms > 0.0001"
+        )
+        expect(page.evaluate("moonCheck.audio().files") == 7, "Missing offline audio")
+        page.keyboard.press("Tab")
+        frames(page, 4)
+        expect(state(page)["map_open"], "Offline atlas did not open")
+        snap(page, "offline")
+    finally:
+        context.set_offline(False)
+
+
+def reject_incomplete(page: Page) -> None:
+    result = page.evaluate("""async () => {
+        const registration = await navigator.serviceWorker.ready;
+        const observed = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error("No update detected")), 15000);
+            registration.addEventListener("updatefound", () => {
+                const worker = registration.installing;
+                worker.addEventListener("statechange", () => {
+                    if (worker.state === "redundant" || worker.state === "installed") {
+                        clearTimeout(timer);
+                        resolve(worker.state);
+                    }
+                });
+            }, { once: true });
+        });
+        await registration.update();
+        return await observed;
+    }""")
+    expect(result == "redundant", f"Partial release was not discarded: {result}")
+    expect(
+        page.evaluate("navigator.serviceWorker.ready.then(r => !r.waiting)"),
+        "Incomplete worker waiting",
+    )
+    expect(page.is_hidden("#new-version"), "Offered an incomplete update")
+    print("Stale HTML rejected, active release retained", flush=True)
+
+
+def apply_update(page: Page, expected: str) -> None:
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.click("#update")
+    wait_for_game(page)
+    expect(version(page) == expected, "Wrong release after accepting the update")
+    expect(page.is_hidden("#new-version"), "Update banner persisted after activation")
+    expect(state(page)["pearls"] == 1, "New release lost the player's discovery")
+
+
+def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
+    original = version(page)
+    context = page.context
+    marker = "sibling-game-cache"
+    page.evaluate("name => caches.open(name).then(() => true)", marker)
+    with TemporaryDirectory() as directory:
+        new = Path(directory) / "next"
+        updated = next_build(new)
+        expect(
+            original != updated, "Rebuilding after a change did not change the release"
+        )
+        page.goto(url + "?verify")
+        wait_for_game(page)
+        page.wait_for_function("!document.querySelector('#edition').hidden")
+        rollout.stale = True
+        rollout.site = new
+        reject_incomplete(page)
+        expect(version(page) == original, "Failed update reloaded the page")
+        check_offline(page, url, str(original))
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#play")
+        expect(page.is_hidden("#new-version"), "Offered stale HTML")
+
+        second = context.new_page()
+        second.goto(url + "?verify")
+        wait_for_game(second)
+        second.click("#play")
+        second.keyboard.press("p")
+        second.wait_for_function("moonCheck.state().tick >= 10")
+        # A release sharing the same models should not fetch them again, even
+        # when the temporary profile no longer has the HTTP disk cache.
+        session = context.new_cdp_session(page)
+        session.send("Network.clearBrowserCache")
+        context.set_offline(True)
+        rollout.stale = False
+        context.set_offline(False)
+        page.wait_for_selector("#new-version", timeout=45000)
+        snap(page, "new-version")
+        expect(page.is_visible("#later"), "No option to postpone the update")
+        expect(version(page) == original, "Ready update forced a restart")
+        expect(rollout.transfers() == 16, "Unchanged models downloaded again")
+        for size in [(320, 568), (568, 320), (390, 844)]:
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            frames(page, 4)
+            snap(page, "update-" + str(size[0]))
+            expect(
+                page.evaluate("menu.scrollHeight <= menu.clientHeight + 1"),
+                f"Clipped pause card at {size}",
+            )
+            for name in ("#later", "#update"):
+                box = page.locator(name).bounding_box()
+                expect(
+                    bool(box and box["y"] + box["height"] <= size[1]),
+                    f"{name} outside {size}",
+                )
+        page.click("#later")
+        expect(
+            page.is_hidden("#later") and page.is_visible("#update"),
+            "No deferred update shortcut",
+        )
+        page.click("#play")
+        page.wait_for_function("moonCheck.state().tick > 0")
+        expect(page.is_hidden("#new-version"), "An update obscured gameplay")
+        page.keyboard.press("Escape")
+        context.set_offline(True)
+        try:
+            # Even a cold offline launch must remember a fully downloaded update.
+            page.reload()
+            wait_for_game(page)
+            page.wait_for_selector("#update")
+            for width, height in ((320, 568), (568, 320), (390, 844)):
+                page.set_viewport_size({"width": width, "height": height})
+                frames(page, 4)
+                snap(page, f"title-update-{width}")
+                expect(
+                    page.evaluate("""() => {
+                        const banner = document.querySelector("#new-version").getBoundingClientRect();
+                        const title = document.querySelector(".logo").getBoundingClientRect();
+                        const sound = document.querySelector("#tools").getBoundingClientRect();
+                        return banner.bottom < title.top && banner.right < sound.left;
+                    }"""),
+                    f"Update covers the title or audio controls on {width}",
+                )
+            expect(version(page) == original, "Pending update switched without consent")
+            before = state(second)
+            apply_update(page, updated)
+            frames(second, 5)
+            after = state(second)
+            expect(
+                version(second) == original
+                and after["replay"]
+                and after["tick"] > before["tick"],
+                "Accepting an update interrupted the other tab",
+            )
+            second.keyboard.press("Escape")
+            second.wait_for_selector("#update")
+            apply_update(second, updated)
+            page.wait_for_function("caches.keys().then(keys => keys.length === 2)")
+            names = page.evaluate("caches.keys()")
+            expect(marker in names, "Removed a sibling game's cache")
+            expect(any(name.endswith(updated) for name in names), "No active cache")
+            expect(
+                page.evaluate("key => localStorage.getItem(key)", TEST_BOOK) == saved,
+                "Update mutated the journal",
+            )
+        finally:
+            context.set_offline(False)
+            second.close()
+        print(
+            f"Two tabs, deferred restart, offline activation and cache isolation OK: {updated}",
+            flush=True,
+        )
+
+
+def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
+    context.set_default_timeout(20000)
+    page = context.pages[0]
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on(
+        "console",
+        lambda msg: (
+            print(msg.text[:210], flush=True)
+            if msg.type in ("error", "warning")
+            else None
+        ),
+    )
+    try:
+        page.goto(url + "?verify", timeout=90000)
+        wait_for_game(page)
+        original = version(page)
+        expect(bool(original), "No published PWA version")
+        check_install(page, url)
+        if rollout:
+            print("Initial payload requests", rollout.transfers(), flush=True)
+            expect(
+                rollout.transfers() == 16,
+                "First launch downloaded assets more than once",
+            )
+        page.click("#play")
+        collect_pearl(page)
+        saved = page.evaluate("key => localStorage.getItem(key)", TEST_BOOK)
+        expect(json.loads(saved)["pearls"][0], "Pearl did not persist")
+        check_offline(page, url, str(original))
+        if rollout:
+            check_updates(page, url, rollout, saved)
+        expect(
+            page.evaluate("key => localStorage.getItem(key)", PLAYER_BOOK) is None,
+            "Player journal changed",
+        )
+        expect(not errors, str(errors))
+        print(f"Offline WebGPU, audio and journal OK: {original}", flush=True)
+    except Exception:
+        snap(page, "failure")
+        raise
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", help="Smoke-test an existing deployment")
+    args = parser.parse_args()
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    rollout = None if args.url else Rollout()
+    site = local_site(rollout) if rollout else nullcontext(args.url)
+    # A disposable persistent profile enables the real installability checks.
+    # An incognito context, even a fresh one, always prohibits PWA installation.
+    with site as url, TemporaryDirectory() as profile, sync_playwright() as pw:
+        browser = pw.chromium.launch_persistent_context(
+            profile,
+            viewport={"width": 1216, "height": 684},
+            executable_path=browser_binary(pw),
+            headless=True,
+            args=["--mute-audio"],
+        )
+        try:
+            run(browser, url, rollout)
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()
