@@ -17,7 +17,7 @@ SINGER_START :: MANTA + 1
 LENS :: SINGER_START + SINGERS
 OBJECTS :: LENS + 1
 MARKS :: PEARLS + GATE_COUNT + 2 * NOTES + 3
-FISH_ID :: OBJECTS
+FISH_ID :: OBJECTS + gpu.WILD_COUNT
 
 // Frame layout shared with ocean.wgsl. All members start on a vec4 boundary.
 Frame :: struct {
@@ -72,14 +72,18 @@ make_camera :: proc(f: ^Frame, eye, target: V3, width, height: u32, fov: f32, ti
 
 populate_frame :: proc(
 	f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: bool, offset: f32 = 0, mobile := false,
+	wild: ^gpu.Wild_Poses = nil,
 ) {
 	if g.lens.phase != .Closed {
-		lens_frame(f, g, width, height, offset, mobile)
+		lens_frame(f, g, width, height, offset, mobile, wild)
 		return
 	}
 	f.lens = {}
 	f.model[LENS] = {}
 	t := (f32(g.tick) + offset) * TICK
+	if wild != nil {
+		place_wildlife(wild, t)
+	}
 	waking := g.phase == .Waking || g.phase == .Answer
 	sway := 0.048 * math.sin(t * 1.65)
 	p := g.player + V3{0, sway, 0}
@@ -115,11 +119,14 @@ populate_frame :: proc(
 		f.model[STAFF] = transform(pos, yaw, -0.18 * (1 - pickup) + tilt * pickup)
 		f.model[STAFF] *= la.matrix4_translate_f32(-STAR)
 	}
-	bob := 0.14 * math.sin(t * 2.55)
-	shore := V3{1.02, 1.24 + bob, 0.52}
-	alongside := p + side * 1.48 + V3{0, bob - 0.29, 0} - back * (0.70 + 0.7 * math.sin(t*0.9))
-	ray := shore + swim * (alongside - shore)
+	ray := ray_position(p, side, back, swim, t)
+	ray = ray_at_encounter(g, ray, side)
 	ray_yaw := -3.65 * (1 - swim) + g.heading * swim
+	if g.guide.tracked == .Ray && g.guide.arrival > g.tick {
+		left := f32(g.guide.arrival - g.tick) - offset
+		greet := ease((ENCOUNTER_TICKS - left) / 39) * ease(left / 54)
+		ray_yaw += 2.92 * greet
+	}
 	f.model[RAY] = transform(ray, ray_yaw + math.sin(t * 1.9) * 0.17, 0.065 * math.sin(t * 3.2), 1.04)
 	mother := chart.mother + V3{1.8 * math.sin(.32*t), .56 * math.sin(.81*t), .94 * math.sin(.51*t)}
 	f.model[TURTLE] = transform(mother, 2.26 + .43 * math.sin(.32*t), .09 * math.cos(t), 2.35)
@@ -163,10 +170,10 @@ place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time: f32) {
 	wake := ease(g.mount)
 	f.accents = {}
 	f.gifts = {f32(int(g.manta_bond)), wake, f32(int(g.crystal)), f32(tally(g.strings[:]))}
-	if !g.manta_bond {
+	if wake == 0 {
 		perch := chart.manta + V3{0, .21 * math.cos(1.46 * time), 0}
 		f.model[MANTA] = transform(perch, -.79 + .18 * math.sin(time * .71))
-	} else if wake > 0 {
+	} else {
 		pos := hero - V3{0, 1.11, 0}
 		pitch := clamp(.027 * g.velocity.y, -.29, .29)
 		f.model[MANTA] = transform(pos, g.heading, pitch, wake)
@@ -176,8 +183,6 @@ place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time: f32) {
 			wing := line_of_sight(pos, edge, .15)
 			f.accents[1 + i] = 1 - ease(la.length(wing - pos) / 3.94)
 		}
-	} else {
-		f.model[MANTA] = transform(hero, 0, 0, 0)
 	}
 }
 

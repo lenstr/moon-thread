@@ -4,18 +4,9 @@ import "base:intrinsics"
 import w "deps:wgpu"
 
 draw_actors :: proc(r: ^Renderer, pass: w.RenderPassEncoder, phase: Actor_Pass) {
-	if r.mobile != nil {
-		list := &r.mobile.draws[phase]
-		for span in list.ranges[:list.count] {
-			w.RenderPassEncoderDrawIndexed(pass, span.count, 1, span.first, 0, 0)
-		}
-		return
-	}
-	glass := phase == .Glass
-	start := r.opaque_count if glass else r.world.terrain_count
-	end := r.indices if glass else r.opaque_count
-	if end > start {
-		w.RenderPassEncoderDrawIndexed(pass, end - start, 1, start, 0, 0)
+	list := &r.actors.draws[phase]
+	for span in list.ranges[:list.count] {
+		w.RenderPassEncoderDrawIndexed(pass, span.count, 1, span.first, 0, 0)
 	}
 }
 
@@ -126,10 +117,11 @@ draw :: proc(
 		wait_for_slot(r)
 	}
 	w.QueueWriteBuffer(r.queue, r.uniforms, 0, uniforms, uint(size))
+	w.QueueWriteBuffer(r.queue, r.instances, GARDEN_BYTES, &r.wild[0], size_of(Wild_Poses))
 	if r.mobile != nil && r.mobile.plants.count > 0 {
 		plants := &r.mobile.plants
 		w.QueueWriteBuffer(
-			r.queue, r.instances, GARDEN_BYTES, &plants.visible[0], uint(plants.count) * size_of(u32),
+			r.queue, r.instances, VISIBLE_OFFSET, &plants.visible[0], uint(plants.count) * size_of(u32),
 		)
 	}
 	if r.overlay.count > 0 {

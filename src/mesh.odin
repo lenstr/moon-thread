@@ -122,6 +122,9 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	if !place_file(b, "assets/lens.mesh", LENS) {
 		return false
 	}
+	if !load_wildlife(b) {
+		return false
+	}
 	for i in 0 ..< JELLIES {
 		place(b, jelly, JELLY_START + JELLIES - 1 - i)
 	}
@@ -198,6 +201,23 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 		}
 	}
 	return true
+}
+
+load_wildlife :: proc(b: ^Builder) -> bool {
+	bytes, err := os.read_entire_file("assets/wildlife.mesh", context.allocator)
+	if err != nil {
+		return false
+	}
+	defer delete(bytes)
+	data := bytes
+	for i in 0 ..< gpu.WILD_COUNT {
+		mesh, ok := read_mesh(&data)
+		if !ok || len(mesh.solid) == 0 || len(mesh.glass) != 0 {
+			return false
+		}
+		place(b, mesh, OBJECTS + i)
+	}
+	return len(data) == 0
 }
 
 place_file :: proc(b: ^Builder, path: string, id: int) -> bool {
@@ -303,6 +323,9 @@ load_world :: proc(r: ^gpu.Renderer) -> bool {
 	builder: Builder
 	defer release_builder(&builder)
 	if !build_geometry(&builder, &r.geometry) {
+		return false
+	}
+	if !index_scene_actors(&r.actors.index, &builder, &r.geometry) {
 		return false
 	}
 	gpu.upload(r, builder.verts[:], builder.solid[:], builder.plants)

@@ -95,6 +95,16 @@ def check_dive(driver: WebDriver) -> dict[str, Any]:
     key(driver, Keys.ENTER)
     wait.until(lambda _: js("return moonCheck.state().lens.phase === 'Closed'"))
     expect(js("return moonCheck.state().lens.solved") == 1, "Firefox missed the answer")
+    key(driver, Keys.TAB)
+    key(driver, "l")
+    key(driver, Keys.ARROW_RIGHT)
+    key(driver, Keys.ARROW_DOWN)
+    key(driver, Keys.ENTER)
+    expect(
+        js("return moonCheck.state().guide.tracked === 'Clownfish'"),
+        "Firefox selected the wrong animal",
+    )
+    key(driver, "x")
     # Swim diagonally behind the shell, then keep the last heading to the pearl.
     ActionChains(driver).key_down("s").key_down("a").perform()
     wait.until(lambda _: js("return moonCheck.state().position[0] < -2.35"))

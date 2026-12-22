@@ -19,7 +19,7 @@ def main() -> None:
     route = parser.add_mutually_exclusive_group()
     route.add_argument("--deep", action="store_true")
     route.add_argument("--wander", action="store_true")
-    route.add_argument("--lens", type=int, choices=range(1, 6))
+    route.add_argument("--lens", type=int, choices=range(1, 51), metavar="1..50")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--output", type=Path, default=Path("build/moon-thread.mp4"))
     args = parser.parse_args()

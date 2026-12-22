@@ -20,6 +20,7 @@ run = [
     "uv run --script tools/turtle.py",
     "uv run --script tools/manta.py",
     "uv run --script tools/mermaids.py",
+    "uv run --script tools/fauna.py",
     "uv run --script tools/whale.py",
     "uv run --script tools/leviathan.py",
     "uv run --script tools/hud.py",
@@ -100,6 +101,13 @@ run = "uv run --script tools/verify_web.py --profile"
 [tasks.verify-mobile]
 depends = ["web-build"]
 run = "uv run --script tools/verify_mobile.py"
+
+[tasks.verify-fauna]
+depends = ["build", "web-build"]
+run = [
+    "uv run --script tools/verify_fauna.py",
+    "uv run --script tools/verify_fauna.py --browser",
+]
 
 [tasks.pages]
 depends = ["web-build"]

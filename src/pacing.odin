@@ -102,6 +102,7 @@ Window_Redraw :: struct {
 	map_on_screen:  bool,
 	menu_on_screen: bool,
 	selection:      int,
+	guide:          Field_Guide,
 	retry_at:       u64,
 }
 
@@ -118,7 +119,7 @@ needs_redraw :: proc(
 	if in_menu {
 		return !state.menu_on_screen
 	}
-	return !g.map_open || !state.map_on_screen || state.selection != g.selection
+	return !g.map_open || !state.map_on_screen || state.selection != g.selection || state.guide != g.guide
 }
 
 remember_frame :: proc(
@@ -138,5 +139,6 @@ remember_frame :: proc(
 	state.menu_on_screen = in_menu
 	state.map_on_screen = !in_menu && g.map_open
 	state.selection = g.selection
+	state.guide = g.guide
 	state.idle = g.map_open || in_menu
 }

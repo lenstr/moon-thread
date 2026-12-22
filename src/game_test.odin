@@ -632,6 +632,9 @@ visible_landmarks :: proc(point: V3) -> int {
 	for q in chart.passages {
 		seen += look(point, q, 86)
 	}
+	for q in chart.districts {
+		seen += look(point, q, 78)
+	}
 	for q in chart.gates {
 		seen += look(point, q, 77)
 	}
@@ -653,8 +656,9 @@ landmark_coverage :: proc(t: ^testing.T) {
 	heights := [?]f32{1, 17}
 	for height in heights {
 		samples, gaps, multiple := 0, 0, 0
-		for x in -16 ..= 16 {
-			for z in -16 ..= 16 {
+		grid := int(SEA_RADIUS) / 10
+		for x in -grid ..= grid {
+			for z in -grid ..= grid {
 				p := V3{f32(x * 10), height, f32(z * 10 - 72)}
 				if la.length(p.xz - SEA_CENTER) > SEA_RADIUS - 7 || floor_y(p) > height - 1 || blocked(p) {
 					continue
@@ -667,7 +671,7 @@ landmark_coverage :: proc(t: ^testing.T) {
 		}
 		// Occlusion of a centre is expected immediately behind a column or
 		// among the branches of the lantern tree. Preserve sheltered pockets.
-		testing.expect(t, samples >= 800)
+		testing.expect(t, samples >= 1000)
 		testing.expectf(t, gaps * 30 < samples, "%d of %d points without a landmark at y=%v", gaps, samples, height)
 		testing.expectf(t, multiple * 100 > samples * 85, "Only %d choices at y=%v", multiple, height)
 	}

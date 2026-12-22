@@ -66,8 +66,11 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 		frame: Frame
 		fraction := f32((i + 1) * TICK_HZ % rate) / f32(rate)
 		view, offset := sample_motion(&motion, &g, fraction)
-		populate_frame(&frame, view, r.width, r.height, 0, true, offset)
-		gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
+		populate_frame(&frame, view, r.width, r.height, 0, true, offset, false, &r.wild)
+		gpu.prepare_view(
+			r, frame.world_clip, frame.light_clip, frame.eye_time.xyz,
+			frame.school_position[:], frame.model[:],
+		)
 		draw_interface(&scratch.screen, r, view, &frame, {hud = true})
 		before_draw := cpu_ns(.THREAD_CPUTIME_ID)
 		wall := sdl.GetTicksNS()

@@ -72,17 +72,22 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 				return
 			}
 			opt.shot = strings.clone_to_cstring(value, context.temp_allocator)
-		case "--width", "--height", "--frame", "--window-frames", "--record", "--bench", "--debug", "--lens":
+		case "--width", "--height", "--frame", "--window-frames", "--record", "--bench", "--debug",
+		     "--lens", "--observe":
 			n, ok := strconv.parse_int(value, 10)
 			if !ok || n < 0 || n > 100000 {
 				return
 			}
 			switch key {
-			case "--lens":
+			case "--lens", "--observe":
 				if n < 1 || n > len(Animal) {
 					return
 				}
-				opt.lens = n
+				if key == "--lens" {
+					opt.lens = n
+				} else {
+					opt.observe = n
+				}
 			case "--record":
 				opt.record = n
 			case "--window-frames":
@@ -106,6 +111,9 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 		return
 	}
 	if opt.lens > 0 && (!opt.headless || opt.show_map || opt.deep || opt.wander || opt.menu.page != .Dive) {
+		return
+	}
+	if opt.observe > 0 && (!opt.headless || opt.lens != 0 || opt.replay || opt.menu.page != .Dive || opt.record > 0) {
 		return
 	}
 	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil || opt.stats) {
@@ -177,6 +185,15 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 
 offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	g := capture_dive(opt)
+	if opt.observe != 0 {
+		id := Animal(opt.observe - 1)
+		if opt.show_map {
+			g.guide = {open = true, cursor = int(id)}
+		} else if !survey_dive(&g, id) {
+			fmt.eprintln("No encounter at", id, g.player, animal_position(&g, id))
+			return false
+		}
+	}
 	metrics := &scratch.metrics if opt.stats else nil
 	// A diagnostic still uses a real run-up ending at the requested tick.
 	// At the beginning of a dive, fill the missing history at tick zero.
@@ -488,7 +505,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
-		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..5]")
+		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50]")
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}

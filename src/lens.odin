@@ -2,7 +2,6 @@ package main
 
 // A round has its own clock. The dive, its timers, camera and discoveries
 // stay exactly where the player left them, including during the opening call.
-Animal :: enum {Turtle, Ray, Whale, Jellyfish, Fish}
 Lens_Phase :: enum {Closed, Arriving, Asking, Leaving}
 CHOICES :: 3
 ARRIVAL_TICKS :: 39
@@ -23,7 +22,7 @@ Lens :: struct {
 open_lens :: proc(g: ^Game) {
 	q := &g.lens
 	// Choose from the remaining animals at the instant the player lifts
-	// the lens. Avoid repeats even where two groups of five meet.
+	// the lens. Avoid repeats even between two full circuits of the ocean.
 	available: [len(Animal)]Animal
 	count := 0
 	for animal in Animal {
@@ -36,18 +35,60 @@ open_lens :: proc(g: ^Game) {
 	begin_question(g, available[(g.tick + q.solved) % count])
 }
 
+// A broad name like "Скат" can fit a manta too. Avoid making a player
+// choose between two true descriptions of the same animal.
+overlapping_names :: proc(a, b: Animal) -> bool {
+	if a == b {
+		return true
+	}
+	first, second := min(a, b), max(a, b)
+	#partial switch first {
+	case .Ray:
+		return second == .Manta || second == .Sawfish
+	case .Whale:
+		return second == .Beluga || second == .Narwhal || second == .Orca || second == .Dolphin
+	case .Dolphin:
+		return second == .Orca
+	case .SeaSnail:
+		return second == .SeaBunny
+	}
+	return false
+}
+
+// Keep replays deterministic without making the two distractors consecutive
+// neighbours in the field guide. A draw never touches the world simulation.
+question_draw :: proc(seed: ^u32, count: int) -> int {
+	seed^ = seed^ * 1664525 + 1013904223
+	return int(seed^ >> 16) % count
+}
+
 begin_question :: proc(g: ^Game, animal: Animal) {
 	q := &g.lens
-	turn := q.solved
-	correct := (turn * 2 + g.tick / 17 + 1) % CHOICES
-	start := (g.tick / 7 + turn) % (len(Animal) - 1)
+	seed := 1 + u32(g.tick) + 71 * u32(q.solved) + 1879 * u32(animal)
+	correct := question_draw(&seed, CHOICES)
 	q.phase = .Arriving
 	q.animal = animal
 	q.focus = -1
 	q.choices[correct] = q.animal
-	for i in 1 ..< CHOICES {
-		offset := 1 + (start + i - 1) % (len(Animal) - 1)
-		q.choices[(correct + i) % CHOICES] = Animal((int(animal) + offset) % len(Animal))
+	for slot in 0 ..< CHOICES {
+		if slot == correct {
+			continue
+		}
+		available: [len(Animal)]Animal
+		count := 0
+		for candidate in Animal {
+			compatible := !overlapping_names(animal, candidate)
+			for previous in q.choices[:slot] {
+				if overlapping_names(previous, candidate) {
+					compatible = false
+				}
+			}
+			if compatible {
+				available[count] = candidate
+				count += 1
+			}
+		}
+		q.choices[slot] = available[question_draw(&seed, count)]
 	}
 	g.events += {.Star}
 }

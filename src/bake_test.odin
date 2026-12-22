@@ -178,15 +178,15 @@ mobile_culling_preserves_indices_and_shadow_casters :: proc(t: ^testing.T) {
 
 @(test)
 moving_models_keep_scale_shadow_and_glass_order :: proc(t: ^testing.T) {
-	m := new(gpu.Mobile_View)
+	m := new(gpu.Actor_View)
 	defer free(m)
-	actors := &m.actors.glass
+	actors := &m.index.glass
 	actors.count = 4
 	actors.groups[0] = {span = {100, 6}, model = 1, radius = .6}
 	actors.groups[1] = {span = {106, 9}, model = 2, radius = .6}
 	actors.groups[2] = {span = {115, 3}, model = 3, radius = .6}
 	actors.groups[3] = {span = {118, 3}, model = 0}
-	m.actors.opaque = actors^
+	m.index.opaque = actors^
 	models := [?]Mat4{
 		1, transform({6, 0, .5}, .4, .25, 10.74),
 		transform({12, 0, .5}, 0), transform({0, 0, .5}, 0),

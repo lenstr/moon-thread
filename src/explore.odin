@@ -10,10 +10,12 @@ PEARLS :: 36
 VENTS :: 9
 NOTES :: 3
 LIGHTS_NEEDED :: 3
+District :: enum {Amber, Fans, Ice, Kelp, Lanterns, Pearls, Sails, Meadow}
 SONG := [NOTES]int{2, 0, 1}
 Chart :: struct {
 	moons: [STITCHES]V3,
 	mermaids: [SINGERS]V3,
+	districts: [len(District)]V3,
 	gates: [GATE_COUNT]V3,
 	child, mother: V3,
 	seals, chimes: [NOTES]V3,
@@ -49,6 +51,7 @@ Site :: enum {
 SITES :: len(Site)
 BEACON_PIN :: SITES + 1
 FREE_PIN :: BEACON_PIN + 1
+ANIMAL_PIN :: FREE_PIN + 1
 SONAR_TICKS :: 246
 DASH_TICKS :: 28
 
@@ -91,6 +94,7 @@ Expedition :: struct {
 	marked_depth: bool,
 	map_open: bool,
 	selection: int,
+	guide: Field_Guide,
 	banner: int,
 	until_tick: int,
 }
@@ -168,6 +172,9 @@ site_goal :: proc(g: ^Game, site: Site) -> V3 {
 }
 
 destination :: proc(g: ^Game) -> V3 {
+	if g.pin == ANIMAL_PIN {
+		return animal_position(g, g.guide.tracked)
+	}
 	if g.phase == .Waking || g.phase == .Answer {
 		return WAND
 	}
@@ -357,6 +364,9 @@ explore :: proc(g: ^Game) {
 		if la.length(delta) < 3.2 {
 			g.pin = 0
 		}
+	}
+	if g.pin == ANIMAL_PIN {
+		check_animal_arrival(g)
 	}
 	for &found, site in g.found {
 		if !found && la.length(site_goal(g, site) - g.player) < 20 {

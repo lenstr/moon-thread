@@ -71,11 +71,18 @@ atlas_target :: proc(g: ^Game, point: [2]f32) -> (V3, bool) {
 			return p, true
 		}
 	}
+	for p in chart.districts {
+		if la.length(point - atlas_point(p)) <= 11 {
+			return p, true
+		}
+	}
 	return {}, false
 }
 
 set_course :: proc(g: ^Game, pin: int) {
 	g.map_open = false
+	g.guide.open = false
+	g.guide.arrival = 0
 	g.pin = pin
 	if pin == 0 {
 		notify(g, 48, 96)
@@ -113,7 +120,13 @@ select_chart_point :: proc(g: ^Game, p: [2]f32) {
 }
 
 atlas_key :: proc(g: ^Game, key: Key) {
+	if g.guide.open {
+		guide_key(g, key)
+		return
+	}
 	#partial switch key {
+	case .L:
+		g.guide.open = true
 	case .TAB, .ESCAPE:
 		g.map_open = false
 	case .UP, .LEFT, .W, .A:

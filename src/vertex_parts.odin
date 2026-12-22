@@ -31,6 +31,9 @@ model_range :: proc(model: int) -> (name: string, copies, step: int) {
 		return "mermaids", 1, 0
 	case LENS:
 		return "lens", 1, 0
+	case OBJECTS ..< FISH_ID:
+		names := [?]string{"animals-reef", "animals-shallows", "animals-north", "animals-deep", "animals-open"}
+		return names[min(len(names) - 1, (model - OBJECTS + FIRST_WILD) / 10)], 1, 0
 	case JELLY_START ..< JELLY_START + JELLIES:
 		return "jelly", JELLIES, -1
 	case RAY:

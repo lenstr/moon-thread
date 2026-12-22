@@ -238,7 +238,10 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
     }
     let ndc = uv * vec2f(2,-2) + vec2f(-1,1);
     let jitter = hash12(p.xy);
-    var haze = water_light() * vec3f(.048,.43,.98) * water_scattering(p.xy, depth, jitter, size);
+    // Sample the shafts at the same refracted point as colour and depth.
+    // An unwarped ray leaves a second silhouette under the magnifier.
+    let ray_pixel = select(p.xy, uv * size, sharp);
+    var haze = water_light() * vec3f(.048,.43,.98) * water_scattering(ray_pixel, depth, jitter, size);
     if (f.goal.w > 0. && f.atlas.x == 0.) {
         haze += beacon_light(camera_ray(uv, size), depth, jitter);
     }

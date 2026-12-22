@@ -185,6 +185,16 @@ def placements(reef: r.Mesh, count: int) -> list[list[Instance]]:
             continue
         group = rng.choice([0, 1, 2, 2, 3, 4])
         sets[group].append((x, h - 0.11, z, rng.uniform(0.27, 1.14)))
+    # Continue past the original shelf without moving any of its beds.
+    # At the outer edge only a thin strip of sand is left in the current.
+    for i in range(430):
+        angle = tau * (i + rng.random()) / 430
+        radius = rng.uniform(173, 193)
+        species = rng.choice([0, 1, 1, 2, 3, 4, 5])
+        for _ in range(rng.randrange(6, 12)):
+            u = radius * cos(angle) + rng.uniform(-1.9, 1.9)
+            v = radius * sin(angle) + rng.uniform(-1.9, 1.9) - 72
+            sets[species].append((u, r.floor_y(u, v), v, rng.uniform(0.61, 2.44)))
     return sets
 
 
@@ -192,9 +202,17 @@ def tile(p: Instance):
     return int((p[0] + 216) / 24) + 18 * int((p[2] + 288) / 24)
 
 
-def bake(reef: r.Mesh, path: Path):
+def bake(reef: r.Mesh, path: Path, clearings: list[r.Vec]):
     models = (sponge, grass, shelves, rays, lanterns, starfish)
     sets = placements(reef, len(models))
+    for group in sets:
+        group[:] = [
+            p
+            for p in group
+            if all(
+                hypot(p[0] - x, p[2] - z) > 3.5 + 0.55 * p[3] for x, _, z in clearings
+            )
+        ]
     assert sum(map(len, sets)) <= 49152
     with atomic_output(path) as stream:
         for generate in models:

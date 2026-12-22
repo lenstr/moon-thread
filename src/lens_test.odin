@@ -6,6 +6,28 @@ import "core:testing"
 import "gpu"
 
 @(test)
+animal_names_have_one_unambiguous_answer :: proc(t: ^testing.T) {
+	g := wakeup()
+	testing.expect(t, overlapping_names(.Manta, .Ray) && overlapping_names(.Whale, .Beluga))
+	for animal in Animal {
+		slots: [CHOICES]bool
+		for tick in 0 ..< 100 {
+			g.tick = tick
+			begin_question(&g, animal)
+			for choice, index in g.lens.choices {
+				if choice == animal {
+					slots[index] = true
+				}
+				for previous in g.lens.choices[:index] {
+					testing.expect(t, !overlapping_names(choice, previous))
+				}
+			}
+		}
+		testing.expect(t, slots == {true, true, true})
+	}
+}
+
+@(test)
 each_lens_round_has_three_different_answers_and_one_match :: proc(t: ^testing.T) {
 	g := wakeup()
 	positions: [CHOICES]bool
@@ -85,6 +107,7 @@ each_lens_round_has_three_different_answers_and_one_match :: proc(t: ^testing.T)
 			}
 			testing.expect(t, g == original)
 			step(&g, {}, false)
+			g.events = {}
 		}
 	}
 	testing.expect(t, positions == {true, true, true})

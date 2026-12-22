@@ -6,13 +6,17 @@ import la "core:math/linalg"
 // The terrain is sampled directly from the baked sand. Only rock surfaces
 // occupy 25 cm voxels. A 4 m cube of open water costs just one page index.
 SEA_CENTER :: [2]f32{0, -72}
-SEA_RADIUS :: f32(172)
+SEA_RADIUS :: f32(196)
 SURFACE_Y :: f32(27)
-GRID_ORIGIN :: V3{-192, -92, -264}
+ROCK_PAGES :: 108
+ROCK_HALF :: ROCK_PAGES * 2
+GRID_ORIGIN :: V3{SEA_CENTER.x - ROCK_HALF, -92, SEA_CENTER.y - ROCK_HALF}
 GRID_SCALE :: f32(4)
+#assert(SEA_RADIUS + 17 <= ROCK_HALF)
+#assert(SEA_RADIUS < 200)
 Terrain :: struct {
 	sand:  [401][401]f32,
-	pages: [96][32][96]u16,
+	pages: [ROCK_PAGES][32][ROCK_PAGES]u16,
 	bits:  [65536][64]u64,
 	used:  int,
 }
@@ -31,7 +35,7 @@ floor_y :: proc(p: V3) -> f32 {
 voxel :: proc(p: V3, create: bool) -> (word: ^u64, mask: u64) {
 	c := (p - GRID_ORIGIN) * GRID_SCALE
 	x, y, z := int(c.x), int(c.y), int(c.z)
-	if x < 0 || x >= 1536 || y < 0 || y >= 512 || z < 0 || z >= 1536 {
+	if x < 0 || x >= ROCK_PAGES * 16 || y < 0 || y >= 512 || z < 0 || z >= ROCK_PAGES * 16 {
 		return
 	}
 	page := &terrain.pages[z >> 4][y >> 4][x >> 4]

@@ -250,7 +250,7 @@ def check_lens(page: Page) -> None:
     answer = lens["choices"].index(lens["animal"])
     wrong = (answer + 1) % 3
     snapshot(page, "lens-portrait")
-    page.touchscreen.tap(69 + wrong * 126, 715)
+    page.touchscreen.tap(195, 634 + wrong * 75)
     page.wait_for_function("i => moonCheck.state().lens.missed[i]", arg=wrong)
     resize(page, 844, 390)
     snapshot(page, "lens-hint")
@@ -326,6 +326,34 @@ def check_gestures(page: Page) -> None:
     page.wait_for_function("moonCheck.state().dash > 0")
     ticks(page, 35)
     snapshot(page, "swim")
+
+
+def check_field_guide(page: Page) -> None:
+    tap = page.touchscreen.tap
+    tap(32, 32)
+    page.wait_for_selector("#ocean.atlas")
+    tap(102, 38)
+    page.wait_for_function("moonCheck.state().guide.open")
+    frames(page, 3)
+    for cursor in (5, 10):
+        tap(352, 185)
+        page.wait_for_function("n => moonCheck.state().guide.cursor === n", arg=cursor)
+        frames(page, 3)
+    snapshot(page, "guide-portrait")
+    resize(page, 844, 390)
+    snapshot(page, "guide-landscape")
+    tap(412, 218)
+    page.wait_for_function("!moonCheck.state().map_open")
+    target = state(page)
+    expect(target["guide"]["tracked"] == "Puffer", "Tap selected the wrong animal")
+    expect(target["pin"] == 9, "Did not set the animal route")
+    ticks(page, 14)
+    expect(state(page)["goal"] != target["goal"], "Target stopped swimming")
+    tap(32, 32)
+    page.wait_for_selector("#ocean.atlas")
+    tap(755, 38)
+    page.wait_for_function("moonCheck.state().pin === 0")
+    resize(page, 390, 844)
 
 
 def check_atlas(page: Page) -> None:
@@ -502,6 +530,7 @@ def run(url: str) -> None:
             check_quality(page)
             check_layouts(page)
             check_gestures(page)
+            check_field_guide(page)
             check_atlas(page)
             check_mobile_menus(page)
             check_unlocks(page)

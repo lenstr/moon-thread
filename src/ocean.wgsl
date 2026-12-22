@@ -42,6 +42,7 @@ struct Frame {
 @group(0) @binding(10) var<storage, read> swarm: array<vec4f>;
 struct Garden {
     poses: array<vec4f, 49152>,
+    wildlife: array<mat4x4f, 45>,
     visible: array<u32>,
 }
 @group(0) @binding(11) var<storage, read> garden: Garden;
@@ -54,7 +55,8 @@ const MANTA = 26.;
 const CORA = 27.;
 const LILA = 28.;
 const LENS = 29.;
-const FISH = 30.;
+const FIRST_WILD = 30.;
+const FISH = 75.;
 
 struct Vertex {
     @location(0) p: vec3f,
@@ -145,6 +147,55 @@ fn fish_axes(i: u32) -> mat3x3f {
     let back = normalize(-v + vec3f(.00011, .0, .00007));
     let right = normalize(vec3f(back.z, 0., -back.x));
     return mat3x3f(right, cross(back, right), back);
+}
+
+fn wild_animal(id: f32) -> bool {
+    return id >= FIRST_WILD && id < FISH;
+}
+
+// Skin and cast the same pose. The sign of a tail weight distinguishes the
+// lateral beat of a fish from the vertical beat of a marine mammal.
+fn wildlife_skin(v: Vertex) -> Vertex {
+    let pose = garden.wildlife[u32(v.data.w - FIRST_WILD)];
+    let phase = f.eye_time.w * (2.91 + .58 * sin(v.data.w)) + v.data.w * 2.4;
+    let w = v.data.y;
+    var p = v.p;
+    var n = v.n;
+    if (w > 5.5) {
+        // A blink follows the head, including the otter lying on its back.
+        let shift = vec3f(v.uv, w - 6.);
+        p -= shift * blink(f.eye_time.w + .613 * v.data.w);
+    } else if (w >= 5.) {
+        // The comb rows light up in succession along each meridian.
+        let ripple = .65 + .35 * cos(phase * 2.8 - p.y * 10.);
+        let point = (pose * vec4f(p, 1)).xyz;
+        return Vertex(point, (pose * vec4f(n, 0)).xyz, v.uv, vec4f(v.tint.rgb * ripple, 1.), v.data);
+    } else if (w >= 4.) {
+        let reach = w - 4.;
+        let beat = phase * 1.71 + p.z * 6.7 + 1.2 * sign(p.x);
+        p.y += .045 * reach * cos(beat);
+        p.z += .074 * reach * sin(beat);
+    } else if (w >= 3.) {
+        let wing = rotate_plane(sign(p.x) * (w - 3.) * .47 * sin(phase + p.z));
+        p = vec3f(wing * p.xy, p.z);
+        n = vec3f(wing * n.xy, n.z);
+    } else if (w >= 2.) {
+        let flow = w - 2.;
+        let beat = phase + 4.5 * p.x + 3.2 * p.z - 2. * flow;
+        p += flow * vec3f(.096 * sin(beat), .074 * cos(beat), .08 * sin(1.43 * beat));
+    } else if (w != 0.) {
+        let sweep = rotate_plane(.28 * abs(w) * sin(phase - 2.6 * p.z));
+        if (w < 0.) {
+            p = vec3f(p.x, sweep * p.yz);
+            n = vec3f(n.x, sweep * n.yz);
+        } else {
+            let side = sweep * p.xz;
+            let normal = sweep * n.xz;
+            p = vec3f(side.x, p.y, side.y);
+            n = vec3f(normal.x, n.y, normal.y);
+        }
+    }
+    return Vertex((pose * vec4f(p, 1)).xyz, (pose * vec4f(n, 0)).xyz, v.uv, v.tint, v.data);
 }
 
 fn instance_id(v: Vertex, index: u32) -> u32 {
@@ -279,6 +330,9 @@ fn vs_shadow(v: Vertex, @builtin(instance_index) index: u32) -> @builtin(positio
     if (singer(v.data.w)) {
         return f.light_clip * vec4f(mermaid_skin(v).p, 1);
     }
+    if (wild_animal(v.data.w)) {
+        return f.light_clip * vec4f(wildlife_skin(v).p, 1);
+    }
     return f.light_clip * vec4f(deform(v, instance_id(v, index)), 1);
 }
 
@@ -408,7 +462,7 @@ fn sprite(v: Vertex) -> vec3f {
         p.x += radius * cos(a);
         p.z += radius * sin(a);
         p.y = f.eye_time.y + (layer - 5.5) * 2.67 + 2.04 * sin(u) + .24 * cos(seed);
-        size = .19 * sin(3.14159 * age) * smoothstep(131., 164., length(delta));
+        size = .19 * sin(3.14159 * age) * smoothstep(v.data.y - 41., v.data.y - 8., length(delta));
     } else if (kind == 32) {
         if (f.duet.w == 0.) {
             return vec3f(0.);
@@ -508,6 +562,16 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
             return out;
         }
         out.p = sprite(v);
+    } else if (wild_animal(v.data.w)) {
+        let center = garden.wildlife[u32(v.data.w - FIRST_WILD)][3];
+        if (center.w == 0. || distance(center.xyz, f.eye_time.xyz) < .57) {
+            out.clip = vec4f(0, 0, 2, 1);
+            return out;
+        }
+        let animated = wildlife_skin(v);
+        out.p = animated.p;
+        out.n = animated.n;
+        out.tint = animated.tint;
     } else if (singer(v.data.w)) {
         let waist = f.model[u32(v.data.w)][3];
         if (waist.w == 0. || distance(waist.xyz, f.eye_time.xyz) < 1.05) {
@@ -518,7 +582,7 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
         out.p = animated.p;
         out.n = animated.n;
     } else {
-        if (v.data.w == MANTA && f.gifts.x > .5 && (f.gifts.y == 0. || distance(f.hero.xyz, f.eye_time.xyz) < 1.65)) {
+        if (v.data.w == MANTA && f.gifts.y > 0. && distance(f.hero.xyz, f.eye_time.xyz) < 1.65) {
             out.clip = vec4f(0, 0, 2, 1);
             return out;
         }
@@ -813,7 +877,23 @@ fn material_detail(v: Surface) -> MaterialDetail {
     let dv = dpdy(v.uv);
     var color = vec3f(1.);
     var grain = 0.;
-    if (material == 4) {
+    if (wild_animal(v.data.w) && v.data.z < 0.) {
+        // The small inhabitants use their own dye. Sample the yarn with
+        // explicit derivatives so the relief fades at a distance.
+        let fabric = textureSampleGrad(knit, linear_filter, v.uv * 2., du * 2., dv * 2.).rgb;
+        grain = dot(fabric, vec3f(.42,.43,.15));
+        color = vec3f(.75 + .50 * grain);
+        if (v.data.z > -1.5) {
+            // Stagger the scallops from one row of scales to the next.
+            let cell = v.uv * vec2f(32., 20.);
+            let u = fract(cell.x + .5 * floor(cell.y)) - .5;
+            let edge = abs(fract(cell.y) - .72 + 1.43 * u * u);
+            let near = 1. - smoothstep(.19, .62, 32. * max(length(du), length(dv)));
+            let scallop = exp(-edge * edge * 105.) * near;
+            color += vec3f(.15, .16, .19) * scallop;
+            grain += .21 * scallop;
+        }
+    } else if (material == 4) {
         let yarn = textureSampleGrad(knit, linear_filter, v.uv, du, dv).rgb;
         grain = yarn.g;
         color = pow(yarn, vec3f(1.45)) * weave(u32(f.atlas.w));
@@ -854,7 +934,8 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let n = normalize(facing_normal(v, view) - detail.perturb * strength);
 
     let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA ||
-               singer(id) || id == LENS || (f.lens.z > 0. && (id == WHALE || id == FISH));
+               singer(id) || wild_animal(id) || id == LENS ||
+               (f.lens.z > 0. && (id == WHALE || id == FISH));
     let shadow = visibility(p,n);
     let light = max(0., dot(n,SUN));
     let rim = pow(1.-clamp(dot(n,view), 0., 1.), 3.);
@@ -965,7 +1046,10 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
         let disappear = smoothstep(44., 67., dist);
         return vec4f(mix(body, ocean(vec3f(0), -view, dist), disappear), 1.);
     }
-    if (id == 1 && v.data.y < 0.) {
+    if (wild_animal(id) && v.data.y > 5.5) {
+        let eyelid = smoothstep(.50, .92, blink(t + .613 * id));
+        lit = mix(lit, vec3f(.047, .014, .06), eyelid);
+    } else if (id == 1 && v.data.y < 0.) {
         let eyelid = smoothstep(.50, .92, blink(t));
         lit = mix(lit, vec3f(.06, .018, .05), eyelid);
     }

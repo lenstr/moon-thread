@@ -46,6 +46,12 @@ draw_dial :: proc(s: ^Screen, g: ^Game) {
 	c, radius := dial.center, dial.radius
 	scale := radius / MAP_RADIUS
 	gpu.picture(p, .Basin, c.x, c.y, radius * 2.16)
+	for pos in chart.districts {
+		point := dial_point(dial, atlas_point(pos))
+		diameter := max(12, 19 * scale)
+		gpu.panel_rect(p, point.x - diameter * .5, point.y - diameter * .5, diameter, diameter, INK, diameter * .5)
+		gpu.picture(p, .Lens, point.x, point.y, diameter * .91)
+	}
 	for v in chart.vents {
 		pt := dial_point(dial, atlas_point(v))
 		gpu.panel_rect(p, pt.x - 4, pt.y - 4, 8, 8, MINT, 4)
@@ -147,12 +153,26 @@ atlas_header :: proc(s: ^Screen, g: ^Game, box: Box, compact: bool) {
 	p := s.panel
 	buf: [32]u8
 	y := box.y + 32
-	title_size := f32(21) if compact else 30
 	close_x := box.x + box.w - 32
 	pearl_x := close_x - (105 if g.pin == 0 else 151)
-	header_space := pearl_x - box.x - 39
-	title := "Атлас" if header_space < 135 else "Лунный атлас"
-	label(s, title, box.x + 18, y, title_size, PEARL, header_space)
+	space := pearl_x - box.x - 30
+	button_w := min(156, space)
+	if space >= 268 {
+		label(s, "Атлас", box.x + 14, y, 22 if compact else 28)
+	}
+	animals := Box{pearl_x - 20 - button_w, y - 22, button_w, 44}
+	s.hits[.Wildlife] = animals
+	plate(s, animals, 21, {14, 54, 91, 254}, GOLD)
+	if button_w < 88 {
+		gpu.picture(p, .Lens, animals.x + button_w * .5, y, 30)
+	} else {
+		lead := f32(0)
+		if button_w >= 125 {
+			gpu.picture(p, .Lens, animals.x + 23, y, 27)
+			lead = 27
+		}
+		label(s, "Животные", animals.x + (button_w + lead) * .5, y, 17, PEARL, button_w - lead - 15, true)
+	}
 	round_button(s, .Dismiss, .Close, close_x, y, 44)
 	if g.pin != 0 {
 		round_button(s, .Clear, .Pin_Off, close_x - 51, y, 44)
@@ -229,6 +249,10 @@ atlas_compact :: proc(s: ^Screen, g: ^Game, box: Box) {
 draw_atlas :: proc(s: ^Screen, g: ^Game) {
 	p := s.panel
 	gpu.panel_rect(p, 0, 0, s.width, s.height, {0, 8, 31, 134})
+	if g.guide.open {
+		draw_field_guide(s, g)
+		return
+	}
 	width, height := s.right - s.left, s.bottom - s.top
 	// A browser toolbar or a floating desktop window can leave less than
 	// one complete column. Fit the dial and its controls together.

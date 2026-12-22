@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Встречи в океане · Лунная нить</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            font: 16px system-ui, sans-serif;
+            color: #f7fbff;
+            background: #04152d;
+        }
+        body {
+            margin: auto;
+            padding: 18px;
+            max-width: 1216px;
+        }
+        header, nav, section {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        header {
+            justify-content: space-between;
+            margin-bottom: 14px;
+        }
+        h1 {
+            font-size: clamp(19px, 3vw, 26px);
+            margin: 0;
+            font-weight: 650;
+        }
+        output {
+            color: #91e8eb;
+            font-variant-numeric: tabular-nums;
+        }
+        button, select {
+            min-height: 44px;
+            font: inherit;
+            font-weight: 580;
+            cursor: pointer;
+            color: inherit;
+            background: #112e50;
+            border: 1px solid #335d7a;
+            border-radius: 22px;
+            padding: 0 16px;
+        }
+        button:hover, select:hover {
+            border-color: #9cebf1;
+        }
+        button:focus-visible, select:focus-visible {
+            outline: 3px solid #ffdc92;
+            outline-offset: 3px;
+        }
+        button[aria-pressed=true] {
+            color: #05152a;
+            background: #81ebd9;
+            border-color: transparent;
+        }
+        img {
+            display: block;
+            margin: 16px auto;
+            width: 100%;
+            height: min(68vh, 684px);
+            object-fit: contain;
+            border-radius: 16px;
+            background: #021124;
+        }
+        section {
+            justify-content: center;
+        }
+        section button {
+            width: 46px;
+            font-size: 22px;
+            padding: 0;
+        }
+        select {
+            max-width: calc(100% - 112px);
+            min-width: min(280px, 51vw);
+            color: #ffdda0;
+            text-align: center;
+        }
+        @media (max-width: 620px) {
+            body {
+                padding: 12px;
+            }
+            nav button {
+                font-size: 14px;
+                padding: 0 11px;
+                flex: auto;
+            }
+            img {
+                height: auto;
+                max-height: 65vh;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Лунная нить · Встречи в океане</h1>
+        <output aria-live="polite"></output>
+    </header>
+    <nav aria-label="Ракурс">
+        <button data-view="lens">Под лупой</button>
+        <button data-view="turn">Поворот</button>
+        <button data-view="dive">В океане</button>
+        <!-- touch -->
+    </nav>
+    <img alt="">
+    <section aria-label="Выбор животного">
+        <button id="prev" aria-label="Предыдущее животное">←</button>
+        <select aria-label="Животное">
+            <!-- animals -->
+        </select>
+        <button id="next" aria-label="Следующее животное">→</button>
+    </section>
+    <script>
+        const picker = document.querySelector("select");
+        const modes = document.querySelectorAll("[data-view]");
+        const picture = document.querySelector("img");
+        const counter = document.querySelector("output");
+        let view = "lens";
+
+        function show() {
+            const animal = picker.selectedOptions[0];
+            const number = picker.selectedIndex + 1;
+            const key = view === "touch" ? animal.value : number;
+            picture.src = view + "-" + key + ".png";
+            counter.textContent = number + " / " + picker.length;
+            for (const button of modes) {
+                const active = button.dataset.view === view;
+                button.setAttribute("aria-pressed", String(active));
+                if (active) {
+                    picture.alt = animal.textContent + " · " + button.textContent;
+                }
+            }
+        }
+
+        function move(step) {
+            picker.selectedIndex = (picker.selectedIndex + step + picker.length) % picker.length;
+            show();
+        }
+
+        for (const button of modes) {
+            button.addEventListener("click", () => {
+                view = button.dataset.view;
+                show();
+            });
+        }
+        picker.addEventListener("change", show);
+        document.querySelector("#prev").addEventListener("click", () => move(-1));
+        document.querySelector("#next").addEventListener("click", () => move(1));
+        document.addEventListener("keydown", event => {
+            if (event.target === picker) {
+                return;
+            }
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                event.preventDefault();
+                move(event.key === "ArrowLeft" ? -1 : 1);
+            }
+        });
+        show();
+    </script>
+</body>
+</html>

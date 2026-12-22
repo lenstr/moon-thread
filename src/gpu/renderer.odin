@@ -35,6 +35,7 @@ Renderer :: struct {
 	presented:      int,
 	frame:          Frame_Targets,
 	using geometry: Geometry,
+	actors:         Actor_View,
 	mobile:         ^Mobile_View,
 
 	uniforms:       w.Buffer,
@@ -42,6 +43,7 @@ Renderer :: struct {
 	index_buffer:   w.Buffer,
 	vertex_bytes, index_bytes: u64,
 	instances:      w.Buffer,
+	wild:           Wild_Poses,
 
 	scene_group:    w.BindGroup,
 	post_layout:    w.BindGroupLayout,
@@ -80,7 +82,7 @@ setup_scene :: proc(
 		usage = {.Uniform, .CopyDst},
 	})
 	r.instances = w.DeviceCreateBuffer(r.device, &{
-		label = "Static plant placements",
+		label = "Reef placements, animal poses and visible instances",
 		size = garden_capacity(),
 		usage = {.Storage, .CopyDst},
 	})

@@ -11,14 +11,17 @@ CELL_COUNT :: GRID * GRID
 SPECIES :: 6
 PLANT_COUNT :: 49152
 GARDEN_BYTES :: PLANT_COUNT * size_of(Vec4)
+WILD_COUNT :: 45
+Wild_Poses :: [WILD_COUNT]Matrix
+VISIBLE_OFFSET :: GARDEN_BYTES + size_of(Wild_Poses)
 
 // The mobile visibility list follows the immutable positions. A runtime
 // storage array must provide its first element even on the desktop path.
-GARDEN_MIN :: GARDEN_BYTES + 16
+GARDEN_MIN :: VISIBLE_OFFSET + 16
 
 garden_capacity :: proc() -> u64 {
 	when ODIN_OS == .JS {
-		return GARDEN_BYTES + 2 * PLANT_COUNT * size_of(u32)
+		return VISIBLE_OFFSET + 2 * PLANT_COUNT * size_of(u32)
 	} else {
 		return GARDEN_MIN
 	}
@@ -195,8 +198,9 @@ prepare_view :: proc(
 		// Maximum arm length plus the shoulder offset and a margin for swaying plants.
 		cell.cutaway = distance_squared < 17 * 17
 	}
+	prepare_actors(&r.actors, models, view, sun, r.wild[:])
 	if r.mobile != nil {
-		prepare_mobile(r.mobile, &r.world, view, sun, eye, school, models)
+		prepare_mobile(r.mobile, &r.world, view, sun, eye, school)
 	}
 }
 

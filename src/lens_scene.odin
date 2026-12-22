@@ -6,8 +6,13 @@ import "gpu"
 
 // Use a close-up over the lagoon so that even a dive inside a grotto has
 // an unobstructed view. The actor matrices belong only to this frame.
-lens_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, offset: f32, mobile: bool) {
+lens_frame :: proc(
+	f: ^Frame, g: ^Game, width, height: u32, offset: f32, mobile: bool, wild: ^gpu.Wild_Poses,
+) {
 	f^ = {}
+	if wild != nil {
+		wild^ = {}
+	}
 	q := &g.lens
 	age := max(0, f32(q.ticks) + offset)
 	t := age * TICK
@@ -61,16 +66,16 @@ lens_frame :: proc(f: ^Frame, g: ^Game, width, height: u32, offset: f32, mobile:
 	animal.y = math.lerp(animal.y, eye.y + 1.57 + tall, leave)
 	animal.y += .043 * math.sin(2.4 * t) + .23 * math.sin(turn * math.PI)
 	animal.z -= 2.8 * leave
-	place_animal(f, q.animal, animal, behind * raised, t, turn)
+	place_animal(f, wild, q.animal, animal, behind * raised, t, turn)
 }
 
-place_animal :: proc(f: ^Frame, animal: Animal, p: V3, scale, time, turn: f32) {
+place_animal :: proc(f: ^Frame, wild: ^gpu.Wild_Poses, animal: Animal, p: V3, scale, time, turn: f32) {
 	yaw := f32(2.04)
 	pitch := f32(-.20)
 	size := scale
 	at := p
 	id := 0
-	switch animal {
+	#partial switch animal {
 	case .Turtle:
 		id = HATCHLING
 		yaw = 2.36
@@ -92,18 +97,27 @@ place_animal :: proc(f: ^Frame, animal: Animal, p: V3, scale, time, turn: f32) {
 		yaw = 2.4 + .45 * math.sin(time * .92)
 		at.y += scale * .264
 		pitch = -.07
-	case .Fish:
-		id = FISH_ID
-		size *= 1.04
-		yaw = 1.82
-		pitch = 0
+	case .Manta:
+		id = MANTA
+		size *= .137
+		yaw = 2.77
+		pitch = -.49
+	case:
+		id = OBJECTS + wild_index(animal)
+		pose := ANIMALS[animal].pose
+		yaw, pitch = pose.x, pose.y
+		size *= pose.z
 	}
 	yaw = math.lerp(yaw, 4.98, turn) + .114 * math.sin(time * 1.46)
 	pitch += .073 * math.sin(time * 2.36) + turn * .21
-	if id == FISH_ID {
-		dir := (transform({}, yaw, pitch) * V4{0, 0, -1, 0}).xyz
-		f.school_position[0] = {at.x, at.y, at.z, size}
-		f.school_motion[0] = {dir.x, dir.y, dir.z, time * 5.3}
+	if id >= OBJECTS {
+		if wild != nil {
+			pose := transform({}, yaw, pitch, size)
+			if animal == .Otter {
+				pose = la.matrix4_rotate_f32(-.91 * (1 - turn), {0, 0, 1}) * pose
+			}
+			wild[id - OBJECTS] = la.matrix4_translate_f32(at) * pose
+		}
 	} else {
 		f.model[id] = transform(at, yaw, pitch, size)
 	}

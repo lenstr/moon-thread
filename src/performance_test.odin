@@ -63,6 +63,10 @@ scene_stats_include_only_submitted_geometry_and_instances :: proc(t: ^testing.T)
 	r.world.cells[2] = {sun = true, near = true, terrain = {count = 60}}
 	r.world.cells[2].plants[0].count = 100
 	r.opaque_count, r.indices = 84, 90
+	r.actors.draws[.Opaque].count = 1
+	r.actors.draws[.Opaque].ranges[0] = {75, 9}
+	r.actors.draws[.Glass].count = 1
+	r.actors.draws[.Glass].ranges[0] = {84, 6}
 	r.fish_instances, r.fish_index_count = 8, 12
 	stats := scene_stats(&r)
 	testing.expect(t, stats.draws == 6 && stats.triangles == 54)

@@ -161,6 +161,7 @@ moon_scene :: proc "c" (width, height: u32, plants_size: int, mobile: bool) -> b
 	context = runtime.default_context()
 	r := &web.renderer
 	r.geometry = assets.geometry.base
+	r.actors.index = assets.geometry.actors
 	if plants_size <= 0 || plants_size > gpu.GARDEN_BYTES || plants_size > len(assets.staging) ||
 	   plants_size % size_of(V4) != 0 || r.fish_instances != FISH ||
 	   r.indices <= r.opaque_count || r.world.terrain_count > r.opaque_count ||
@@ -180,7 +181,6 @@ moon_scene :: proc "c" (width, height: u32, plants_size: int, mobile: bool) -> b
 select_shader :: proc(r: ^gpu.Renderer, mobile: bool) -> string {
 	if mobile {
 		assets.mobile.index = &assets.geometry.reef
-		assets.mobile.actors = assets.geometry.actors
 		r.mobile = &assets.mobile
 		return MOBILE_SHADER
 	}

@@ -11,7 +11,7 @@ Options :: struct {
 	width, height: u32,
 	viewport: Viewport,
 	menu: Menu,
-	frame, bench, debug, lens: int,
+	frame, bench, debug, lens, observe: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
 	inspect, deep, wander, show_map, trace, stats: bool,
@@ -66,7 +66,7 @@ render :: proc(
 		view = &scratch.title
 		title_camera(&camera, r.width, r.height)
 	}
-	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset, r.mobile != nil)
+	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset, r.mobile != nil, &r.wild)
 	if opt.menu.from_title {
 		// The close-up on the title card frames only Lumi. The singers
 		// enter the scene with the wide view at the start of the dive.

@@ -8,6 +8,7 @@ import json
 from math import cos, exp, hypot, pi, sin, sqrt, tau
 from pathlib import Path
 
+import districts
 import grove
 import reef as r
 from reef import (
@@ -41,6 +42,7 @@ from reef import (
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 CHART = json.loads((ASSETS / "chart.json").read_text())
+CLEARINGS = districts.clearings(CHART["districts"], ASSETS / "fauna.json")
 SLATE = (0.53, 0.68, 0.89)
 MARBLE = (0.85, 0.87, 0.98)
 PATINA = (0.27, 0.61, 0.62)
@@ -573,6 +575,19 @@ def wild_reef():
             height = uniform(3.2, 15.1)
             if distance > 163:
                 height *= 1.8
+            # The old outside wall now has eight open approaches. Keep the
+            # random sequence for the established reef, lower only these beds.
+            entrance = any(hypot(a - x, c - z) < 36 for a, _, c in CHART["districts"])
+            if entrance:
+                height = min(3.6, height)
+                width *= 0.62
+                # Leave room to look around a small animal on the sand.
+                for cx, _, cz in CLEARINGS:
+                    radius = hypot(x - cx, z - cz)
+                    if radius < 5.3 + width:
+                        shift = (5.3 + width) / max(radius, 0.001)
+                        x, z = cx + shift * (x - cx), cz + shift * (z - cz)
+                h = floor_y(x, z)
             top = min(13.2, h + height)
             tint = rng.choice([PINK, LILAC, ICE, JADE, EMBER])
             column(x, top, z, width)
@@ -600,13 +615,17 @@ def wild_reef():
                 a = k * 2.4
                 rad = width + uniform(1.2, 6.1)
                 u, v = x + rad * cos(a), z + rad * sin(a)
+                if entrance and any(
+                    hypot(u - cx, v - cz) < 4.7 for cx, _, cz in CLEARINGS
+                ):
+                    u, v = x + width * cos(a), z + width * sin(a)
                 q = (u, floor_y(u, v) - 0.29, v)
                 rock(q, (1.34, uniform(0.55, 2.48), 1.12), SLATE, 7)
                 if k % 3 == 0:
                     r.coral(q, uniform(1.36, 3.66), tint, a, 3)
     for i in range(159):
         angle = tau * i / 159
-        radius = uniform(186, 218)
+        radius = uniform(212, 244)
         x, z = radius * cos(angle), -72 + radius * sin(angle)
         floor = floor_y(x, z)
         r.pinnacle((x, floor - 2, z), uniform(15, 44), uniform(5, 11))
@@ -780,6 +799,10 @@ def crystal_cave():
         ring(jewel, 1.64 + i * 0.13, 0.049, GILT, (sin(i * 2.09), 1, cos(i * 2.09)))
 
 
+def outer_banks() -> None:
+    districts.build(CHART["districts"])
+
+
 def main():
     sections = {
         r.lagoon: "reef-lagoon",
@@ -787,6 +810,7 @@ def main():
         shelters: "reef-passages",
         wild_reef: "reef-wild",
         crystal_cave: "reef-cavern",
+        outer_banks: "reef-banks",
     }
     for part in (
         r.lagoon,
@@ -802,6 +826,7 @@ def main():
         lantern_wood,
         singing_harp,
         crystal_cave,
+        outer_banks,
     ):
         part()
         if part in sections:
@@ -809,7 +834,7 @@ def main():
         print(part.__name__, mesh.count, len(mesh.indices) // 3)
     mesh.program.finish()
     mesh.save(ASSETS / "reef.mesh")
-    grove.bake(mesh, ASSETS / "grove.mesh")
+    grove.bake(mesh, ASSETS / "grove.mesh", CLEARINGS)
 
 
 if __name__ == "__main__":

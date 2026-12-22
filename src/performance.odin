@@ -114,17 +114,14 @@ Scene_Stats :: struct {
 // and plants. Shadow casters and full-screen passes are counted separately
 // by the GPU timers, not in this geometry total.
 scene_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
-	if r.mobile != nil {
-		return mobile_stats(r, r.mobile)
+	stats := mobile_stats(r, r.mobile) if r.mobile != nil else desktop_stats(r)
+	for phase in ([2]gpu.Actor_Pass{.Opaque, .Glass}) {
+		list := &r.actors.draws[phase]
+		stats.draws += list.count
+		for span in list.ranges[:list.count] {
+			stats.triangles += int(span.count / 3)
+		}
 	}
-	stats := desktop_stats(r)
-	if r.opaque_count > r.world.terrain_count {
-		stats.draws += 1
-	}
-	if r.indices > r.opaque_count {
-		stats.draws += 1
-	}
-	stats.triangles += int((r.indices - r.world.terrain_count) / 3)
 	return stats
 }
 
@@ -162,13 +159,6 @@ desktop_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
 mobile_stats :: proc(r: ^gpu.Renderer, m: ^gpu.Mobile_View) -> Scene_Stats {
 	stats: Scene_Stats
 	stats.tiles = m.tiles
-	for phase in ([2]gpu.Actor_Pass{.Opaque, .Glass}) {
-		list := &m.draws[phase]
-		stats.draws += list.count
-		for span in list.ranges[:list.count] {
-			stats.triangles += int(span.count / 3)
-		}
-	}
 	for layer in ([2]gpu.Reef_Layer{.Opaque, .Cutaway}) {
 		list := &m.reef[layer]
 		stats.draws += list.count

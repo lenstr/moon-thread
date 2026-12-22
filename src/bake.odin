@@ -126,6 +126,8 @@ actor_radius :: proc(v: ^gpu.Vertex, model: u32) -> f32 {
 	case SINGER_START ..< SINGER_START + SINGERS:
 		// The hair streams behind the shoulders and the hands pivot at each sleeve.
 		return distance + .35
+	case OBJECTS ..< FISH_ID:
+		return distance + .18
 	case:
 		// The jelly's breathing scales the deformed body by at most 1.09.
 		return 1.1 * (distance + .18 * weight)
@@ -140,7 +142,7 @@ index_actors :: proc(list: ^gpu.Actor_List, b: ^Builder, first, end: u32) -> boo
 			model = 0
 		}
 		if list.count == 0 || list.groups[list.count - 1].model != model {
-			if model >= OBJECTS || list.count == gpu.MAX_ACTORS {
+			if model >= FISH_ID || list.count == gpu.MAX_ACTORS {
 				return false
 			}
 			group := &list.groups[list.count]
@@ -163,6 +165,16 @@ index_actors :: proc(list: ^gpu.Actor_List, b: ^Builder, first, end: u32) -> boo
 	return true
 }
 
+index_scene_actors :: proc(index: ^gpu.Actor_Index, b: ^Builder, scene: ^gpu.Geometry) -> bool {
+	index^ = {}
+	if !index_actors(&index.opaque, b, scene.world.terrain_count, scene.opaque_count) ||
+	   !index_actors(&index.glass, b, scene.opaque_count, scene.indices) {
+		fmt.eprintln("Invalid animated model ranges")
+		return false
+	}
+	return true
+}
+
 // Run only in the build tool. The browser uploads these buffers directly,
 // without holding every source mesh or voxelizing the rocks on the main thread.
 bake_web :: proc() -> bool {
@@ -177,10 +189,7 @@ bake_web :: proc() -> bool {
 		fmt.eprintln("The reef exceeds the batch index capacity")
 		return false
 	}
-	scene := &layout.base
-	if !index_actors(&layout.actors.opaque, &builder, scene.world.terrain_count, scene.opaque_count) ||
-	   !index_actors(&layout.actors.glass, &builder, scene.opaque_count, scene.indices) {
-		fmt.eprintln("Invalid animated model ranges")
+	if !index_scene_actors(&layout.actors, &builder, &layout.base) {
 		return false
 	}
 	// Sand heights travel with the reef. Only the rock lookup and the

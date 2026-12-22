@@ -20,6 +20,7 @@ UI_Action :: enum {
 	Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon,
 	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
 	Lens, Answer_1, Answer_2, Answer_3,
+	Wildlife, Animal_1, Animal_2, Animal_3, Animal_4, Animal_5,
 }
 
 Viewport :: struct {
@@ -306,7 +307,9 @@ draw_interface :: proc(s: ^Screen, r: ^gpu.Renderer, g: ^Game, f: ^Frame, opt: O
 	} else if opt.hud && opt.debug == 0 {
 		instruments(s, g, f)
 		direction_marker(s, f)
-		draw_prompt(s, int(f.state.z))
+		if !draw_animal_course(s, g) {
+			draw_prompt(s, int(f.state.z))
+		}
 	}
 }
 
@@ -331,7 +334,13 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 		return true, .None
 	}
 	if g.map_open {
+		if g.guide.open {
+			guide_click(g, target)
+			return true, .None
+		}
 		#partial switch target {
+		case .Wildlife:
+			atlas_key(g, .L)
 		case .Previous:
 			atlas_key(g, .LEFT)
 		case .Next:
