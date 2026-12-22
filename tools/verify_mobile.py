@@ -210,6 +210,25 @@ def check_layouts(page: Page) -> None:
     expect(state(page)["met"] == 1, "No animal was recorded on a tall screen")
     check_bounds(page, "#touch button, #stick")
     snapshot(page, "first-dive")
+    # Tap the stingray itself, rotate during its story and dismiss with
+    # the close button. Unheard animals still tell their story by text offline.
+    page.touchscreen.tap(344, 466)
+    page.wait_for_function("moonCheck.state().speaker === 2")
+    if page.evaluate("navigator.onLine"):
+        page.wait_for_function("moonCheck.audio().narrator === 2")
+    else:
+        page.wait_for_function("moonCheck.audio().unavailable")
+    snapshot(page, "story-portrait")
+    resize(page, 568, 320)
+    snapshot(page, "story-landscape")
+    resize(page, 480, 320)
+    snapshot(page, "story-landscape-small")
+    resize(page, 320, 568)
+    snapshot(page, "story-small")
+    expect(state(page)["speaker"] == 2, "Rotation interrupted the ray")
+    page.touchscreen.tap(284, 90)
+    page.wait_for_function("moonCheck.state().speaker === 0")
+    resize(page, 390, 844)
 
 
 class Fingers:

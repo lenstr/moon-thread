@@ -62,6 +62,8 @@ Game :: struct {
 	repeat_tick: int,
 	duet:        Duet,
 	encounter:   Encounter,
+	story:       Story,
+	story_number: u8,
 	lens:        Lens,
 	events:      Events,
 	school:      School,
@@ -164,6 +166,9 @@ tick :: proc(g: ^Game, input: Input) {
 		return
 	}
 	g.tick += 1
+	if g.story.actor != 0 && g.tick >= g.story.end {
+		g.story = {}
+	}
 	defer swim_school(g)
 	g.yaw += input.look.x
 	g.pitch = clamp(g.pitch + input.look.y, -1.28, 1.34)
@@ -182,7 +187,7 @@ tick :: proc(g: ^Game, input: Input) {
 	if g.tick % 5890 == 876 {
 		g.events += {.Deep}
 	}
-	if g.tick == g.voice_tick {
+	if g.tick == g.voice_tick && g.story.actor == 0 {
 		g.events += {.Voice}
 	}
 

@@ -165,6 +165,40 @@ def check_lens(page: Page) -> None:
     expect(page.is_hidden("#menu"), "Closing the lens opened the pause screen")
 
 
+def check_story(page: Page) -> None:
+    page.mouse.click(902, 428)
+    page.wait_for_function("moonCheck.audio().narrator === 2")
+    expect(state(page)["speaker"] == 2, "Tapped ray and heard the wrong story")
+    page.screenshot(path=OUTPUT / "ray-speaking.png")
+    page.keyboard.press("m")
+    page.wait_for_function("moonCheck.audio().muted && moonCheck.audio().rms < 0.00001")
+    expect(
+        page.evaluate("moonCheck.audio().narrator") == 2, "Mute interrupted the line"
+    )
+    page.keyboard.press("m")
+    page.wait_for_function("!moonCheck.audio().muted && moonCheck.audio().rms > 0.0001")
+    page.mouse.click(1165, 49)
+    page.wait_for_function("moonCheck.audio().state === 'suspended'")
+    paused = state(page)["tick"]
+    frames(page, 4)
+    expect(state(page)["tick"] == paused, "Subtitle expired on pause")
+    page.click("#play")
+    page.wait_for_function("moonCheck.audio().state === 'running'")
+    expect(page.evaluate("moonCheck.audio().stories") == 1, "Pause restarted a story")
+    page.keyboard.press("Escape")
+    page.wait_for_function("moonCheck.audio().narrator === 0")
+    expect(page.is_hidden("#menu"), "Closing the story paused the dive")
+    page.keyboard.press("b")
+    page.wait_for_function("moonCheck.audio().stories === 2")
+    page.keyboard.press("l")
+    page.wait_for_function("moonCheck.state().lens.phase === 'Asking'")
+    expect(state(page)["speaker"] == 0, "Lens gave away the name")
+    expect(
+        page.evaluate("moonCheck.audio().narrator") == 0, "Story leaked into the quiz"
+    )
+    page.keyboard.press("l")
+
+
 def check_controls(page: Page) -> None:
     keyboard = page.keyboard
     page.screenshot(path=OUTPUT / "title.png")
@@ -187,10 +221,15 @@ def check_controls(page: Page) -> None:
         page.evaluate("moonCheck.audio().starts.slice(0, 3)") == [1, 1, 2],
         "Music or calls missing",
     )
+    check_story(page)
+    before_spell = page.evaluate("moonCheck.audio().starts[3]")
     keyboard.press("e")
     page.wait_for_function("moonCheck.state().phase === 'Swim'")
     page.wait_for_function("moonCheck.audio().starts[4] === 1")
-    expect(page.evaluate("moonCheck.audio().starts[3]") == 1, "Missing wand sound")
+    expect(
+        page.evaluate("moonCheck.audio().starts[3]") == before_spell + 1,
+        "Missing wand sound",
+    )
     keyboard.press("e")
     page.wait_for_function("moonCheck.audio().starts[7] === 2")
     expect(
@@ -389,6 +428,37 @@ def collect_pearl(page: Page) -> None:
     keyboard.up("a")
     page.wait_for_function("moonCheck.state().pearls > 0")
     keyboard.up("s")
+
+
+def check_second_story(page: Page) -> None:
+    """Swim to the crab from the shell and look past Lumi's shoulder."""
+    keyboard = page.keyboard
+    keyboard.press("r")
+    page.wait_for_function("moonCheck.state().tick >= 80")
+    if state(page)["phase"] == "Answer":
+        keyboard.press("e")
+    page.wait_for_function("moonCheck.state().phase === 'Swim'")
+    for key in ("Tab", "l", "ArrowRight", "ArrowDown", "ArrowDown", "Enter"):
+        keyboard.press(key)
+    expect(state(page)["guide"]["tracked"] == "Crab", "Wrong field-guide route")
+    keyboard.down("w")
+    try:
+        page.wait_for_function("moonCheck.state().position[2] <= -4.7")
+    finally:
+        keyboard.up("w")
+    frames(page, 24)
+    expect(state(page)["animal"] != "Краб", "Named a crab hidden behind Lumi")
+    page.mouse.move(735, 344)
+    page.mouse.down()
+    page.mouse.move(587, 444, steps=9)
+    page.mouse.up()
+    page.wait_for_function("moonCheck.state().animal === 'Краб'")
+    keyboard.press("b")
+    page.wait_for_function("moonCheck.audio().narrator === 8")
+    page.screenshot(path=OUTPUT / "crab-speaking.png")
+    expect(state(page)["met"] >= 2, "The second storyteller was not recorded")
+    keyboard.press("b")
+    page.wait_for_function("moonCheck.audio().narrator === 0")
 
 
 def check_journal(page: Page) -> None:
@@ -848,6 +918,7 @@ def check_game(
     check_browser_menus(page)
     check_demos(page)
     stats = check_panel(page)
+    check_second_story(page)
     check_journal(page)
     check_read_only(page)
     scenes = {

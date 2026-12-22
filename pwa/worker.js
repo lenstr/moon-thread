@@ -6,16 +6,24 @@ const prefix = "moon-thread:" + scope + ":";
 const cacheName = prefix + "files";
 const routes = new Map();
 const files = [];
+const voices = new Map();
 
 for (const [path, integrity] of Object.entries(PRECACHE)) {
     const url = new URL(path, scope);
     const route = url.href;
-    const payload = path.startsWith("assets/");
+    const optional = path.startsWith("voices/");
+    const payload = path.startsWith("assets/") || optional;
     if (!payload) {
         url.searchParams.set("sha256", integrity.slice(7));
     }
     const file = { path, route, key: url.href, integrity, payload };
-    files.push(file);
+    // Keep an unchanged story through an update without downloading
+    // unheard animals as part of the installation.
+    if (optional) {
+        voices.set(file.key, integrity);
+    } else {
+        files.push(file);
+    }
     routes.set(route, file.key);
 }
 routes.set(scope, routes.get(scope + "index.html"));
@@ -138,7 +146,20 @@ self.addEventListener("message", event => {
 
 async function cached(key, request) {
     const cache = await caches.open(cacheName);
-    return await cache.match(key) ?? fetch(request);
+    const hit = await cache.match(key);
+    if (hit) {
+        return hit;
+    }
+    const integrity = voices.get(key);
+    if (!integrity) {
+        return fetch(request);
+    }
+    const response = await fetch(key, { integrity, redirect: "error" });
+    if (response.ok) {
+        // Full storage must not stop the child from hearing this line.
+        await cache.put(key, response.clone()).catch(() => {});
+    }
+    return response;
 }
 
 self.addEventListener("fetch", event => {

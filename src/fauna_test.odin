@@ -21,6 +21,10 @@ all_fifty_animals_can_be_reached_from_the_shell :: proc(t: ^testing.T) {
 		                "Wrong name for %v: actor %d", animal, g.encounter.actor)
 		testing.expect(t, !g.map_open && g.lens.phase == .Closed)
 		testing.expectf(t, la.length(line_of_sight(g.player, goal, 0) - goal) < .31, "Hidden: %v", animal)
+		book := g.book
+		toggle_story(&g)
+		testing.expectf(t, speaker(&g) == 1 + int(animal), "Wrong voice for %v", animal)
+		testing.expect(t, g.book == book && ANIMALS[animal].story != "")
 	}
 }
 
@@ -66,6 +70,20 @@ looking_away_or_through_a_reef_does_not_count :: proc(t: ^testing.T) {
 	defer word^ = old
 	word^ |= mask
 	testing.expect(t, focus_animal(&g, &f, &wild) == 0)
+}
+
+@(test)
+only_offer_a_story_for_a_visible_neighbour :: proc(t: ^testing.T) {
+	f: Frame
+	f.hero.xyz = {0, 4, 0}
+	f.model[HERO] = transform(f.hero.xyz, 0)
+	make_camera(&f, {0, 4, 5}, f.hero.xyz, 1216, 684, 1, 0)
+	crab := OBJECTS + wild_index(.Crab)
+	testing.expect(t, hidden_by_lumi(&f, crab, {0, 4, -4}))
+	testing.expect(t, hidden_by_lumi(&f, FISH_ID, {0, 4.7, -4}))
+	testing.expect(t, !hidden_by_lumi(&f, WHALE, {0, 4, -4}))
+	testing.expect(t, !hidden_by_lumi(&f, crab, {0, 4, 2}))
+	testing.expect(t, !hidden_by_lumi(&f, crab, {-1, 4, -4}))
 }
 
 @(test)

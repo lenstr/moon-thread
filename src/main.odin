@@ -73,13 +73,13 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			}
 			opt.shot = strings.clone_to_cstring(value, context.temp_allocator)
 		case "--width", "--height", "--frame", "--window-frames", "--record", "--bench", "--debug",
-		     "--lens", "--observe":
+		     "--lens", "--observe", "--story":
 			n, ok := strconv.parse_int(value, 10)
 			if !ok || n < 0 || n > 100000 {
 				return
 			}
 			switch key {
-			case "--lens", "--observe":
+			case "--lens", "--observe", "--story":
 				if n < 1 || n > len(Animal) {
 					return
 				}
@@ -87,6 +87,7 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 					opt.lens = n
 				} else {
 					opt.observe = n
+					opt.story = key == "--story"
 				}
 			case "--record":
 				opt.record = n
@@ -113,7 +114,10 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	if opt.lens > 0 && (!opt.headless || opt.show_map || opt.deep || opt.wander || opt.menu.page != .Dive) {
 		return
 	}
-	if opt.observe > 0 && (!opt.headless || opt.lens != 0 || opt.replay || opt.menu.page != .Dive || opt.record > 0) {
+	if opt.observe > 0 && (!opt.headless || opt.lens != 0 || opt.replay || opt.menu.page != .Dive) {
+		return
+	}
+	if opt.story && opt.show_map {
 		return
 	}
 	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil || opt.stats) {
@@ -165,9 +169,13 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	}
 	defer os.close(file)
 	g := capture_dive(opt)
+	if !prepare_encounter(&g, opt) {
+		return false
+	}
 	SAMPLES :: 44100 / 60
 	for i in 0 ..< opt.frame + opt.record {
 		capture_step(&g, opt.replay)
+		sync_story(&m, &g)
 		play_events(&m, g.events)
 		g.events = {}
 		mix_samples(&m, SAMPLES)
@@ -183,16 +191,30 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	return true
 }
 
+prepare_encounter :: proc(g: ^Game, opt: Options) -> bool {
+	if opt.observe == 0 {
+		return true
+	}
+	id := Animal(opt.observe - 1)
+	if opt.show_map {
+		g.guide = {open = true, cursor = int(id)}
+		return true
+	}
+	if !survey_dive(g, id) {
+		fmt.eprintln("No encounter at", id, g.player, animal_position(g, id))
+		return false
+	}
+	if opt.story {
+		toggle_story(g)
+		return speaker(g) == opt.observe
+	}
+	return true
+}
+
 offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	g := capture_dive(opt)
-	if opt.observe != 0 {
-		id := Animal(opt.observe - 1)
-		if opt.show_map {
-			g.guide = {open = true, cursor = int(id)}
-		} else if !survey_dive(&g, id) {
-			fmt.eprintln("No encounter at", id, g.player, animal_position(&g, id))
-			return false
-		}
+	if !prepare_encounter(&g, opt) {
+		return false
 	}
 	metrics := &scratch.metrics if opt.stats else nil
 	// A diagnostic still uses a real run-up ending at the requested tick.
@@ -263,7 +285,7 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		g.manta_bond, g.riding, g.crystal, tally(g.strings[:]), tally(g.shortcuts[:]),
 	)
 	fmt.printf(
-		`"dyes":%d,"color":%d,"met":%d,`, tally(g.dyes[:]), g.color, tally(g.met[:]),
+		`"dyes":%d,"color":%d,"met":%d,"speaker":%d,`, tally(g.dyes[:]), g.color, tally(g.met[:]), speaker(&g),
 	)
 	fmt.printf(
 		`"frame_arena_peak":%d,"frames":%d,"ms_per_frame":%.3f,"profile":%t,`,
@@ -420,6 +442,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 			audio_running = should_play
 		}
 		if audio_running {
+			sync_story(&mixer, g)
 			pump_sound(&mixer, g.events)
 		}
 		g.events = {}

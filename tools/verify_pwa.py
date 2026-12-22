@@ -303,7 +303,7 @@ def check_cache(page: Page, url: str, root: Path) -> None:
     expected = {
         file.relative_to(root).as_posix(): integrity(digest(file))
         for file in root.rglob("*")
-        if file.is_file() and file.name != "sw.js"
+        if file.is_file() and file.name != "sw.js" and file.parent != root / "voices"
     }
     cached = page.evaluate(
         """async url => {
@@ -320,8 +320,73 @@ def check_cache(page: Page, url: str, root: Path) -> None:
         }""",
         url,
     )
-    expect(len(cached) == len(expected), "Wrong number of stored responses")
-    expect(dict(cached) == expected, "Stored responses differ from the release")
+    heard = [(name, value) for name, value in cached if name.startswith("voices/")]
+    for name, value in heard:
+        path = root / "voices" / Path(name).name
+        expect(
+            path.is_file() and value == integrity(digest(path)),
+            "Unexpected cached recording",
+        )
+    core = [(name, value) for name, value in cached if not name.startswith("voices/")]
+    expect(len(core) == len(expected), "Wrong number of stored responses")
+    expect(dict(core) == expected, "Stored responses differ from the release")
+
+
+def heard_stories(page: Page) -> list[str]:
+    return page.evaluate("""async () => {
+        const scope = new URL("./", location.href).href;
+        const cache = await caches.open("moon-thread:" + scope + ":files");
+        const keys = await cache.keys();
+        return keys.map(item => item.url).filter(url => url.includes("/voices/"));
+    }""")
+
+
+def check_story_cache(page: Page) -> None:
+    """Only the ray's recording should survive a cold, offline restart here."""
+    page.wait_for_function("moonCheck.state().met === 1")
+    expect(not heard_stories(page), "Installation downloaded optional dialogue")
+    page.keyboard.press("m")
+    page.keyboard.press("b")
+    page.wait_for_function("moonCheck.state().speaker === 2")
+    frames(page, 5)
+    expect(page.evaluate("moonCheck.audio().stories") == 0, "Muted voice started")
+    expect(not heard_stories(page), "Muted game downloaded a new voice")
+    page.keyboard.press("b")
+    page.keyboard.press("m")
+    page.context.set_offline(True)
+    try:
+        page.keyboard.press("b")
+        page.wait_for_function("moonCheck.audio().unavailable")
+        expect(state(page)["speaker"] == 2, "Unheard story lost its subtitle offline")
+        page.keyboard.press("b")
+        page.wait_for_function("moonCheck.state().speaker === 0")
+    finally:
+        page.context.set_offline(False)
+    page.keyboard.press("b")
+    page.wait_for_function("moonCheck.audio().narrator === 2")
+    first = heard_stories(page)
+    expect(len(first) == 1 and "/voice-Ray." in first[0], "Wrong cached voice")
+    page.context.set_offline(True)
+    try:
+        page.reload()
+        wait_for_game(page)
+        expect(state(page)["phase"] == "Waking", "Seeing the ray skipped the opening")
+        page.click("#play")
+        page.wait_for_function("moonCheck.state().animal === 'Скат'")
+        page.keyboard.press("b")
+        page.wait_for_function("moonCheck.audio().narrator === 2")
+        snap(page, "offline-story")
+        page.keyboard.press("b")
+        expect(
+            heard_stories(page) == first and state(page)["met"] == 1,
+            "Duplicate offline encounter",
+        )
+    finally:
+        page.context.set_offline(False)
+    print(
+        "Story text offline, one voice on demand and a cold offline replay OK",
+        flush=True,
+    )
 
 
 def change_model(root: Path, name: str) -> str:
@@ -370,6 +435,71 @@ def check_one_model(page: Page, url: str, rollout: Rollout, destination: Path) -
     apply_update(page, target)
     check_cache(page, url, destination)
     print("Single model update reused all other packages", flush=True)
+
+
+def check_voice_update(
+    page: Page, url: str, rollout: Rollout, destination: Path
+) -> None:
+    """Repackage the same Opus packets and replace just one story."""
+    copy_for_update(rollout.site, destination)
+    manifest = destination / "assets.json"
+    entries = json.loads(manifest.read_text())
+    ray = entries["voice-Ray"]
+    old = destination / ray["url"]
+    expect(heard_stories(page) == [url + ray["url"]], "Lost the unchanged voice")
+    refreshed = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-i",
+            old,
+            "-c:a",
+            "copy",
+            "-metadata",
+            "title=Ray",
+            "-f",
+            "opus",
+            "-",
+        ]
+    )
+    old.write_bytes(refreshed)
+    checksum = digest(old)
+    ray["integrity"] = integrity(checksum)
+    ray["size"] = ray["download"] = len(refreshed)
+    ray["url"] = f"voices/voice-Ray.{checksum.hex()}.opus"
+    new = destination / ray["url"]
+    old.rename(new)
+    manifest.write_text(json.dumps(entries, indent=2) + "\n")
+    target = seal(destination)
+    before = rollout.count.copy()
+    rollout.site = destination
+    page.evaluate(
+        "navigator.serviceWorker.ready.then(r => r.update()).then(() => true)"
+    )
+    page.wait_for_selector("#update", timeout=45000)
+    delta = rollout.count - before
+    del delta["sw.js"]
+    expect(delta == {"index.html": 1, "assets.json": 1}, f"Early voice update: {delta}")
+    apply_update(page, target)
+    expect(not heard_stories(page), "Obsolete recording retained")
+    page.click("#play")
+    page.wait_for_function("moonCheck.state().animal === 'Скат'")
+    # A bad CDN response must leave the text playable and the cache empty.
+    rollout.corrupt = new.name
+    page.keyboard.press("b")
+    page.wait_for_function("moonCheck.audio().unavailable")
+    expect(not heard_stories(page), "Corrupt story cached")
+    page.keyboard.press("b")
+    page.wait_for_function("moonCheck.state().speaker === 0")
+    rollout.corrupt = ""
+    page.keyboard.press("b")
+    page.wait_for_function("moonCheck.audio().narrator === 2")
+    expect(rollout.count[new.name] == 2, "Wrong number of voice requests")
+    expect(heard_stories(page) == [url + ray["url"]], "Wrong version of voice")
+    check_cache(page, url, destination)
+    print("Story update on demand, corrupt voice rejected and retried", flush=True)
 
 
 def check_partial_update(
@@ -537,6 +667,7 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
         )
         check_one_model(page, url, rollout, Path(directory) / "model")
         check_partial_update(page, url, rollout, Path(directory) / "partial", saved)
+        check_voice_update(page, url, rollout, Path(directory) / "voice")
 
 
 def check_interruption(context: BrowserContext) -> None:
@@ -594,11 +725,16 @@ def run(context: BrowserContext, url: str, rollout: Rollout | None) -> None:
         if rollout:
             print("Initial payload requests", rollout.transfers(), flush=True)
             rollout.check_payloads()
+            expect(
+                not any(name.endswith(".opus") for name in rollout.count),
+                "Voice fetched on startup",
+            )
             for name in ("game.wasm", "Nunito.ttf", "title.webp"):
                 expect(
                     rollout.count[name] == 1, f"Fetched {name} twice on first launch"
                 )
         page.click("#play")
+        check_story_cache(page)
         collect_pearl(page)
         saved = page.evaluate("key => localStorage.getItem(key)", TEST_BOOK)
         expect(json.loads(saved)["pearls"][0], "Pearl did not persist")

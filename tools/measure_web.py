@@ -61,7 +61,9 @@ def check_delta(previous: Path, current: Path, delta: Counter[str]) -> None:
     old, _ = worker_parts(previous)
     new, _ = worker_parts(current)
     expected = Counter(
-        Path(name).name for name, value in new.items() if old.get(name) != value
+        Path(name).name
+        for name, value in new.items()
+        if not name.startswith("voices/") and old.get(name) != value
     )
     assets = delta.copy()
     del assets["sw.js"]
@@ -160,6 +162,9 @@ def measure(
     return {
         "release": version_id,
         "package_bytes": sum(file.stat().st_size for file in files),
+        "on_demand_bytes": sum(
+            file.stat().st_size for file in (root / "voices").glob("*.opus")
+        ),
         "largest_file_bytes": max(file.stat().st_size for file in files),
         "median": summary,
         "runs": results,

@@ -68,7 +68,7 @@ def prepare_encoder() -> Path:
     return target.parent
 
 
-def encode(path: Path, library_dir: Path) -> bytes:
+def encode(path: Path, library_dir: Path, *, dialogue: bool = False) -> bytes:
     # Scope the alternate library to this subprocess. Use the same
     # resampling precision and Ogg stream serial across FFmpeg 8 and 9.
     loader = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
@@ -90,8 +90,12 @@ def encode(path: Path, library_dir: Path) -> bytes:
             "s16",
             "-c:a",
             "libopus",
+            # Keep short, expressive lines in CELT mode. At this bitrate
+            # the default speech mode attenuates some quiet characters.
+            "-application",
+            "lowdelay" if dialogue else "audio",
             "-b:a",
-            "96k",
+            "40k" if dialogue else "96k",
             "-flags:a",
             "+bitexact",
             "-fflags",

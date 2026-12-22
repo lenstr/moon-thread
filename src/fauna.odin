@@ -38,7 +38,7 @@ wild_id :: proc(index: int) -> Animal {
 Habit :: enum {Swim, Cruise, Hover, Drift, Sway, Bottom}
 Animal_Card :: struct {
 	id: Animal,
-	name, clue: string,
+	name, clue, story: string,
 	// Absolute positions for the inner reef and local coordinates in the
 	// outer banks. For bottom dwellers Y is clearance above the local sand.
 	// Radius is in metres. pose holds lens yaw, pitch and size.
@@ -58,7 +58,7 @@ load_fauna :: proc "contextless" () {
 	err := json.unmarshal(data, &entries)
 	assert(err == nil)
 	for entry, i in entries {
-		assert(int(entry.id) == i && entry.name != "" && entry.clue != "")
+		assert(int(entry.id) == i && entry.name != "" && entry.clue != "" && entry.story != "")
 		ANIMALS[entry.id] = entry
 	}
 }

@@ -49,6 +49,7 @@ def assets(root: Path) -> None:
     manifest = json.loads((WEB / "assets.json").read_text())
     output = root / "assets"
     output.mkdir()
+    (root / "voices").mkdir()
     for name, entry in manifest.items():
         path = WEB / "assets" / f"{name}.bin"
         checksum = digest(path)
@@ -59,7 +60,10 @@ def assets(root: Path) -> None:
             raise ValueError(f"Inconsistent web asset: {name}")
         # Keep the encoded payload opaque to HTTP content encoding. An unchanged
         # model retains its URL across releases, including on the Pages CDN.
-        entry["url"] = f"assets/{name}.{checksum.hex()}.bin"
+        if "narrator" in entry:
+            entry["url"] = f"voices/{name}.{checksum.hex()}.opus"
+        else:
+            entry["url"] = f"assets/{name}.{checksum.hex()}.bin"
         shutil.copyfile(path, root / entry["url"])
     (root / "assets.json").write_text(json.dumps(manifest, indent=2) + "\n")
 

@@ -22,6 +22,9 @@ reset_dive :: proc(g: ^Game, book: Journal) {
 	saved := book
 	g^ = wakeup()
 	g.book = saved
+	// Watching the ray beside the shell does not answer the two bells.
+	// Preserve the opening if the journal only contains animal sightings.
+	saved.met = {}
 	if saved != {} {
 		if saved.lit[.Turtles] {
 			g.child_pos = chart.mother + V3{4.6, 0, 0}

@@ -50,7 +50,12 @@ def check_site(root: Path) -> str:
             checksum = hashlib.file_digest(stream, "sha256").digest()
         if manifest[name] != "sha256-" + base64.b64encode(checksum).decode("ascii"):
             raise ValueError(f"Checksum mismatch: {name}")
-    print(f"Verified {len(files)} cached files for Pages {version}", flush=True)
+    optional = sum(name.startswith("voices/") for name in files)
+    print(
+        f"Verified {len(files) - optional} startup files and "
+        f"{optional} on-demand stories for Pages {version}",
+        flush=True,
+    )
     return version
 
 

@@ -7,7 +7,7 @@ import la "core:math/linalg"
 // Send the enum names once so the JS host never relies on their ordinals.
 Key :: enum {
 	TAB, ESCAPE, UP, LEFT, DOWN, RIGHT, W, A, S, D, RETURN, E, X,
-	SPACE, C, LSHIFT, RSHIFT, Q, T, V, R, F, H, M, F1, F2, F3, F4, P, L, _1, _2, _3,
+	SPACE, C, LSHIFT, RSHIFT, Q, T, V, R, F, H, M, F1, F2, F3, F4, P, L, _1, _2, _3, B,
 }
 
 // Publish the order once. Only the bit mask crosses the Wasm boundary
@@ -85,7 +85,7 @@ moon_press :: proc "c" (code: int, shift, alt: bool) -> int {
 		return int(Host_Action.None)
 	}
 	action := press_key(&web.session, Key(code), shift, alt)
-	if Key(code) == .T {
+	if Key(code) == .T || Key(code) == .B {
 		persist_discoveries()
 	}
 	if action == .Statistics {
@@ -163,7 +163,26 @@ moon_update :: proc "c" (elapsed_ms, period_ms: f64) -> u32 {
 	web.was_on_map = web.game.map_open
 	events := web.game.events
 	web.game.events = {}
-	return u32(transmute(u16)events)
+	// Low word for the original cues, then one byte each for the
+	// animal and the press that requested it. Zero means stop.
+	result := u32(transmute(u16)events)
+	if id := speaker(&web.game); id != 0 {
+		result |= u32(id) << 16 | u32(web.game.story_number) << 24
+	}
+	return result
+}
+
+@(export)
+moon_voice_result :: proc "c" (id: int, available: bool) {
+	context = runtime.default_context()
+	g := &web.game
+	if id > 0 && id == speaker(g) {
+		g.story.unavailable = !available
+		if available {
+			// Leave time for the last syllable after a slow first download.
+			g.story.end = g.tick + STORY_TICKS
+		}
+	}
 }
 
 @(export)

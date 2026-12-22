@@ -284,9 +284,10 @@ function frame(time) {
         }
         cadence(elapsed);
         const events = game.moon_update(elapsed, period);
-        if (events) {
-            sound?.events(events);
+        if (events & 0xffff) {
+            sound?.events(events & 0xffff);
         }
+        sound?.story((events >>> 16) & 255, events >>> 24);
         if (!game.moon_render(width, height)) {
             throw new Error("Не удалось отрисовать океан. Обновите страницу.");
         }

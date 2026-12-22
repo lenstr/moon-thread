@@ -70,6 +70,11 @@
         section {
             justify-content: center;
         }
+        audio:not([hidden]) {
+            display: block;
+            width: min(96%, 460px);
+            margin: 0 auto 15px;
+        }
         section button {
             width: 46px;
             font-size: 22px;
@@ -106,9 +111,11 @@
         <button data-view="lens">Под лупой</button>
         <button data-view="turn">Поворот</button>
         <button data-view="dive">В океане</button>
+        <button data-view="story">Рассказ</button>
         <!-- touch -->
     </nav>
     <img alt="">
+    <audio controls hidden preload="none" aria-label="Голос животного"></audio>
     <section aria-label="Выбор животного">
         <button id="prev" aria-label="Предыдущее животное">←</button>
         <select aria-label="Животное">
@@ -121,13 +128,19 @@
         const modes = document.querySelectorAll("[data-view]");
         const picture = document.querySelector("img");
         const counter = document.querySelector("output");
-        let view = "lens";
+        const voice = document.querySelector("audio");
+        let view = location.hash === "#story" ? "story" : "lens";
 
         function show() {
             const animal = picker.selectedOptions[0];
             const number = picker.selectedIndex + 1;
             const key = view === "touch" ? animal.value : number;
             picture.src = view + "-" + key + ".png";
+            voice.pause();
+            voice.hidden = view !== "story";
+            if (!voice.hidden) {
+                voice.src = "../../assets/audio/voices/" + animal.value + ".wav";
+            }
             counter.textContent = number + " / " + picker.length;
             for (const button of modes) {
                 const active = button.dataset.view === view;
@@ -153,7 +166,7 @@
         document.querySelector("#prev").addEventListener("click", () => move(-1));
         document.querySelector("#next").addEventListener("click", () => move(1));
         document.addEventListener("keydown", event => {
-            if (event.target === picker) {
+            if (event.target === picker || event.target === voice) {
                 return;
             }
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {

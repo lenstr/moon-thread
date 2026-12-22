@@ -20,6 +20,7 @@ def main() -> None:
     route.add_argument("--deep", action="store_true")
     route.add_argument("--wander", action="store_true")
     route.add_argument("--lens", type=int, choices=range(1, 51), metavar="1..50")
+    route.add_argument("--story", type=int, choices=range(1, 51), metavar="1..50")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--output", type=Path, default=Path("build/moon-thread.mp4"))
     args = parser.parse_args()
@@ -29,23 +30,28 @@ def main() -> None:
             args.frames = 5400
         if args.lens:
             args.frames = 420
+        if args.story:
+            args.frames = 660
     if not 60 <= args.frames <= 100000:
         parser.error("Choose between 60 and 100000 frames")
     game = [
         MOON,
         "--headless",
-        "--replay",
         "--width=1920",
         "--height=1080",
         f"--record={args.frames}",
     ]
+    if args.story:
+        game.append(f"--story={args.story}")
+    else:
+        game.append("--replay")
     if args.deep:
         game.append("--deep")
     if args.wander:
         game.append("--wander")
     if args.lens:
         game.append(f"--lens={args.lens}")
-    if not args.hud and not args.lens:
+    if not args.hud and not args.lens and not args.story:
         game.append("--no-hud")
     common = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
     with TemporaryDirectory(dir="build") as directory:

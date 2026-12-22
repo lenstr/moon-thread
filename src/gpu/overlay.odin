@@ -218,6 +218,9 @@ panel_rect :: proc(panel: ^Overlay, x, y, w, h: f32, ink: Ink, radius: f32 = 0) 
 }
 
 lookup_glyph :: proc(panel: ^Overlay, code: rune) -> Glyph {
+	if code == '—' {
+		return panel.glyphs['-']
+	}
 	if int(code) >= ICON_BASE || panel.glyphs[code].code == 0 {
 		return panel.glyphs['?']
 	}

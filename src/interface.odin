@@ -21,6 +21,7 @@ UI_Action :: enum {
 	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
 	Lens, Answer_1, Answer_2, Answer_3,
 	Wildlife, Animal_1, Animal_2, Animal_3, Animal_4, Animal_5,
+	Listen,
 }
 
 Viewport :: struct {
@@ -40,6 +41,7 @@ Screen :: struct {
 	left, right, top, bottom: f32,
 	touch: bool,
 	hits: [UI_Action]Box,
+	subject: Box,
 	dial: Dial,
 }
 
@@ -203,9 +205,10 @@ caption_action :: proc(key: string) -> (UI_Action, gpu.Icon) {
 // messages. Slices point into static strings and never allocate in a frame.
 caption_lines :: proc(
 	p: ^gpu.Overlay, text: string, em, limit: f32,
-) -> (lines: [4]string, n: int, longest: f32) {
+) -> (lines: [6]string, n: int, longest: f32) {
 	start, space := 0, 0
 	width, at_space: f32
+	space_width := gpu.lookup_glyph(p, ' ').advance * em / p.em
 	for code, i in text {
 		if code == ' ' {
 			space, at_space = i, width
@@ -216,7 +219,9 @@ caption_lines :: proc(
 			longest = max(longest, at_space)
 			n += 1
 			start = space + 1
-			width = gpu.text_width(p, em, text[start:i]) + gpu.lookup_glyph(p, code).advance * em / p.em
+			// The space itself can be the first glyph over budget. In that
+			// case the new line is empty and starts after the current byte.
+			width = max(0, width - at_space - space_width)
 		}
 	}
 	lines[n] = text[start:]
@@ -304,6 +309,11 @@ draw_interface :: proc(s: ^Screen, r: ^gpu.Renderer, g: ^Game, f: ^Frame, opt: O
 		draw_question(s, &g.lens)
 	} else if g.map_open {
 		draw_atlas(s, g)
+	} else if g.story.actor != 0 && opt.debug == 0 {
+		if opt.hud {
+			instruments(s, g, f)
+		}
+		draw_story(s, g, f, &r.wild)
 	} else if opt.hud && opt.debug == 0 {
 		instruments(s, g, f)
 		draw_encounter(s, g, f, &r.wild)
@@ -363,6 +373,8 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 		return true, .None
 	}
 	#partial switch target {
+	case .Listen:
+		return true, press_key(session, .B, false, false)
 	case .Lens:
 		return true, press_key(session, .L, false, false)
 	case .Atlas:
@@ -377,6 +389,9 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 		return true, press_key(session, .V, false, false)
 	case .Colour:
 		return true, press_key(session, .T, false, false)
+	}
+	if contains_point(s.subject, at) {
+		return true, press_key(session, .B, false, false)
 	}
 	return false, .None
 }

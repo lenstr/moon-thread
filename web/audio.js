@@ -1,3 +1,5 @@
+import { Narration } from "./voices.js";
+
 // Decode each Opus recording once, without an output device. The live AudioContext is
 // created synchronously inside the player's first click or key press.
 export async function loadSounds(bank, assets, checking) {
@@ -21,6 +23,7 @@ class Soundtrack {
         this.clips = bank.clips;
         this.buffers = buffers;
         this.active = new Set();
+        this.narration = new Narration(bank.stories, bank.voiceResult);
         this.muted = false;
         this.context = null;
         if (checking) {
@@ -35,6 +38,9 @@ class Soundtrack {
             this.master = context.createGain();
             this.master.gain.value = this.muted ? 0 : 1;
             this.master.connect(context.destination);
+            this.background = context.createGain();
+            this.background.connect(this.master);
+            this.narration.connect(context, this.master, this.background);
             if (this.starts) {
                 this.probe = context.createAnalyser();
                 this.master.connect(this.probe);
@@ -42,7 +48,7 @@ class Soundtrack {
             this.gains = this.clips.map((clip) => {
                 const gain = context.createGain();
                 gain.gain.value = clip.gain;
-                gain.connect(this.master);
+                gain.connect(this.background);
                 return gain;
             });
             this.reset();
@@ -64,7 +70,7 @@ class Soundtrack {
     }
 
     play(index) {
-        if (!this.context || this.active.size >= this.limit) {
+        if (!this.context || this.active.size >= this.limit - (this.narration.id ? 1 : 0)) {
             return;
         }
         const clip = this.clips[index];
@@ -75,8 +81,14 @@ class Soundtrack {
         node.connect(this.gains[index]);
         node.onended = () => {
             this.active.delete(node);
+            if (this.greeting === node) {
+                this.greeting = null;
+            }
             node.disconnect();
         };
+        if (clip.file === "echo.wav") {
+            this.greeting = node;
+        }
         this.active.add(node);
         node.start();
         if (this.starts) {
@@ -92,7 +104,20 @@ class Soundtrack {
         }
     }
 
+    story(id, number) {
+        if (id && this.greeting) {
+            this.greeting.stop();
+            this.greeting = null;
+        }
+        // A playing line keeps its position while the master is muted.
+        // A new one can wait for unmute before it costs a download.
+        const skip = this.muted && number !== this.narration.number;
+        this.narration.select(skip ? 0 : id, skip ? 0 : number);
+    }
+
     reset() {
+        this.narration.select(0);
+        this.greeting = null;
         for (const voice of this.active) {
             voice.stop();
             voice.disconnect();
@@ -134,7 +159,10 @@ class Soundtrack {
         return {
             state: this.context?.state ?? "idle",
             files: this.buffers.size,
-            voices: this.active.size,
+            voices: this.active.size + (this.narration.node ? 1 : 0),
+            narrator: this.narration.node ? this.narration.id : 0,
+            stories: this.narration.played,
+            unavailable: this.narration.unavailable,
             starts: Array.from(this.starts),
             rms: Math.sqrt(energy / Math.max(1, samples.length)),
             muted: this.muted,

@@ -18,7 +18,7 @@ from playwright.sync_api import Page, sync_playwright
 from verify import MOON
 from verify_mobile import resize
 from verify_web import browser_binary, state, temporary_site, wait_for_game
-from web_checks import PLAYER_BOOK, TEST_BOOK, expect
+from web_checks import PLAYER_BOOK, TEST_BOOK, compare_recordings, expect
 
 OUTPUT = Path("build/animal-checks")
 FAUNA = json.loads(Path("assets/fauna.json").read_text())
@@ -90,6 +90,10 @@ def check_native() -> None:
             )
         portraits.append(portrait)
         dive = capture(OUTPUT / f"dive-{i}.png", f"--observe={i}")
+        story = capture(OUTPUT / f"story-{i}.png", f"--story={i}", "--frame=57")
+        expect(
+            story["speaker"] == i and story["met"] == 1, f"Wrong narrator for {subject}"
+        )
         expect(
             dive["phase"] == "Swim" and dive["tick"] > 0, f"Did not swim to {subject}"
         )
@@ -134,6 +138,43 @@ def play_round(page: Page, index: int, seen: set[str]) -> None:
     print(index + 1, name, flush=True)
 
 
+def check_recordings(page: Page) -> None:
+    # This explicit diagnostic is the only consumer of every recording.
+    # Check the browser decoder and each mapping before testing the quiz.
+    audio = page.evaluate(
+        """async animals => {
+            const tracks = await (await fetch("assets.json")).json();
+            const result = {};
+            const decoder = new OfflineAudioContext(1, 1, 22050);
+            for (const [index, id] of animals.entries()) {
+                const name = "voice-" + id;
+                const track = tracks[name];
+                if (track.narrator !== index) {
+                    throw new Error("Wrong speaker for " + name);
+                }
+                const url = track.url ?? "assets/" + name + ".bin";
+                const response = await fetch(url, { integrity: track.integrity });
+                const clip = await decoder.decodeAudioData(await response.arrayBuffer());
+                const samples = clip.getChannelData(0);
+                if (!response.ok || clip.numberOfChannels !== 1 || clip.duration > 11) {
+                    throw new Error("Wrong format for " + name);
+                }
+                let energy = 0;
+                for (const x of samples) {
+                    energy += x * x;
+                }
+                result[id + ".wav"] = {
+                    length: samples.length,
+                    rms: Math.sqrt(energy / samples.length),
+                };
+            }
+            return result;
+        }""",
+        [entry["id"] for entry in FAUNA],
+    )
+    compare_recordings(audio, dialogue=True)
+
+
 def check_browser(url: str) -> None:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -154,9 +195,12 @@ def check_browser(url: str) -> None:
         )
         page.goto(url, timeout=60000)
         wait_for_game(page)
+        check_recordings(page)
         memory = page.evaluate("moonCheck.memory()")
         page.tap("#play")
         page.wait_for_function("moonCheck.state().tick>=80")
+        before = page.evaluate("key=>localStorage.getItem(key)", TEST_BOOK)
+        expect(sum(json.loads(before)["met"]) == 1, "Missing first encounter")
         seen: set[str] = set()
         for index in range(len(FAUNA)):
             play_round(page, index, seen)
@@ -165,11 +209,14 @@ def check_browser(url: str) -> None:
             memory == page.evaluate("moonCheck.memory()"), "The game grew its Wasm heap"
         )
         expect(page.evaluate("moonCheck.audio().state === 'running'"), "Audio stopped")
-        for key in (PLAYER_BOOK, TEST_BOOK):
-            expect(
-                page.evaluate("key=>localStorage.getItem(key)", key) is None,
-                "Quiz wrote a journal",
-            )
+        expect(
+            page.evaluate("key=>localStorage.getItem(key)", PLAYER_BOOK) is None,
+            "Player journal changed",
+        )
+        expect(
+            page.evaluate("key=>localStorage.getItem(key)", TEST_BOOK) == before,
+            "Quiz changed the test journal",
+        )
         expect(not errors, "\n".join(errors))
         browser.close()
 

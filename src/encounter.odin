@@ -51,6 +51,33 @@ guide_target :: proc(g: ^Game, actor: int, id: Animal) -> bool {
 	return actor < FISH_ID && actor != TURTLE
 }
 
+// A clear path through the water can still pass through Lumi. Test the
+// centre of a small animal against the head, hat and dress in the actual
+// swimming pose. A whale or manta remains recognisable on either side.
+hidden_by_lumi :: proc(f: ^Frame, actor: int, pos: V3) -> bool {
+	if actor == WHALE || actor == MANTA || actor == TURTLE ||
+	   actor < FISH_ID && ANIMALS[species(actor)].size > 1.65 {
+		return false
+	}
+	ray := pos - f.eye_time.xyz
+	depth := la.dot(ray, ray)
+	if depth < .001 {
+		return false
+	}
+	up := V3{f.model[HERO][0, 1], f.model[HERO][1, 1], f.model[HERO][2, 1]}
+	for section in ([?][2]f32{{.07, .325}, {.395, .26}, {-.34, .235}}) {
+		centre := f.hero.xyz - f.eye_time.xyz + up * section.x
+		t := la.dot(centre, ray) / depth
+		if t > 0 && t < 1 {
+			offset := centre - ray * t
+			if la.dot(offset, offset) < section.y * section.y {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // The same projection and poses feed the name badge and the selection.
 // Check cheap distance and screen bounds before tracing through the reef.
 focus_animal :: proc(g: ^Game, f: ^Frame, wild: ^gpu.Wild_Poses) -> int {
@@ -93,7 +120,8 @@ focus_animal :: proc(g: ^Game, f: ^Frame, wild: ^gpu.Wild_Poses) -> int {
 		} else if actor == RAY {
 			// A companion at the shoulder should never drown out a reef
 			// resident, or carry a permanent label through the entire dive.
-			if g.met[int(id)] && g.tick > g.encounter.celebrate_until && g.phase != .Answer {
+			leaving := la.length(g.player.xz) > 3.5
+			if g.met[int(id)] && g.tick > g.encounter.celebrate_until && leaving {
 				continue
 			}
 			score += 3
@@ -103,7 +131,7 @@ focus_animal :: proc(g: ^Game, f: ^Frame, wild: ^gpu.Wild_Poses) -> int {
 		if g.encounter.actor == actor {
 			score -= .24
 		}
-		if score >= lowest {
+		if score >= lowest || hidden_by_lumi(f, actor, p) {
 			continue
 		}
 		eye := f.eye_time.xyz
@@ -142,7 +170,11 @@ notice_animal :: proc(g: ^Game, width, height: u32) {
 	} else if actor != g.encounter.actor {
 		g.encounter = {actor = actor, since = g.tick}
 	}
-	if actor != 0 && g.tick - g.encounter.since >= 12 {
+	if g.story.actor != 0 {
+		// A conversation hides the next animal's name. Give it a full
+		// visible glance after the player closes the subtitle.
+		g.encounter.since = g.tick
+	} else if actor != 0 && g.tick - g.encounter.since >= 12 {
 		remember_animal(g, actor)
 	}
 }

@@ -93,7 +93,7 @@ Browser_State :: struct {
 	lens: Lens,
 	guide: Field_Guide,
 	animal: string,
-	met: int,
+	met, speaker: int,
 	goal: V3,
 	position: V3,
 	stitches, lights, pearls, strings, passages, dyes, color: int,
@@ -121,7 +121,7 @@ moon_state :: proc "c" () -> cstring {
 	snapshot := Browser_State{
 		tick = g.tick, leg = g.demo.leg, phase = g.phase, position = g.player,
 		lens = g.lens, guide = g.guide, goal = destination(g),
-		met = tally(g.met[:]),
+		met = tally(g.met[:]), speaker = speaker(g),
 		stitches = tally(g.linked[:]), lights = lights(g), pearls = tally(g.pearls[:]),
 		strings = tally(g.strings[:]), passages = tally(g.shortcuts[:]),
 		dyes = tally(g.dyes[:]), color = g.color,

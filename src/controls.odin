@@ -49,6 +49,7 @@ toggle_lens :: proc(s: ^Session) {
 	s.input = {}
 	s.touch = {}
 	if s.game.lens.phase == .Closed {
+		s.game.story = {}
 		open_lens(&s.game)
 	} else {
 		close_lens(&s.game)
@@ -99,10 +100,15 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 		}
 	}
 	#partial switch key {
+	case .B:
+		if !s.options.replay {
+			toggle_story(g)
+		}
 	case .L:
 		toggle_lens(s)
 	case .TAB:
 		leave_demo(s)
+		g.story = {}
 		s.motion.valid = false
 		g.map_open = true
 		s.options.debug = 0
@@ -111,6 +117,10 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 	case .X:
 		set_course(g, 0)
 	case .ESCAPE:
+		if g.story.actor != 0 {
+			g.story = {}
+			return .None
+		}
 		return .Pause
 	case .E, .RETURN:
 		s.input.action = true
@@ -140,6 +150,7 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 	case .F1:
 		s.options.debug = (s.options.debug + 1) % 5
 	case .F3, .P:
+		g.story = {}
 		s.motion.valid = false
 		s.options.replay = !s.options.replay
 		if s.options.replay {

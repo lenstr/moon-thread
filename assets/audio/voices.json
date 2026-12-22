@@ -1,0 +1,485 @@
+{
+  "provider": "ElevenLabs",
+  "endpoint": "/v1/text-to-speech/{voice_id}",
+  "output_format": "mp3_44100_128",
+  "model_id": "eleven_v3",
+  "language_code": "ru",
+  "voice_settings": {
+    "stability": 0.5
+  },
+  "speakers": {
+    "Bella": "hpp4J3VqNfWAUOO0d1Us",
+    "Roger": "CwhRBWXzGAHq8TQ4Fs17",
+    "Sarah": "EXAVITQu4vr4xnSDxMaL",
+    "Laura": "FGY2WhTYpPnrIDTdsKH5",
+    "Charlie": "IKne3meq5aSn9XLyUdCD",
+    "George": "JBFqnCBsd6RMkjVDRZzb",
+    "Callum": "N2lVS1w4EtoT3dr4eOWO",
+    "River": "SAz9YHcvj6GT2YYXdXww",
+    "Harry": "SOYHLrjzK2X1ezoPC6cr",
+    "Liam": "TX3LPaxmHKxFdv7VOQHJ",
+    "Alice": "Xb7hH8MSUJpSbSDYk0k2",
+    "Matilda": "XrExE9yKIg1WjnnlVkGX",
+    "Will": "bIHbv24MWmeRgasZH58o",
+    "Jessica": "cgSgspJ2msm6clMCkdW9",
+    "Eric": "cjVigY5qzO86Huf0OWal",
+    "Chris": "iP95p4xoKVk53GoZ742B",
+    "Brian": "nPczCjzI2devNBz1zQrb",
+    "Daniel": "onwK4e9ZLuTAKqWW03F9",
+    "Lily": "pFZP5JQG7iQjIQuC4Bku",
+    "Adam": "pNInz6obpgDQGcFmaJgB",
+    "Bill": "pqHfZKP75CvOlQylNhV4"
+  },
+  "roles": {
+    "Turtle": {
+      "speaker": "Sarah",
+      "direction": "warmly",
+      "seed": 19601,
+      "pitch": 0.25,
+      "pace": 0.97,
+      "line_hash": "a22f45fa48ee4a2f8be34968d678f38558a6427df63412384022ca8907802798",
+      "web_integrity": "sha256-1CGxRaDY+zLVuEQAiKKF9nBOdvD2M9zAU5lq2JiQxk8="
+    },
+    "Ray": {
+      "speaker": "Will",
+      "direction": "playfully",
+      "seed": 19602,
+      "pitch": 1.35,
+      "pace": 1.02,
+      "line_hash": "9ed336d5775c69b46c13d9da11eb00dcc48775bfc9071a51d363030031cb3df4",
+      "web_integrity": "sha256-xKcCMPGPEZPGo01mEdGkG9LMHZNBkNwyIeSDu07g2JY="
+    },
+    "Whale": {
+      "speaker": "Brian",
+      "direction": "slowly, warmly",
+      "seed": 19603,
+      "pitch": -2.1,
+      "pace": 0.96,
+      "line_hash": "d39fd3f0545cf879431cb3868befbbfda68351b811f775865b3c6be124abffca",
+      "web_integrity": "sha256-hIwD1vSnemrLTbGWYeDfmkSGUiWvg38DadpMWUahb2Q="
+    },
+    "Jellyfish": {
+      "speaker": "Lily",
+      "direction": "softly",
+      "seed": 19604,
+      "pitch": 2.1,
+      "pace": 0.98,
+      "line_hash": "cb313c764d9f13ab522322e1f587ec3558face9d4e06326a1670ef650af6a36f",
+      "web_integrity": "sha256-vR8D/4nsW8jia3E4RJqD1mzb9eyjuBdpTEL61OA0bQk="
+    },
+    "Fish": {
+      "speaker": "Laura",
+      "direction": "curious",
+      "seed": 19605,
+      "pitch": 0.9,
+      "pace": 1.04,
+      "line_hash": "1031c4bbee273e370965e10ca9268023715196b51074afdd60ca58e6c52c6e62",
+      "web_integrity": "sha256-WK2MGcfXZN73F3cvSFS1zyFLGQ+DBEU8QRbIGMxUJiw="
+    },
+    "Manta": {
+      "speaker": "Matilda",
+      "direction": "cheerful",
+      "seed": 19606,
+      "pitch": -1.15,
+      "pace": 0.98,
+      "line_hash": "2c69baccf851fc5abdc0d8132e9d20c73dd296e57b93593df1f7d1a9b8e23741",
+      "web_integrity": "sha256-YQV3KOOvfKKLh1s/j28TtUcToQKDMziPAojnmR71vns="
+    },
+    "Clownfish": {
+      "speaker": "Liam",
+      "direction": "mischievously",
+      "seed": 19607,
+      "pitch": 2.6,
+      "pace": 1.045,
+      "line_hash": "94fe150353791d951f05a6e6160b91e364d27b52b85343c87dc2e83c58176655",
+      "web_integrity": "sha256-1y0d/YtuH1w0MedS2rRht5SBUDGs1Em5o6ayne4GrBM="
+    },
+    "Crab": {
+      "speaker": "Callum",
+      "direction": "playfully",
+      "seed": 19608,
+      "pitch": 0.65,
+      "pace": 1.08,
+      "line_hash": "01a55dd80771c412018728043808b004ad36327e027cc2865cd02b347c31d0d9",
+      "web_integrity": "sha256-wMwmV105BOB3TL0d8rmTpaGts/gL75ic7ZIxYQD6BcE="
+    },
+    "Dolphin": {
+      "speaker": "Jessica",
+      "direction": "excited",
+      "seed": 19609,
+      "pitch": 1.1,
+      "pace": 1.03,
+      "line_hash": "29028ef440551b664043e9595003785fc7e964ad3eff5dba695a73343e8ac013",
+      "web_integrity": "sha256-24WvxLHvPqEh3Ks+96FV7C+cYLM/2UG7Hc3CRezUmH4="
+    },
+    "Octopus": {
+      "speaker": "Charlie",
+      "direction": "amused",
+      "seed": 19610,
+      "pitch": -0.9,
+      "pace": 1.02,
+      "line_hash": "ba8289d87f5b8526e5696cfc59ded6a1a921d157555901446ffed2c52378901c",
+      "web_integrity": "sha256-amEnRjN2EQOC8HwzW+qavkFRyGqA364Rgd+gSExuKoQ="
+    },
+    "Starfish": {
+      "speaker": "Bella",
+      "direction": "delighted",
+      "seed": 19611,
+      "pitch": 1.35,
+      "pace": 0.99,
+      "line_hash": "5a8d3411072f766864b11b1adf59cff1466d15bd7304ba41a344802d1d013c7f",
+      "web_integrity": "sha256-kg23YbdftAshoOPj9cxRupNMrAHg2n8toKBhlcptpoc="
+    },
+    "Seahorse": {
+      "speaker": "George",
+      "direction": "warmly",
+      "seed": 19612,
+      "pitch": 0.2,
+      "pace": 0.97,
+      "line_hash": "fc4d5e048ae3405fa0277b284fe2908c25d65271e63658f7eddf350a28a676cf",
+      "web_integrity": "sha256-SHS9Ad9Damk1o1qWqWucF6sgMz9sUNP9gk3Lo/wrgyo="
+    },
+    "Puffer": {
+      "speaker": "Chris",
+      "direction": "excited",
+      "seed": 19613,
+      "pitch": 1.85,
+      "pace": 1.02,
+      "line_hash": "5e292de40b2177b29b43d92e0ab729b285955461caf31bd81244421a130b8b97",
+      "web_integrity": "sha256-4K5Hfa5CWTo5UXTGtYkCZbaM4lbjws4YEZJbsK491Vk="
+    },
+    "Shrimp": {
+      "speaker": "Alice",
+      "direction": "cheerful",
+      "seed": 42114,
+      "pitch": 2.25,
+      "pace": 1.035,
+      "line_hash": "78ecd3194c41c085b2ce512061abcd457313ba67333c837801f67610a5ba891f",
+      "web_integrity": "sha256-CfKITcUN3my38+7ImARJjUfGnMvhag8pIdK+fjh0hvk="
+    },
+    "Boxfish": {
+      "speaker": "Eric",
+      "direction": "confidently",
+      "seed": 19615,
+      "pitch": 0.25,
+      "pace": 0.99,
+      "line_hash": "7c63947bbb351bc130ec6e718c4b3d9a97bfc2db97b975562cc668aaafd3f7ce",
+      "web_integrity": "sha256-PFCKuXCH38uHFkJmaNeg3CgdCbHPxeLJpmtJs5JFlDQ="
+    },
+    "Tang": {
+      "speaker": "Roger",
+      "direction": "playfully",
+      "seed": 19616,
+      "pitch": 1.05,
+      "pace": 1.04,
+      "line_hash": "5f38969fc54f83d3a894a0d22702ba15ed4e49858e54f24be08c4de6e17d0b86",
+      "web_integrity": "sha256-Rz1xnu2L0DSZUYgjnbPy7qEXvBQjbuJu2w5z4IbuKu0="
+    },
+    "Angelfish": {
+      "speaker": "Lily",
+      "direction": "proudly",
+      "seed": 19617,
+      "pitch": 1.15,
+      "pace": 1.025,
+      "line_hash": "002063b035004b1cd69b105ae1965ca455c1a60007bbae321b10e0e35f2b6bef",
+      "web_integrity": "sha256-b3jg1Rvfi38i+d9idOmLb1OVv9KO6U0RTe9TKq1r6lA="
+    },
+    "Lionfish": {
+      "speaker": "Sarah",
+      "direction": "mysteriously",
+      "seed": 19618,
+      "pitch": -1.1,
+      "pace": 0.99,
+      "line_hash": "3d236fe1181125927e655326b263745947ef3f949c5feb250a5876d69cfee05f",
+      "web_integrity": "sha256-ogcKHk2vBO5tVoKImkqJI9MFpBP10dPn7SuoF7W5X7o="
+    },
+    "Wrasse": {
+      "speaker": "Will",
+      "direction": "cheerful",
+      "seed": 19619,
+      "pitch": 1.65,
+      "pace": 1.05,
+      "line_hash": "c8cf1451c7287df2e1619d08477ce4c759ce41dcaf53f8ccff59a42e7a1b3731",
+      "web_integrity": "sha256-bQiI7BAbWargQvrtxOkyPWx7pObraZkOaNso3Jft71A="
+    },
+    "Moray": {
+      "speaker": "River",
+      "direction": "reassuringly",
+      "seed": 19620,
+      "pitch": -1.15,
+      "pace": 1,
+      "line_hash": "93e275a7b6f6216f5084d080985aac2c3f1d4f151db99a881d46bb1d3ac09b05",
+      "web_integrity": "sha256-BMUb82naFWhUgmkZHISdWrNBi+Rfc08q6+ppyCXqiZ4="
+    },
+    "Beluga": {
+      "speaker": "Laura",
+      "direction": "playfully",
+      "seed": 19621,
+      "pitch": 0.45,
+      "pace": 1.06,
+      "line_hash": "2ae4d784c0104904b9bc03ffe03de2ae84675b18644b3491d1bbea1ec2da4265",
+      "web_integrity": "sha256-un+w2SzxCcjnYgwgdRtMs/MZcFQkYeYGsWHCv9LLyTQ="
+    },
+    "Narwhal": {
+      "speaker": "Daniel",
+      "direction": "proudly",
+      "seed": 19622,
+      "pitch": -0.5,
+      "pace": 1.02,
+      "line_hash": "e9a6cc2218c5f910e68d94d081a3eb2c49b5436c35f7cc714d5bf5e7b0587a68",
+      "web_integrity": "sha256-yY/EDvAZNYyxsNhF+gsYGc3cesiIvDCw/sO/DsqBZzY="
+    },
+    "Walrus": {
+      "speaker": "Bill",
+      "direction": "warmly",
+      "seed": 19623,
+      "pitch": -1.9,
+      "pace": 1.01,
+      "line_hash": "5235b726ed8b97cfe4faee49ba43c3f5096921ca8eafcdf57e1b0f399bd8c6ef",
+      "web_integrity": "sha256-upzBMhGIJqrwZ7Syt2LkEm7e6r58zeoaaI+VqnolvuU="
+    },
+    "Seal": {
+      "speaker": "Chris",
+      "direction": "curious",
+      "seed": 19624,
+      "pitch": -0.35,
+      "pace": 1,
+      "line_hash": "c34f9557f591050cff56a9b9c51054b8823cd0abb49e9d689587b85265abe366",
+      "web_integrity": "sha256-Ivgcb8zJ+nMlu3csGHYxXp+QXkfHuyVJ1TG77WPErK0="
+    },
+    "Orca": {
+      "speaker": "Matilda",
+      "direction": "confiding",
+      "seed": 19625,
+      "pitch": -1.55,
+      "pace": 0.97,
+      "line_hash": "83f9460efc0042ae73553f4e9c4d8af97556f527870d7373e46e084d1bd7956d",
+      "web_integrity": "sha256-XPZXdF0O8Tc0ObouA8BTqUOrnAOAwqa4ybWNHtevxmU="
+    },
+    "Otter": {
+      "speaker": "Roger",
+      "direction": "amused",
+      "seed": 19626,
+      "pitch": -0.25,
+      "pace": 0.99,
+      "line_hash": "d56a29b26328438e3b1725d6703c181018cb088cb60f48e2758f25bafb833fd3",
+      "web_integrity": "sha256-10pFWgLwZyUC4S2BC8gA8bnXDiVa/TM7eqEPYruOB8k="
+    },
+    "SeaLion": {
+      "speaker": "Harry",
+      "direction": "cheerful",
+      "seed": 19627,
+      "pitch": 1.05,
+      "pace": 1.04,
+      "line_hash": "96169c5b028a66db1519875bcc21a4f18706b309e14b9c877723c989427662c0",
+      "web_integrity": "sha256-o3H3aSevKUUQdYOVP0ReEVcIG7ujQ9UNw4s8TfJz0lg="
+    },
+    "Lobster": {
+      "speaker": "Callum",
+      "direction": "mischievously",
+      "seed": 19628,
+      "pitch": -1.05,
+      "pace": 1.12,
+      "line_hash": "f68bd842ef5600ec4cbac107c3ac2155f0fd531bd58d09ee45e70a7cc9615cb3",
+      "web_integrity": "sha256-BtB68mEHgKbO1/cYpWkFNZ0ztvV0D5qAzEfvLgBirdM="
+    },
+    "Urchin": {
+      "speaker": "George",
+      "direction": "amused",
+      "seed": 19629,
+      "pitch": 1.4,
+      "pace": 1.02,
+      "line_hash": "66018faecc5bb858d827d8a0dcf6af99233bf92b30f70dedfb89ecf95c13cf11",
+      "web_integrity": "sha256-ARYQdpPsDmYPEYO7Ykvtc1s9Nx8kk/IuTxxpgBBPPFw="
+    },
+    "SeaDragon": {
+      "speaker": "Jessica",
+      "direction": "whispers",
+      "seed": 19630,
+      "pitch": -0.4,
+      "pace": 1.025,
+      "line_hash": "7ca9bffb8cf2bfd835efda63ffcd8a10ef27aa3b8559f8f67d4a328aa625169b",
+      "web_integrity": "sha256-114zF0fjW5gTNdDC4VUEvWu0Pyx09ZOc1MOeqiqUo+w="
+    },
+    "Angler": {
+      "speaker": "Lily",
+      "direction": "mysteriously",
+      "seed": 19631,
+      "pitch": -1.4,
+      "pace": 0.97,
+      "line_hash": "5981e1ea7e0ccb62d437cc5a5ed40b80b44d50136163da50bb11b9440b1d8496",
+      "web_integrity": "sha256-sHa68luXiGk/GwQVGEhK/dgh5YgDbcQm9JHcfvnIdkw="
+    },
+    "Squid": {
+      "speaker": "Liam",
+      "direction": "excited",
+      "seed": 42132,
+      "pitch": 1.1,
+      "pace": 1.04,
+      "line_hash": "d75fcfc6a72c6bb4bc4628e153b0b06e1a0cd9cf664385e65c2505f96d021ed8",
+      "web_integrity": "sha256-3KrCH5jLa7XEn7EL8XN+rRHBMOMNou/CeFiWU6s53GQ="
+    },
+    "Hatchetfish": {
+      "speaker": "Adam",
+      "direction": "quietly",
+      "seed": 19633,
+      "pitch": -0.65,
+      "pace": 1.055,
+      "line_hash": "c248d725a8aa38d645c6ac009d135ad57ec4d1588301c8556850a597aaa2cc80",
+      "web_integrity": "sha256-M2WB6L8J9FY/meWYgCAkbDFtfI8k6VW4qSv+F4At64M="
+    },
+    "CombJelly": {
+      "speaker": "River",
+      "direction": "delighted",
+      "seed": 19634,
+      "pitch": 1.35,
+      "pace": 0.99,
+      "line_hash": "f0bdf948dfb08e5e1dfcd59c5c7fc2ca1297068f37483ccda314dbbf70036fec",
+      "web_integrity": "sha256-wB+EpPjsPaHVlRVOc32yMgX+ec+3ELwcFhKzMygkP6o="
+    },
+    "Nautilus": {
+      "speaker": "Bill",
+      "direction": "thoughtfully",
+      "seed": 19635,
+      "pitch": 0.35,
+      "pace": 1.025,
+      "line_hash": "4e92172437e379156619133be7f7cd50c51e40364ee4e307c31a172a331a00f2",
+      "web_integrity": "sha256-uzaCsP4hkNCbWddmCId/2erfHSpAPd6R87q2rS+48O4="
+    },
+    "SeaSnail": {
+      "speaker": "Sarah",
+      "direction": "playfully",
+      "seed": 19636,
+      "pitch": -0.65,
+      "pace": 0.96,
+      "line_hash": "35b563c435159a7dd0aa09d06efaac5bb4f0d8e19644f386c81fdc68d1854bae",
+      "web_integrity": "sha256-dX9PHzfcNWobifuzFiCV7ixHS4EOatyfiwEKGbSH3cE="
+    },
+    "Hermit": {
+      "speaker": "Charlie",
+      "direction": "amused",
+      "seed": 19637,
+      "pitch": -0.2,
+      "pace": 0.99,
+      "line_hash": "6df2651202d90a23f209cc4d69160c158167374d48a886cdfaa30ec9dbd5b40d",
+      "web_integrity": "sha256-X6QlEo+gwCfa66rVRFhJv+4f29EZ035RZHNpBKFM0cA="
+    },
+    "SeaBunny": {
+      "speaker": "Bella",
+      "direction": "playfully",
+      "seed": 19638,
+      "pitch": 2.45,
+      "pace": 1.02,
+      "line_hash": "f1f7daf2655dd36a3471a2420524cfa5e22321e57c7b7bba92d8d6dce462f199",
+      "web_integrity": "sha256-Q8eVRK0ufvnh+XH9h8PRQNT7VTwFmLaxnaZMUEFxMNE="
+    },
+    "Clam": {
+      "speaker": "Alice",
+      "direction": "warmly",
+      "seed": 42139,
+      "pitch": -1.35,
+      "pace": 0.98,
+      "line_hash": "ee33a93dcd0d5155ec39387aa40ecb735c0b989181c68c4b776403d39825e56d",
+      "web_integrity": "sha256-jPzNwRoVptsHF/6W1P0zxbg0AY5sP/YEuOZffFsMaLA="
+    },
+    "Cuttlefish": {
+      "speaker": "Matilda",
+      "direction": "mischievously",
+      "seed": 19640,
+      "pitch": 0.6,
+      "pace": 1.02,
+      "line_hash": "cff849e5e46f241bb2d7a2d8e696173d4a47ae26e2bed265adfe2cd8b46560e6",
+      "web_integrity": "sha256-mFFsqZqpw+W4Dkt39JB1RQIpRtyCk4DacMkiXgsww7I="
+    },
+    "Hammerhead": {
+      "speaker": "Laura",
+      "direction": "confidently",
+      "seed": 19641,
+      "pitch": -1.85,
+      "pace": 1,
+      "line_hash": "feea522c13377ed4b8e257b107b923bdfa2bb18213df72f4901fe69fd8225fc4",
+      "web_integrity": "sha256-WLj/ggNEZT9gwOsWDfl7QkzVc5jkDOm+xxbOuuQuBfc="
+    },
+    "Swordfish": {
+      "speaker": "Eric",
+      "direction": "animated",
+      "seed": 19642,
+      "pitch": -0.7,
+      "pace": 1.03,
+      "line_hash": "a0eae75cbba6a033886fc0b5455996f9d955410f2918422e768b6a9018af93cb",
+      "web_integrity": "sha256-Kc0Fd5EXA0Rv0Ke5ntRj4yo954RgQ3sFM20QeVNBVI4="
+    },
+    "Sailfish": {
+      "speaker": "Harry",
+      "direction": "excited",
+      "seed": 19643,
+      "pitch": -1.3,
+      "pace": 1.05,
+      "line_hash": "e7194bf4dd21d908f025aed232b14e7a5d397bd74eb6ae6dc63366f32417dbe4",
+      "web_integrity": "sha256-+YhuCXo3YkNp0hi4zqgzeV8hON5aoW+y7AOylRxcmmM="
+    },
+    "Sunfish": {
+      "speaker": "Jessica",
+      "direction": "relaxed",
+      "seed": 19644,
+      "pitch": -1.25,
+      "pace": 1,
+      "line_hash": "c4d686bbfe8b9b8efc5afce773338d0ca46973ecca78564d17777d4e6108b1e0",
+      "web_integrity": "sha256-QbFQlzL3+PNdZnaVRXkVwHBwZfqWCmSDGFhUNsiK0W4="
+    },
+    "Shark": {
+      "speaker": "River",
+      "direction": "confidently",
+      "seed": 19645,
+      "pitch": -2.15,
+      "pace": 0.97,
+      "line_hash": "7447fd917972d024096985cc3ee6edef893b11db2cc2b8a8b9d126f1fe46b181",
+      "web_integrity": "sha256-KYwlde4hKABe3tgR7SqHT+wi2qALXngNNfj72vsnimU="
+    },
+    "Dugong": {
+      "speaker": "George",
+      "direction": "warmly",
+      "seed": 19646,
+      "pitch": -1.45,
+      "pace": 1.025,
+      "line_hash": "bf994d49abe8649a8715004a6ac9a8e825d541af77f67bb9b9a0a4e67a30c73c",
+      "web_integrity": "sha256-s0nkWaFSXPKE+m2yd7I440qroDKK+sQ8n0UUoJ+XFPk="
+    },
+    "Sawfish": {
+      "speaker": "Roger",
+      "direction": "curious",
+      "seed": 19647,
+      "pitch": -0.55,
+      "pace": 1.04,
+      "line_hash": "8db96f00a7ae33a85855b2582a0678326fa22e052ce5932da39a9388a9eaa0b6",
+      "web_integrity": "sha256-8ji/xaX/pnSgDIFmxcHKQ64GEz3lGdvloONns2CZcXM="
+    },
+    "Flounder": {
+      "speaker": "Alice",
+      "direction": "playfully",
+      "seed": 42148,
+      "pitch": 0.65,
+      "pace": 1.01,
+      "line_hash": "273d055799e354af6591db61ef4ea8197a5414579c582cdb089e225c0db058a8",
+      "web_integrity": "sha256-vCxD75ydZou4x3xfGMe2v4ISipE01ztPsMSGap2aHSI="
+    },
+    "FlyingFish": {
+      "speaker": "Bella",
+      "direction": "excited",
+      "seed": 19649,
+      "pitch": 0,
+      "pace": 1.05,
+      "line_hash": "cbde610c93f0301c6fd4e424bac4c65782e193cd65115615085d949bfd1d1f5f",
+      "web_integrity": "sha256-4/W1JIddsykMAEoIpLe8wD8QTPNtpVh7u3q8ll62do8="
+    },
+    "SeaSnake": {
+      "speaker": "Lily",
+      "direction": "softly",
+      "seed": 19650,
+      "pitch": -0.05,
+      "pace": 1.015,
+      "line_hash": "7337d30edd6c89fa9a6574134ff8c9766b8f27fbf775d46000edb90454feb01c",
+      "web_integrity": "sha256-Gh3O3FbNIthJOFbT96iXtj84/xACseb4tLXKfa1vHtI="
+    }
+  }
+}

@@ -474,6 +474,17 @@ export async function loadEngine(width, height, progress, fail, lost, checking, 
         fetch("assets.json", { cache: "no-cache" }).then(response => response.json()),
     ]);
     checkAsset(manifest.terrain, "terrain");
+    // Voice downloads are optional and must not affect loading progress,
+    // device recovery or the time it takes to enter the water.
+    const stories = [];
+    for (const [name, entry] of Object.entries(manifest)) {
+        if (entry.narrator !== undefined) {
+            const version = encodeURIComponent(entry.integrity.slice(7, 23));
+            const url = entry.url ?? `assets/${name}.bin?v=${version}`;
+            stories[entry.narrator] = { url, integrity: entry.integrity };
+            delete manifest[name];
+        }
+    }
     const engine = {
         game,
         device: null,
@@ -534,6 +545,8 @@ export async function loadEngine(width, height, progress, fail, lost, checking, 
 
     const assets = new Resources(manifest, progress);
     const bank = JSON.parse(readString(game, game.moon_sounds()));
+    bank.stories = stories;
+    bank.voiceResult = game.moon_voice_result;
     const scene = attach(device, assets, width, height, mobile);
     const audio = loadSounds(bank, assets, checking).catch(error => {
         console.warn(error);

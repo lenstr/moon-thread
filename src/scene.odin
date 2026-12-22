@@ -171,6 +171,7 @@ populate_frame :: proc(
 		f.school_motion[i].xyz = fish.velocity
 		f.school_motion[i].w = fish.phase
 	}
+	greet_lumi(f, wild, g, offset)
 }
 
 place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time, pitch: f32) {

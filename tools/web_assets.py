@@ -45,6 +45,7 @@ class Asset(TypedDict):
     mesh: NotRequired[dict[str, int]]
     block_bytes: NotRequired[int]
     blocks: NotRequired[list[str]]
+    narrator: NotRequired[int]
 
 
 def sha256(data: bytes) -> str:
@@ -83,6 +84,29 @@ def package(path: Path) -> tuple[str, Asset]:
     return publish(path.name, path.read_bytes(), "gzip")
 
 
+def narration(audio: Path, library_dir: Path) -> dict[str, Asset]:
+    animals = json.loads(Path("assets/fauna.json").read_text())
+    roles = json.loads((audio / "voices.json").read_text())["roles"]
+    if set(roles) != {animal["id"] for animal in animals}:
+        raise ValueError("The voice cast must match the field guide")
+
+    def pack(index: int) -> tuple[str, Asset]:
+        animal = animals[index]
+        name = animal["id"]
+        role = roles[name]
+        if hashlib.sha256(animal["story"].encode()).hexdigest() != role["line_hash"]:
+            raise ValueError(f"Re-record the new text for {name}")
+        data = encode(audio / "voices" / f"{name}.wav", library_dir, dialogue=True)
+        if "sha256-" + sha256(data) != role["web_integrity"]:
+            raise ValueError(f"Unexpected Opus output for {name}")
+        key, entry = publish(f"voice-{name}", data, "opus")
+        entry["narrator"] = index
+        return key, entry
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return dict(pool.map(pack, range(len(animals))))
+
+
 def main() -> None:
     parts = json.loads((RAW / "parts.json").read_text())
     sources = [RAW / part["name"] for part in parts]
@@ -118,6 +142,9 @@ def main() -> None:
             raise ValueError(f"Inconsistent model copies for {name}")
         entry["mesh"] = part
         offset += part["bytes"]
+    initial = sum(item["download"] for item in manifest.values())
+    voices = narration(audio, library_dir)
+    manifest.update(voices)
     install(WEB / "assets.json", (json.dumps(manifest, indent=2) + "\n").encode())
     # Do not keep retired monolithic buffers in a local incremental build.
     for path in (WEB / "assets").iterdir():
@@ -130,6 +157,7 @@ def main() -> None:
     print(
         f"Web assets: {len(manifest)} files, {raw / 2**20:.2f} → {packed / 2**20:.2f} MiB"
     )
+    print(f"On demand: {len(voices)} stories, {(packed - initial) / 2**20:.2f} MiB")
 
 
 if __name__ == "__main__":

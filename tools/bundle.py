@@ -82,6 +82,7 @@ def build_app(binary: Path, scratch: Path) -> Path:
         "*.mesh",
         "interface.atlas",
         "audio/*.wav",
+        "audio/voices/*.wav",
         "textures/*.png",
         "fonts/OFL.txt",
     )
@@ -121,12 +122,20 @@ def build_app(binary: Path, scratch: Path) -> Path:
 def verify_app(app: Path, binary: Path) -> None:
     """Compare the signed bundle outside the checkout with the local renderer."""
     executable = app / "Contents" / "MacOS" / "moon"
+    voices = Path("assets/audio/voices")
+    for animal in json.loads((ROOT / "assets/fauna.json").read_text()):
+        filename = voices / (animal["id"] + ".wav")
+        bundled = app / "Contents/Resources" / filename
+        if (ROOT / filename).read_bytes() != bundled.read_bytes():
+            raise RuntimeError(f"Different bundled voice at {filename}")
+    print("Verified bundled recordings for the full field guide")
     cases = (
         ("title", "--title", 0),
         ("hud", "--replay", 117),
         ("mermaids", "--replay", 355),
         ("lens", "--lens=1", 105),
         ("sea-dragon", "--lens=30", 105),
+        ("sea-dragon-story", "--story=30", 57),
         ("ice-arches", "--observe=23", 0),
         ("abyss", "--deep", 2750),
         ("expedition", "--wander", 2480),
@@ -162,7 +171,19 @@ def verify_app(app: Path, binary: Path) -> None:
                 states[0] != states[1]
                 or reference.read_bytes() != packaged.read_bytes()
             ):
-                raise RuntimeError(f"Different bundled gameplay or image at {label}")
+                # Keep the actual pair for diagnosis. A second run on the
+                # same GPU can round a boundary pixel the other way.
+                proof = BUILD / "bundle-checks" / label
+                proof.mkdir(parents=True, exist_ok=True)
+                for image, snapshot in zip((reference, packaged), states, strict=True):
+                    shutil.copyfile(image, proof / image.name)
+                    (proof / f"{image.stem}.json").write_text(
+                        json.dumps(snapshot, indent=2)
+                    )
+                reason = "gameplay" if states[0] != states[1] else "image"
+                raise RuntimeError(
+                    f"Different bundled {reason} at {label}. Compare {proof}"
+                )
             print(f"Verified bundle at {label}, tick {tick}")
             if label == "hud":
                 # Live counters vary, so require a visible change on this tick.

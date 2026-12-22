@@ -44,17 +44,21 @@ def expect(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
-def compare_recordings(recordings: dict[str, dict[str, float]]) -> None:
+def compare_recordings(
+    recordings: dict[str, dict[str, float]], *, dialogue: bool = False
+) -> None:
     """Compare the browser decoder with the original mono PCM used by SDL."""
-    originals = sorted(Path("assets/audio").glob("*.wav"))
+    directory = Path("assets/audio/voices" if dialogue else "assets/audio")
+    rate = 22050 if dialogue else 44100
+    originals = sorted(directory.glob("*.wav"))
     expect(set(recordings) == {path.name for path in originals}, "Wrong sound bank")
     worst_db = 0.0
     for path in originals:
         with wave.open(str(path)) as clip:
-            expect(clip.getparams()[:3] == (1, 2, 44100), f"Unexpected PCM: {path}")
+            expect(clip.getparams()[:3] == (1, 2, rate), f"Unexpected PCM: {path}")
             samples = array("h", clip.readframes(clip.getnframes()))
         audio = recordings[path.name]
-        # Rounding from Opus' 48 kHz clock can cost one 44.1 kHz sample.
+        # Rounding from Opus' 48 kHz clock can cost one output sample.
         expect(abs(audio["length"] - len(samples)) <= 1, f"Duration changed: {path}")
         rms = math.sqrt(sum(x * x for x in samples) / len(samples)) / 32768
         delta = abs(20 * math.log10(audio["rms"] / rms))
