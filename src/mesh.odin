@@ -114,6 +114,11 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	if !place_file(b, "assets/manta.mesh", MANTA) {
 		return false
 	}
+	for path, i in ([SINGERS]string{"assets/cora.mesh", "assets/lila.mesh"}) {
+		if !place_file(b, path, SINGER_START + i) {
+			return false
+		}
+	}
 	for i in 0 ..< JELLIES {
 		place(b, jelly, JELLY_START + JELLIES - 1 - i)
 	}
@@ -183,6 +188,11 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	quad(b, 16, BEACON, 5, 0)
 	for i in 0 ..< 930 {
 		quad(b, 21, BEACON, 0, f32(i))
+	}
+	for i in 0 ..< SINGERS {
+		for j in 0 ..< 112 {
+			quad(b, 32, {}, f32(i), f32(j) / 111)
+		}
 	}
 	return true
 }

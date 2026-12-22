@@ -13,7 +13,8 @@ LEVIATHAN :: WHALE + 1
 TURTLE :: LEVIATHAN + 1
 HATCHLING :: TURTLE + 1
 MANTA :: HATCHLING + 1
-OBJECTS :: MANTA + 1
+SINGER_START :: MANTA + 1
+OBJECTS :: SINGER_START + SINGERS
 MARKS :: PEARLS + GATE_COUNT + 2 * NOTES + 3
 FISH_ID :: OBJECTS
 
@@ -38,6 +39,7 @@ Frame :: struct {
 	travel, compass, atlas, discoveries, motion: V4,
 	secrets, echo, gifts, harp, accents: V4,
 	map_icons: V4,
+	duet: V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -93,6 +95,7 @@ populate_frame :: proc(
 	tilt += (-.31 - tilt) * ease(g.mount)
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
 	place_manta(f, g, p, t)
+	place_mermaids(f, g, t, offset)
 	f.accents.w = f32(gpu.ray_spacing(width, height, mobile))
 	f.model[STAFF] = f.model[HERO]
 	pickup := ease((f32(g.tick - g.pickup_tick) + offset) / 38) if g.pickup_tick > 0 else f32(0)
@@ -199,7 +202,9 @@ prepare_exploration :: proc(f: ^Frame, g: ^Game) {
 	f.marks[MARKS - 1] = pack_mark(chart.mother, g.lit[.Turtles])
 	total := tally(g.pearls[:])
 	charges := int(g.recharge[0] == 0) + int(total >= 3 && g.recharge[1] == 0)
-	hint := ease(f32(g.sonar) / 58)
+	// Leave room for the heart while the singers reply. An explicit
+	// course and a turtle escort always keep their guide thread.
+	hint := ease(f32(g.sonar) / 58) * (1 - f.duet.w)
 	if g.pin != 0 || g.escorting {
 		hint = 1
 	}

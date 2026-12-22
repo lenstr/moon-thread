@@ -124,6 +124,7 @@ def verify_app(app: Path, binary: Path) -> None:
     cases = (
         ("title", "--title", 0),
         ("hud", "--replay", 117),
+        ("mermaids", "--replay", 355),
         ("abyss", "--deep", 2750),
         ("expedition", "--wander", 2480),
     )

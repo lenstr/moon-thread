@@ -79,6 +79,13 @@ def check_dive(driver: WebDriver) -> dict[str, Any]:
     expect(js("return moonCheck.audio().starts[2]") == 2, "Two calls expected")
     key(driver, "e")
     wait.until(lambda _: js("return moonCheck.state().phase === 'Swim'"))
+    wait.until(lambda _: js("return moonCheck.audio().starts[4] === 1"))
+    key(driver, "e")
+    wait.until(lambda _: js("return moonCheck.audio().starts[7] === 2"))
+    expect(
+        js("return moonCheck.audio().starts.slice(7)") == [2, 0, 2, 3, 1],
+        "Firefox missed a note in the mermaids' duet",
+    )
     # Swim diagonally behind the shell, then keep the last heading to the pearl.
     ActionChains(driver).key_down("s").key_down("a").perform()
     wait.until(lambda _: js("return moonCheck.state().position[0] < -2.35"))
@@ -159,6 +166,7 @@ def check_firefox(url: str, profile: bool, power: bool) -> dict[str, Any]:
         stats = check_dive(driver)
         results = {}
         for route, tick, name in [
+            (0, 355, "mermaids"),
             (0, 3900, "home"),
             (1, 5450, "deep-home"),
             (2, 5400, "gifts"),

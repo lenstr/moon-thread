@@ -123,6 +123,9 @@ actor_radius :: proc(v: ^gpu.Vertex, model: u32) -> f32 {
 	case MANTA:
 		// Maximum wing fold, tail swing and lateral movement.
 		return distance + 3.5 + .14 * weight
+	case SINGER_START ..< SINGER_START + SINGERS:
+		// The hair streams behind the shoulders and the hands pivot at each sleeve.
+		return distance + .35
 	case:
 		// The jelly's breathing scales the deformed body by at most 1.09.
 		return 1.1 * (distance + .18 * weight)

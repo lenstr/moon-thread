@@ -152,6 +152,12 @@ def check_controls(page: Page) -> None:
     page.wait_for_function("moonCheck.state().phase === 'Swim'")
     page.wait_for_function("moonCheck.audio().starts[4] === 1")
     expect(page.evaluate("moonCheck.audio().starts[3]") == 1, "Missing wand sound")
+    keyboard.press("e")
+    page.wait_for_function("moonCheck.audio().starts[7] === 2")
+    expect(
+        page.evaluate("moonCheck.audio().starts.slice(7)") == [2, 0, 2, 3, 1],
+        "Missing or repeated note in the mermaids' duet",
+    )
     keyboard.press("m")
     page.wait_for_function("moonCheck.audio().muted && moonCheck.audio().rms < 0.00001")
     keyboard.press("m")
@@ -757,6 +763,7 @@ def check_game(
     check_read_only(page)
     scenes = {
         "shell": capture_scene(page, "shell", 0, 117, hud=True),
+        "mermaids": capture_scene(page, "mermaids", 0, 355, hud=True),
         "whale": capture_scene(page, "whale", 0, 600),
         "home": capture_scene(page, "home", 0, 3900),
         "trench": capture_scene(page, "trench", 1, 2750),

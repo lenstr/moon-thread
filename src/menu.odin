@@ -166,7 +166,7 @@ draw_routes :: proc(s: ^Screen, m: Menu) {
 		icon: gpu.Icon,
 		title, detail, key: string,
 	}{
-		{.Lagoon, .Garden, "Свет лагуны", "От сада медуз до маяка", "P"},
+		{.Lagoon, .Garden, "Свет лагуны", "Русалки, медузы и маяк", "P"},
 		{.Trench, .Wreck, "Тайна впадины", "Каравелла и поющие источники", "Shift + P"},
 		{.Wander, .Spiral, "За краем рифа", "Прогулка с мантой к подводной арфе", "Opt + P"},
 	}

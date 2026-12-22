@@ -101,6 +101,7 @@ def main() -> None:
     scenes = [
         ("awakening", 6, "Waking", 0, 0),
         ("star", 117, "Answer", 0, 0),
+        ("mermaids", 355, "Swim", 0, 0),
         ("reef", 377, "Swim", 0, 0),
         ("whale", 600, "Swim", 1, 0),
         ("school", 870, "Swim", 2, 0),

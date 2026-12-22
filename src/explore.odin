@@ -13,6 +13,7 @@ LIGHTS_NEEDED :: 3
 SONG := [NOTES]int{2, 0, 1}
 Chart :: struct {
 	moons: [STITCHES]V3,
+	mermaids: [SINGERS]V3,
 	gates: [GATE_COUNT]V3,
 	child, mother: V3,
 	seals, chimes: [NOTES]V3,
@@ -422,6 +423,10 @@ spell_near_site :: proc(g: ^Game) {
 			return
 		}
 	}
+	if can_call_mermaids(g) {
+		start_duet(g)
+		return
+	}
 	hidden_response(g)
 }
 
@@ -525,6 +530,12 @@ prompt :: proc(g: ^Game) -> int {
 		if !linked && la.length(jelly_pos(i, f32(g.tick) * TICK) - g.player) < 3.8 {
 			return 6
 		}
+	}
+	// A new or restored dive can leave the shell before its welcome
+	// notice expires. Offer the action as soon as the wand is ready.
+	welcome := g.banner == 47 || g.banner == 50
+	if (welcome || g.tick >= g.until_tick) && g.tick >= g.spell_ready && can_call_mermaids(g) {
+		return 163
 	}
 	if g.tick < g.until_tick && (g.banner >= 40 || g.banner == 9) {
 		return g.banner

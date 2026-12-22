@@ -110,6 +110,7 @@ pilot :: proc(g: ^Game) -> Input {
 	}
 	target_yaw := f32(0)
 	view := f32(.115)
+	zoom := f32(0)
 	speed := w.speed
 	if g.demo.deep || g.demo.leg > 0 {
 		target_yaw = math.atan2(-delta.x, -delta.z)
@@ -118,12 +119,22 @@ pilot :: proc(g: ^Game) -> Input {
 		now := f32(g.tick)
 		glance := ease((now - 458) / 85) - ease((now - 619) / 90)
 		stop := ease((now - 464) / 32) - ease((now - 619) / 32)
-		view -= 0.39 * glance
+		// Watch both halves of the duet before catching up with the whale.
+		duet := ease((now - 212) / 69) - ease((now - 355) / 75)
+		zoom = g.radius - (3.8 - 1.26 * duet)
+		view -= .09 * duet + .39 * glance
+		if !g.linked[0] {
+			speed = 10.1 * ease((now - 352) / 27)
+		}
 		speed *= 1 - stop
 	}
 	input := steer(g, delta, target_yaw, view, speed, 11.6)
+	input.zoom = zoom
 	input.dash = g.demo.deep && g.demo.leg == 10 && d < 8 && g.dash == 0
 	input.action = !w.transit && d < 2.7 && g.pulse < .45 && (!g.demo.deep || g.demo.leg != 3)
+	if !g.demo.deep && g.tick == g.swim_tick + 33 && can_call_mermaids(g) {
+		input.action = true
+	}
 	return input
 }
 

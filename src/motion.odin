@@ -31,6 +31,7 @@ sample_motion :: proc(m: ^Motion, g: ^Game, fraction: f32) -> (view: ^Game, offs
 	b.mount = math.lerp(a.mount, g.mount, fraction)
 	b.child_pos = math.lerp(a.child_pos, g.child_pos, fraction)
 	b.child_yaw = math.lerp(a.child_yaw, g.child_yaw, fraction)
+	b.duet.yaw = math.lerp(a.duet.yaw, g.duet.yaw, fraction)
 	if g.pulse < a.pulse {
 		b.pulse = math.lerp(a.pulse, g.pulse, fraction)
 	}

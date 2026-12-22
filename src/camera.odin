@@ -97,7 +97,10 @@ follow_camera :: proc(
 	// In portrait the same shoulder offset can hide the swimmer outside
 	// the view. Pull back a little and centre the boom on narrower screens.
 	narrow := clamp((1 - f32(width) / f32(height)) * 1.8, 0, 1)
-	distance := min(g.radius * scale * (1 + narrow * .27), 13.5)
+	// Frame the singers on either side of the shell in portrait. Release
+	// the extra space as the normal swimming camera pulls back.
+	intro := ease((.77 - f32(width) / f32(height)) / .34) * (1 - swim)
+	distance := min(g.radius * scale * (1 + narrow * .27 + intro * .36), 13.5)
 	lateral := (.50 + swim * .68) * (1 - .85 * narrow)
 	offset := side * lateral + V3{0, .04 + .95 * swim, 0}
 	shoulder := min(1, distance / 4.8 + (1 - swim) * .32)
@@ -117,5 +120,5 @@ follow_camera :: proc(
 		// direction and put the eye in the clear water ahead of the wall.
 		aim = eye - facing
 	}
-	make_camera(f, eye, aim, width, height, 0.89 + 0.22 * swim + narrow * .135, time)
+	make_camera(f, eye, aim, width, height, 0.89 + 0.22 * swim + narrow * .135 + intro * .30, time)
 }

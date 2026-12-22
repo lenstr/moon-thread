@@ -10,7 +10,7 @@ struct Frame {
     pulse: vec4f,
     state: vec4f,
     linked: vec4f,
-    model: array<mat4x4f, 27>,
+    model: array<mat4x4f, 29>,
     light_clip: mat4x4f,
     school_position: array<vec4f, 384>,
     school_motion: array<vec4f, 384>,
@@ -26,6 +26,7 @@ struct Frame {
     harp: vec4f,
     accents: vec4f,
     map_icons: vec4f,
+    duet: vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -49,7 +50,9 @@ const LEVIATHAN = 23.;
 const TURTLE = 24.;
 const HATCHLING = 25.;
 const MANTA = 26.;
-const FISH = 27.;
+const CORA = 27.;
+const LILA = 28.;
+const FISH = 29.;
 
 struct Vertex {
     @location(0) p: vec3f,
@@ -81,6 +84,58 @@ fn blink(time: f32) -> f32 {
     let wake = 1. - smoothstep(.44, .75, time);
     let blink_time = abs(fract(time / 3.8) - .72) * 3.8;
     return max(wake, 1. - smoothstep(.015, .115, blink_time));
+}
+
+fn singer(id: f32) -> bool {
+    return id == CORA || id == LILA;
+}
+
+fn rotate_plane(angle: f32) -> mat2x2f {
+    let c = cos(angle);
+    let s = sin(angle);
+    return mat2x2f(vec2f(c, s), vec2f(-s, c));
+}
+
+// Keep eyes and sleeves together, including the highlights and bracelets.
+// The same skinning feeds the colour and shadow passes.
+fn mermaid_skin(v: Vertex) -> Vertex {
+    var p = v.p;
+    var n = v.n;
+    let t = f.eye_time.w;
+    let index = u32(v.data.w);
+    let model = f.model[index];
+    let clock = t + select(1.3, 3.42, v.data.w == LILA);
+    let accent = select(f.duet.x, f.duet.y, v.data.w == LILA);
+    let weight = v.data.y;
+    if (weight == -1.) {
+        let lid = .573 + 2.1 * (abs(p.x) - .122) * (abs(p.x) - .122);
+        p.y = mix(p.y, lid + .045 * (p.y - lid), blink(clock));
+    } else if (weight == -4.) {
+        p.y -= .018 * accent * (1. - smoothstep(.0, .055, abs(p.x)));
+    } else if (weight == -2. || weight == -3.) {
+        let side = sign(p.x);
+        let pivot = vec2f(.138 * side, .275);
+        let near = 1. - smoothstep(5., 10., distance(model[3].xyz, f.hero.xyz));
+        let hello = near * smoothstep(.02, .78, cos(clock * 1.56));
+        let wave = .14 + hello * (.44 + .32 * sin(clock * 10.)) + .36 * accent;
+        let reach = .11 * sin(clock * 1.97) + f.duet.w * .43 + accent * .24;
+        let turn = rotate_plane(side * select(reach, wave, weight == -2.));
+        p = vec3f(pivot + turn * (p.xy - pivot), p.z);
+        n = vec3f(turn * n.xy, n.z);
+    } else if (weight >= 2.) {
+        let flow = weight - 2.;
+        let phase = clock * 1.76 - 3.74 * flow + p.x;
+        p += flow * flow * vec3f(.125 * sin(phase), .071 * cos(phase), .12 * cos(1.21 * phase));
+    } else if (weight > 0.) {
+        let wave = clock * 2.93 - 3.18 * weight;
+        let kick = rotate_plane(weight * (.16 + .14 * accent) * sin(wave));
+        let swish = rotate_plane(weight * .127 * cos(wave));
+        p = vec3f(p.x, kick * p.yz);
+        p = vec3f(swish * p.xy, p.z);
+        n = vec3f(n.x, kick * n.yz);
+        n = vec3f(swish * n.xy, n.z);
+    }
+    return Vertex((model * vec4f(p, 1)).xyz, (model * vec4f(n, 0)).xyz, v.uv, v.tint, v.data);
 }
 
 fn fish_axes(i: u32) -> mat3x3f {
@@ -219,6 +274,9 @@ fn vs_shadow(v: Vertex, @builtin(instance_index) index: u32) -> @builtin(positio
     if (v.data.x >= 11) {
         return vec4f(0, 0, 2, 1);
     }
+    if (singer(v.data.w)) {
+        return f.light_clip * vec4f(mermaid_skin(v).p, 1);
+    }
     return f.light_clip * vec4f(deform(v, instance_id(v, index)), 1);
 }
 
@@ -343,6 +401,23 @@ fn sprite(v: Vertex) -> vec3f {
         p.z += radius * sin(a);
         p.y = f.eye_time.y + (layer - 5.5) * 2.67 + 2.04 * sin(u) + .24 * cos(seed);
         size = .19 * sin(3.14159 * age) * smoothstep(131., 164., length(delta));
+    } else if (kind == 32) {
+        if (f.duet.w == 0.) {
+            return vec3f(0.);
+        }
+        // Two threads travel from the notch to the tip of a single heart.
+        let a = f.model[u32(CORA)][3].xyz;
+        let b = f.model[u32(LILA)][3].xyz;
+        let angle = seed * 3.141593;
+        let x = sin(angle);
+        let y = 13. * cos(angle) - 5. * cos(2. * angle) - 2. * cos(3. * angle) - cos(4. * angle);
+        let side = select(-1., 1., v.data.y > .5);
+        let axis = normalize(vec3f(b.x - a.x, 0., b.z - a.z));
+        let growth = .69 + .17 * f.duet.z;
+        p = (a + b) * .5 + vec3f(0., .83 + .48 * f.duet.z, 0.);
+        p += growth * (axis * (side * x * x * x) + vec3f(0., y / 16., 0.));
+        let shown = smoothstep(0., .11, 2.24 * f.duet.z - seed);
+        size = f.duet.w * shown * (.058 + .022 * sin(t * 7. + seed * 34.));
     } else if (kind == 30) {
         let age = fract(.109 * t + seed * .4353);
         let r = 5.2 + 2.4 * cos(age * 5.8) + 1.33 * sin(1.74 * seed);
@@ -420,6 +495,15 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
             return out;
         }
         out.p = sprite(v);
+    } else if (singer(v.data.w)) {
+        let waist = f.model[u32(v.data.w)][3];
+        if (waist.w == 0. || distance(waist.xyz, f.eye_time.xyz) < 1.05) {
+            out.clip = vec4f(0, 0, 2, 1);
+            return out;
+        }
+        let animated = mermaid_skin(v);
+        out.p = animated.p;
+        out.n = animated.n;
     } else {
         if (v.data.w == MANTA && f.gifts.x > .5 && (f.gifts.y == 0. || distance(f.hero.xyz, f.eye_time.xyz) < 1.65)) {
             out.clip = vec4f(0, 0, 2, 1);
@@ -494,6 +578,10 @@ fn plankton(v: Surface, d: f32) -> vec4f {
         let aura = .36 * halo * (.72 + .28 * wave) + gleam * (.44 + .55 * scan);
         let halo_ring = exp(-squared((r-.31)*51.)) * (.44 + .4 * wave);
         return vec4f(tint + vec3f(2.6,2.,1.62) * core, cut * min(1., core + aura + halo_ring));
+    }
+    if (k == 32) {
+        let color = select(vec3f(.42, 3.78, 2.99), vec3f(4.52, .75, 2.46), v.data.y > .5);
+        return vec4f(color + 2.8 * halo, halo * smoothstep(.35, 1.65, d));
     }
     if (k == 31) {
         let foam = mix(vec3f(.22, 1.91, 2.16), vec3f(1.38, 2.35, 2.69), wave);
@@ -751,7 +839,7 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let strength = select(1.1, 2.4, material == 4);
     let n = normalize(facing_normal(v, view) - detail.perturb * strength);
 
-    let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA;
+    let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA || singer(id);
     let shadow = visibility(p,n);
     let light = max(0., dot(n,SUN));
     let rim = pow(1.-clamp(dot(n,view), 0., 1.), 3.);

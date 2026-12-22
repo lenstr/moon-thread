@@ -67,6 +67,13 @@ render :: proc(
 		title_camera(&camera, r.width, r.height)
 	}
 	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset, r.mobile != nil)
+	if opt.menu.from_title {
+		// The close-up on the title card frames only Lumi. The singers
+		// enter the scene with the wide view at the start of the dive.
+		for i in 0 ..< SINGERS {
+			frame.model[SINGER_START + i] = {}
+		}
+	}
 	if camera.inspect {
 		make_camera(frame, camera.eye, camera.target, r.width, r.height, .90, frame.eye_time.w)
 		frame.light_clip = shadow_camera(camera.target)

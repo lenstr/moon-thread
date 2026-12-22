@@ -59,6 +59,7 @@ Game :: struct {
 	demo: Demo,
 	voice_tick:  int,
 	repeat_tick: int,
+	duet:        Duet,
 	events:      Events,
 	school:      School,
 }
@@ -70,6 +71,7 @@ wakeup :: proc() -> Game {
 		radius = 3.8,
 		pitch = 0.115,
 		repeat_tick = 40,
+		duet = {yaw = {-math.PI, -math.PI}},
 		voyage = {child_pos = chart.child, selection = BEACON_PIN},
 	}
 	seed_school(&g.school)
@@ -206,6 +208,7 @@ tick :: proc(g: ^Game, input: Input) {
 		cast_spell(g)
 	}
 	explore(g)
+	update_mermaids(g)
 	if la.length(move.xz) > 0.05 || (g.phase == .Swim && g.tick - g.swim_tick < 96) {
 		goal: f32 = math.atan2(-move.x, -move.z) if la.length(move.xz) > 0.05 else 0
 		d := goal - g.heading
