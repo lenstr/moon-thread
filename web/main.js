@@ -22,7 +22,7 @@ let engine;
 let sound;
 let phase = "loading";
 let recovery;
-let lastRecovery = -Infinity;
+let lastRestoredAt = -Infinity;
 let frameRequest = 0;
 let lastFrame = 0;
 let capture = false;
@@ -82,7 +82,7 @@ function deviceLost() {
     }
     // Never loop on a driver that repeatedly returns a lost device.
     recovery = phase === "title" ? "title" : "paused";
-    if (performance.now() - lastRecovery < 30000) {
+    if (performance.now() - lastRestoredAt < 30000) {
         fail(new Error("Браузер снова прервал работу WebGPU. Игра на паузе. " +
             "Попробуйте восстановить графику через несколько секунд."));
         return;
@@ -112,11 +112,12 @@ async function restoreGraphics() {
     }
 
     try {
-        lastRecovery = performance.now();
         await engine.restore(width, height, graphics.light);
         if (phase !== "restoring") {
             return;
         }
+        // A slow scene download must not use up the recovery cooldown.
+        lastRestoredAt = performance.now();
         loading.hidden = true;
         tools.hidden = false;
         choices.hidden = false;

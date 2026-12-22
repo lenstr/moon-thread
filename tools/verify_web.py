@@ -82,20 +82,29 @@ def frames(page: Page, count: int) -> None:
     )
 
 
-def wait_for_game(page: Page) -> None:
-    # A slow Pages connection may need more than 45 seconds. Fail on a
-    # stalled transfer while allowing a healthy one to continue.
+def wait_for_assets(page: Page, *, restoring: bool) -> None:
+    # A restore without a warm HTTP cache can fetch the whole scene again.
+    # Give each percentage point its own deadline on a slow connection.
     threshold = 0.01
     while True:
         progress = page.wait_for_function(
-            """next => {
-                if (window.moonCheck || !document.querySelector("#problem").hidden) {
+            """({next, restoring}) => {
+                const menu = document.querySelector("#menu");
+                const ready = restoring
+                    ? !menu.hidden && menu.classList.contains("paused")
+                    : window.moonCheck;
+                if (ready || !document.querySelector("#problem").hidden) {
                     return "finished";
+                }
+                // device.lost runs asynchronously. Ignore the previous
+                // upload's completed progress bar until the new one opens.
+                if (restoring && !menu.classList.contains("restoring")) {
+                    return false;
                 }
                 const value = document.querySelector("#progress").value;
                 return value >= next && value;
             }""",
-            arg=threshold,
+            arg={"next": threshold, "restoring": restoring},
             timeout=45000,
         )
         value = progress.json_value()
@@ -104,6 +113,10 @@ def wait_for_game(page: Page) -> None:
             break
         threshold = value + 0.01
     expect(page.is_hidden("#problem"), page.inner_text("#message"))
+
+
+def wait_for_game(page: Page) -> None:
+    wait_for_assets(page, restoring=False)
     page.evaluate("document.fonts.ready")
     frames(page, 3)
 
@@ -509,8 +522,7 @@ def check_recovery(page: Page) -> None:
         dropDevice();
         return state;
     }""")
-    page.wait_for_selector("#menu.paused, #problem:not([hidden])", timeout=30000)
-    expect(page.is_hidden("#problem"), page.inner_text("#message"))
+    wait_for_assets(page, restoring=True)
     page.wait_for_function("deviceCount === 2 && moonCheck.state().submitted > 0")
     after = state(page)
     for field in (
@@ -559,10 +571,18 @@ def check_device_loss(browser: Browser, url: str) -> None:
     page.click('[data-route="trench"]')
     page.keyboard.press("F4")
     page.wait_for_function("moonCheck.state().tick > 90 && moonCheck.state().stats")
+    # Simulate a slow restore while the game is stopped. An immediate second
+    # loss must still trigger the manual retry, even after a long download.
+    page.evaluate("""() => {
+        const now = performance.now.bind(performance);
+        performance.now = () => now() + (window.deviceCount >= 2 ? 31000 : 0);
+    }""")
     check_recovery(page)
     page.wait_for_function("moonCheck.state().gpu_samples > 0 || !moonCheck.timestamps")
     page.evaluate("dropDevice()")
-    page.wait_for_selector("#problem")
+    page.wait_for_function(
+        "deviceCount > 2 || !document.querySelector('#problem').hidden"
+    )
     expect(page.evaluate("deviceCount === 2"), "Repeated loss caused an automatic loop")
     expect("Восстановить" in page.inner_text("#retry"), "Missing manual recovery")
     tick = state(page)["tick"]
@@ -575,7 +595,7 @@ def check_device_loss(browser: Browser, url: str) -> None:
     page.wait_for_selector("#problem")
     expect("geometry" in page.inner_text("#message"), "Missed a failed restore upload")
     page.click("#retry")
-    page.wait_for_selector("#menu.paused")
+    wait_for_assets(page, restoring=True)
     expect(page.evaluate("deviceCount === 4"), "Manual recovery failed")
     expect(state(page)["tick"] == tick, "Manual recovery changed the game")
     page.close()
