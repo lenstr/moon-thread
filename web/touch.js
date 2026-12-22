@@ -3,6 +3,7 @@ const stick = document.querySelector("#stick");
 const knob = stick.querySelector(".stick-knob");
 const rise = document.querySelector("#rise");
 const dive = document.querySelector("#dive");
+const lens = document.querySelector("#lens");
 const ride = document.querySelector("#ride");
 const yarn = document.querySelector("#yarn");
 const leaveTour = document.querySelector("#leave-tour");
@@ -161,7 +162,7 @@ export function connectTouch(game, press, playing) {
     }
 
     function update(flags) {
-        if (!mobile || !playing() || flags.Atlas) {
+        if (!mobile || !playing() || flags.Atlas || flags.Lens) {
             if (!pad.hidden) {
                 clear();
                 pad.hidden = true;
@@ -171,6 +172,7 @@ export function connectTouch(game, press, playing) {
         visible(pad, true);
         visible(pause, !flags.Hud);
         visible(leaveTour, flags.Replay);
+        visible(lens, !flags.Replay);
         visible(ride, flags.Ride && !flags.Replay);
         visible(yarn, flags.Yarn && !flags.Replay);
         if (ride.getAttribute("aria-pressed") !== String(flags.Riding)) {

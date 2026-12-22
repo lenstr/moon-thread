@@ -41,6 +41,40 @@ leave_demo :: proc(s: ^Session) {
 	}
 }
 
+toggle_lens :: proc(s: ^Session) {
+	leave_demo(s)
+	s.options.replay = false
+	s.motion.valid = false
+	s.lag_ticks = 0
+	s.input = {}
+	s.touch = {}
+	if s.game.lens.phase == .Closed {
+		open_lens(&s.game)
+	} else {
+		close_lens(&s.game)
+	}
+}
+
+lens_key :: proc(s: ^Session, key: Key) {
+	q := &s.game.lens
+	#partial switch key {
+	case .ESCAPE, .L:
+		toggle_lens(s)
+	case .LEFT, .UP, .A, .W:
+		focus_answer(q, -1)
+	case .RIGHT, .DOWN, .D, .S:
+		focus_answer(q, 1)
+	case ._1, ._2, ._3:
+		guess_animal(&s.game, int(key) - int(Key._1))
+	case .E, .RETURN, .SPACE:
+		if q.focus < 0 || q.missed[q.focus] {
+			focus_answer(q, 1)
+		} else {
+			guess_animal(&s.game, q.focus)
+		}
+	}
+}
+
 press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 	g := &s.game
 	if key == .F4 {
@@ -54,7 +88,19 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 		atlas_key(g, key)
 		return .None
 	}
+	if g.lens.phase != .Closed {
+		#partial switch key {
+		case .R, .TAB, .P, .F3:
+			toggle_lens(s)
+		case .F, .M:
+		case:
+			lens_key(s, key)
+			return .None
+		}
+	}
 	#partial switch key {
+	case .L:
+		toggle_lens(s)
 	case .TAB:
 		leave_demo(s)
 		s.motion.valid = false
@@ -120,7 +166,9 @@ advance_session :: proc(
 	g := &s.game
 	input := &s.input
 	input.move = {}
-	if !g.map_open {
+	if g.lens.phase != .Closed {
+		input^ = {}
+	} else if !g.map_open {
 		input.move = keyboard_movement(keys) + s.touch.move
 		for &axis in input.move {
 			axis = clamp(axis, -1, 1)

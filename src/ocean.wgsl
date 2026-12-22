@@ -10,7 +10,7 @@ struct Frame {
     pulse: vec4f,
     state: vec4f,
     linked: vec4f,
-    model: array<mat4x4f, 29>,
+    model: array<mat4x4f, 30>,
     light_clip: mat4x4f,
     school_position: array<vec4f, 384>,
     school_motion: array<vec4f, 384>,
@@ -27,6 +27,7 @@ struct Frame {
     accents: vec4f,
     map_icons: vec4f,
     duet: vec4f,
+    lens: vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -52,7 +53,8 @@ const HATCHLING = 25.;
 const MANTA = 26.;
 const CORA = 27.;
 const LILA = 28.;
-const FISH = 29.;
+const LENS = 29.;
+const FISH = 30.;
 
 struct Vertex {
     @location(0) p: vec3f,
@@ -271,7 +273,7 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
 
 @vertex
 fn vs_shadow(v: Vertex, @builtin(instance_index) index: u32) -> @builtin(position) vec4f {
-    if (v.data.x >= 11) {
+    if (v.data.x >= 11 || (v.data.w == LENS && f.lens.z == 0.)) {
         return vec4f(0, 0, 2, 1);
     }
     if (singer(v.data.w)) {
@@ -323,6 +325,12 @@ fn sprite(v: Vertex) -> vec3f {
         let width = .11 + 2.1 * age * fract(seed * .3053);
         p += vec3f(width * cos(turn), 13. * age, width * sin(turn));
         size = f.goal.w * (.045 + .16 * fract(seed * .214)) * (1. - age * .62);
+    } else if (kind == 19 && f.lens.z > 0.) {
+        let age = clamp(f.motion.w * 1.35 - .35 * fract(seed * .3701), 0., 1.);
+        let angle = seed * 2.399963 + .53 * age;
+        let radius = .72 + age * (.31 + .48 * fract(seed * .9711));
+        p = f.motion.xyz + vec3f(radius * cos(angle), radius * sin(angle) + .23 * age, -.34);
+        size = (.030 + .047 * fract(.618 * seed)) * sin(age * 3.141593);
     } else if (kind == 19) {
         let age = 1. - f.pulse.w;
         let radius = sqrt(age) * (.28 + 1.7 * fract(seed * .78329));
@@ -489,8 +497,13 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
         out.clip = vec4f(v.uv, 1, 1);
         return out;
     }
+    if (v.data.w == LENS && f.lens.z == 0.) {
+        out.clip = vec4f(0, 0, 2, 1);
+        return out;
+    }
     if (v.data.x >= 12) {
-        if (f.state.x > 0.) {
+        let spark = v.data.x == 19 && v.data.z < 42. && f.motion.w > 0. && f.motion.w < 1.;
+        if (f.state.x > 0. || (f.lens.z > 0. && v.data.x != 12 && !spark)) {
             out.clip = vec4f(0, 0, 2, 1);
             return out;
         }
@@ -619,7 +632,8 @@ fn plankton(v: Surface, d: f32) -> vec4f {
     }
     if (k == 19) {
         let sparkle = exp(-90. * abs(v.uv.x * v.uv.y)) * max(0., 1. - r);
-        let alpha = (halo + sparkle) * (.35 + .62 * wave) * f.pulse.w;
+        let power = select(f.pulse.w, f.lens.w, f.lens.z > 0.);
+        let alpha = (halo + sparkle) * (.35 + .62 * wave) * power;
         return vec4f(5.2, 2.46, .74, min(1., alpha));
     }
     if (k == 17) {
@@ -839,7 +853,8 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let strength = select(1.1, 2.4, material == 4);
     let n = normalize(facing_normal(v, view) - detail.perturb * strength);
 
-    let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA || singer(id);
+    let hero = (id > 0 && id < 4) || id == TURTLE || id == HATCHLING || id == MANTA ||
+               singer(id) || id == LENS || (f.lens.z > 0. && (id == WHALE || id == FISH));
     let shadow = visibility(p,n);
     let light = max(0., dot(n,SUN));
     let rim = pow(1.-clamp(dot(n,view), 0., 1.), 3.);

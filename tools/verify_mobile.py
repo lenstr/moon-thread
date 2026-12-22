@@ -237,6 +237,43 @@ def ticks(page: Page, amount: int) -> None:
     )
 
 
+def check_lens(page: Page) -> None:
+    """Touch events must hit the same named answers even after rotating."""
+    x, y = center(page, "#lens")
+    rise_x, rise_y = center(page, "#rise")
+    expect(abs(x - rise_x) < 1 and 44 < rise_y - y < 85, "Lens moved away from arrows")
+    page.tap("#lens")
+    page.wait_for_selector("#touch", state="hidden")
+    page.wait_for_function("moonCheck.state().lens.phase === 'Asking'")
+    frozen = state(page)
+    lens = frozen["lens"]
+    answer = lens["choices"].index(lens["animal"])
+    wrong = (answer + 1) % 3
+    snapshot(page, "lens-portrait")
+    page.touchscreen.tap(69 + wrong * 126, 715)
+    page.wait_for_function("i => moonCheck.state().lens.missed[i]", arg=wrong)
+    resize(page, 844, 390)
+    snapshot(page, "lens-hint")
+    after = state(page)
+    expect(after["tick"] == frozen["tick"], "Dive advanced during the quiz")
+    expect(after["lens"]["choices"] == lens["choices"], "Rotation replaced the cards")
+    page.touchscreen.tap(186 + answer * 236, 335)
+    page.wait_for_function("moonCheck.state().lens.phase === 'Leaving'")
+    snapshot(page, "lens-farewell")
+    page.wait_for_selector("#touch")
+    expect(state(page)["lens"]["solved"] == 1, "The animal stayed after a correct tap")
+    check_bounds(page, "#touch button, #stick")
+    page.tap("#lens")
+    page.wait_for_function("moonCheck.state().lens.phase === 'Asking'")
+    resize(page, 320, 568)
+    snapshot(page, "lens-small")
+    page.touchscreen.tap(288, 32)
+    page.wait_for_selector("#touch")
+    expect(state(page)["lens"]["solved"] == 1, "Closing counted as a correct answer")
+    check_bounds(page, "#touch button, #stick")
+    resize(page, 390, 844)
+
+
 def check_gestures(page: Page) -> None:
     fingers = Fingers(page)
     page.touchscreen.tap(194, 86)
@@ -250,6 +287,7 @@ def check_gestures(page: Page) -> None:
     snapshot(page, "duet")
     page.wait_for_function("moonCheck.audio().starts[7] === 2")
     expect(state(page)["lights"] == 0, "A duet changed lighthouse progress")
+    check_lens(page)
     x, y = center(page, "#stick")
     up = center(page, "#rise")
     stick = x, y - 53

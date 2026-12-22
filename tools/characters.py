@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.15"
 # ///
-"""Build the three swimmers in local space (+Y up, -Z forward).
+"""Build the three swimmers and Lumi's magnifier in local space (+Y up, -Z forward).
 
 The surface parameter v runs along the moving part. Seam vertices carry both
 UV endpoints but share the same derivatives. No runtime tessellation is needed.
@@ -772,6 +772,43 @@ def sorceress() -> Mesh:
     return mesh
 
 
+def magnifier() -> Mesh:
+    """Local origin at the palm. The post pass magnifies the open aperture."""
+    m = Mesh()
+    jade = Paint(0x108593, 1)
+    turquoise = Paint(0x68F4DB, 3, glow=1.6)
+    center = (1.36, 0.0, 0.0)
+
+    def rim(t: float, radius: float, z: float) -> Vec:
+        angle = tau * t
+        return add(center, (radius * cos(angle), radius * sin(angle), z))
+
+    m.tube(line((-0.18, 0, 0), (0.65, 0, 0)), 0.052, GOLD, 5, 14)
+    m.tube(
+        line((-0.15, 0, 0), (0.398, 0, 0)),
+        lambda t: 0.057 + 0.011 * cos(t * tau),
+        jade,
+        18,
+        14,
+    )
+    for x in (-0.148, 0.362, 0.417, 0.54):
+        m.bead((x, 0, 0), (0.029, 0.076, 0.076), GOLD, 14)
+    m.bead((-0.195, 0, 0), 0.068, PEARL, 14)
+    m.bead((0.512, 0, 0), (0.114, 0.078, 0.078), ROSE, 14)
+    m.bead((0.512, 0, 0.068), 0.034, LIGHT, 10)
+    m.tube(lambda t: rim(t, 0.757, 0), 0.049, GOLD, 112, 12)
+    m.tube(lambda t: rim(t, 0.757, 0.042), 0.022, jade, 112, 8)
+    m.tube(lambda t: rim(t, 0.712, 0.018), 0.010, turquoise, 96, 6)
+    m.tube(lambda t: rim(t, 0.792, 0.029), 0.013, GOLD, 96, 6)
+    for i in range(24):
+        m.bead(rim(i / 24, 0.757, 0.062), 0.018 if i % 3 else 0.027, PEARL, 7)
+    for i in range(4):
+        m.bead(rim(i / 4 + 0.125, 0.757, 0.047), 0.061, GOLD, 11)
+        m.bead(rim(i / 4 + 0.125, 0.757, 0.082), 0.044, ROSE, 10)
+        m.bead(rim(i / 4 + 0.125, 0.757, 0.124), 0.016, GLINT, 7)
+    return m
+
+
 def baby_ray() -> Mesh:
     mesh = Mesh()
 
@@ -992,6 +1029,8 @@ def main() -> None:
         hero.write(stream, 150_000)
         baby_ray().write(stream, 10_000)
         moon_jelly().write(stream, 12_000)
+    with atomic_output(target.with_name("lens.mesh")) as stream:
+        magnifier().write(stream, 9_000)
 
 
 if __name__ == "__main__":

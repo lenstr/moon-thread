@@ -119,6 +119,9 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 			return false
 		}
 	}
+	if !place_file(b, "assets/lens.mesh", LENS) {
+		return false
+	}
 	for i in 0 ..< JELLIES {
 		place(b, jelly, JELLY_START + JELLIES - 1 - i)
 	}

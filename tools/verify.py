@@ -80,6 +80,45 @@ def check_stats(name: str, tick: int, *, atlas: bool = False) -> None:
                 raise RuntimeError("The live frame-time graph is empty")
 
 
+def check_lens() -> None:
+    """Compare the swimmers inside the glass, independently of the answer row."""
+    portraits: list[Image.Image] = []
+    for index, name in enumerate(("turtle", "ray", "whale", "jelly", "fish"), 1):
+        path = OUTPUT / f"lens-{name}.png"
+        state = run(
+            "--width=1216",
+            "--height=684",
+            f"--lens={index}",
+            "--frame=105",
+            f"--shot={path}",
+        )
+        if state["tick"] != 0:
+            raise RuntimeError(f"The dive advanced while looking at {name}")
+        with Image.open(path) as image:
+            subject = image.crop((624, 248, 810, 360)).convert("L")
+        for previous in portraits:
+            delta = ImageChops.difference(subject, previous)
+            if ImageStat.Stat(delta).mean[0] < 8:
+                raise RuntimeError(
+                    f"Indistinguishable swimmer inside the lens at {name}"
+                )
+        portraits.append(subject)
+    resumed = OUTPUT / "lens-resumed.png"
+    state = run(
+        "--width=1216",
+        "--height=684",
+        "--lens=1",
+        "--frame=397",
+        "--no-hud",
+        f"--shot={resumed}",
+    )
+    if (
+        state["tick"] != 6
+        or resumed.read_bytes() != (OUTPUT / "awakening.png").read_bytes()
+    ):
+        raise RuntimeError("The farewell changed the original dive")
+
+
 def check_sound() -> None:
     for source in json.loads(Path("assets/audio/production.json").read_text()):
         path = Path("assets/audio") / source["file"]
@@ -121,6 +160,7 @@ def main() -> None:
         ):
             raise RuntimeError(f"Unexpected state at {name}: {state}")
         report[name] = state
+    check_lens()
     for name, tick, lights in (
         ("spiral", 1290, 0),
         ("chimes", 2750, 1),

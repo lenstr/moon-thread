@@ -13,6 +13,12 @@ Motion :: struct {
 
 sample_motion :: proc(m: ^Motion, g: ^Game, fraction: f32) -> (view: ^Game, offset: f32) {
 	a := &m.previous
+	if g.lens.phase != .Closed {
+		if m.valid && a.lens.ticks + 1 == g.lens.ticks && fraction < 1 {
+			return g, fraction - 1
+		}
+		return g, 0
+	}
 	if !m.valid || a.tick + 1 != g.tick || g.map_open || fraction >= 1 {
 		return g, 0
 	}

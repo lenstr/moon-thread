@@ -19,6 +19,7 @@ UI_Action :: enum {
 	None, Atlas, Pause, Magic, Dash, Ride, Colour, Clear, Dismiss, Previous, Next, Travel,
 	Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon,
 	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
+	Lens, Answer_1, Answer_2, Answer_3,
 }
 
 Viewport :: struct {
@@ -174,6 +175,9 @@ instruments :: proc(s: ^Screen, g: ^Game, frame: ^Frame) {
 		gpu.picture(p, .Bolt, x, py, 15 if compact else 21, ink)
 	}
 	round_button(s, .Pause, .Pause, right, y, side)
+	if !s.touch {
+		draw_lens_button(s, right, s.bottom - margin - side * .5, side)
+	}
 }
 
 caption_action :: proc(key: string) -> (UI_Action, gpu.Icon) {
@@ -236,6 +240,9 @@ draw_prompt :: proc(s: ^Screen, id: int) {
 		leading += 24
 	}
 	maximum := min(790, s.right - s.left - 28)
+	if !s.touch {
+		maximum = min(maximum, s.right - s.left - (124 if compact else 184))
+	}
 	if s.touch && s.bottom - s.top < 470 {
 		maximum = min(maximum, max(250, s.right - s.left - 284))
 	}
@@ -292,6 +299,8 @@ draw_interface :: proc(s: ^Screen, r: ^gpu.Renderer, g: ^Game, f: ^Frame, opt: O
 	begin_screen(s, r, opt.viewport)
 	if opt.menu.page != .Dive {
 		draw_menu(s, r, opt)
+	} else if g.lens.phase != .Closed {
+		draw_question(s, &g.lens)
 	} else if g.map_open {
 		draw_atlas(s, g)
 	} else if opt.hud && opt.debug == 0 {
@@ -312,6 +321,15 @@ interface_click :: proc(
 interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: bool, action: Host_Action) {
 	g := &session.game
 	target := screen_hit(s, at)
+	if g.lens.phase != .Closed {
+		#partial switch target {
+		case .Dismiss:
+			toggle_lens(session)
+		case .Answer_1, .Answer_2, .Answer_3:
+			guess_animal(g, int(target) - int(UI_Action.Answer_1))
+		}
+		return true, .None
+	}
 	if g.map_open {
 		#partial switch target {
 		case .Previous:
@@ -335,6 +353,8 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 		return true, .None
 	}
 	#partial switch target {
+	case .Lens:
+		return true, press_key(session, .L, false, false)
 	case .Atlas:
 		return true, press_key(session, .TAB, false, false)
 	case .Pause:

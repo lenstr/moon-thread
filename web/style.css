@@ -65,7 +65,7 @@ body {
     cursor: grabbing;
 }
 
-#ocean.atlas {
+#ocean.atlas, #ocean.lens {
     cursor: default;
 }
 

@@ -29,6 +29,8 @@ model_range :: proc(model: int) -> (name: string, copies, step: int) {
 		return "manta", 1, 0
 	case SINGER_START ..< SINGER_START + SINGERS:
 		return "mermaids", 1, 0
+	case LENS:
+		return "lens", 1, 0
 	case JELLY_START ..< JELLY_START + JELLIES:
 		return "jelly", JELLIES, -1
 	case RAY:

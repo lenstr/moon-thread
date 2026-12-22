@@ -112,6 +112,26 @@
     color: var(--mint);
 }
 
+#touch #lens {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    right: 0;
+    background: radial-gradient(circle at 38% 24%, #1b7a99, #07325ae8 73%);
+    border-color: var(--gold);
+}
+
+#lens svg {
+    width: 65%;
+    height: 65%;
+}
+
+@media (max-height: 300px) {
+    #touch #lens {
+        bottom: 0;
+        right: calc(100% + 12px);
+    }
+}
+
 #skills {
     left: calc(var(--left) + var(--edge));
     bottom: calc(var(--bottom) + var(--foot) + var(--stick) + 20px);

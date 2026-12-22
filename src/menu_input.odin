@@ -141,7 +141,7 @@ window_input :: proc(
 			if action := screen_hit(screen, point); action != .None {
 				m.focus = action
 			}
-		} else if grab^ && !s.game.map_open {
+		} else if grab^ && !s.game.map_open && s.game.lens.phase == .Closed {
 			s.input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * .004
 		}
 	case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
@@ -156,7 +156,7 @@ window_input :: proc(
 			return action
 		}
 	case .MOUSE_WHEEL:
-		if m.page == .Dive && !s.game.map_open {
+		if m.page == .Dive && !s.game.map_open && s.game.lens.phase == .Closed {
 			s.input.zoom += event.wheel.y * .28
 		}
 	case .KEY_DOWN:
@@ -166,6 +166,9 @@ window_input :: proc(
 			alt := keys[Key.LALT] || keys[Key.RALT]
 			if m.page != .Dive {
 				return menu_key(s, event.key.scancode, shift, alt)
+			}
+			if event.key.scancode == .L {
+				grab^ = false
 			}
 			return press_key(s, event.key.scancode, shift, alt)
 		}

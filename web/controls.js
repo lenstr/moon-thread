@@ -6,6 +6,12 @@ const keyNames = {
     NumpadEnter: "RETURN",
     ShiftLeft: "LSHIFT",
     ShiftRight: "RSHIFT",
+    Digit1: "_1",
+    Digit2: "_2",
+    Digit3: "_3",
+    Numpad1: "_1",
+    Numpad2: "_2",
+    Numpad3: "_3",
 };
 
 function keyName(code) {
@@ -61,6 +67,9 @@ export function connectControls(game, canvas, playing, command, redraw) {
 
     function update() {
         const flags = readFlags();
+        if (flags.Lens && camera.length) {
+            releaseCamera();
+        }
         touch.update(flags);
         return flags;
     }

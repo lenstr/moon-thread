@@ -11,7 +11,7 @@ Options :: struct {
 	width, height: u32,
 	viewport: Viewport,
 	menu: Menu,
-	frame, bench, debug: int,
+	frame, bench, debug, lens: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
 	inspect, deep, wander, show_map, trace, stats: bool,
@@ -116,7 +116,7 @@ step :: proc(g: ^Game, input: Input, replay: bool, metrics: ^Performance = nil) 
 	if metrics != nil {
 		start = thread_ns()
 	}
-	tick(g, pilot(g) if replay else input)
+	tick(g, pilot(g) if replay && g.lens.phase == .Closed else input)
 	if metrics != nil {
 		metrics.step_ns += thread_ns() - start
 	}

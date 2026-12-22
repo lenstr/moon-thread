@@ -60,6 +60,7 @@ Game :: struct {
 	voice_tick:  int,
 	repeat_tick: int,
 	duet:        Duet,
+	lens:        Lens,
 	events:      Events,
 	school:      School,
 }
@@ -156,6 +157,10 @@ constrain :: proc(g: ^Game) {
 }
 
 tick :: proc(g: ^Game, input: Input) {
+	if g.lens.phase != .Closed {
+		tick_lens(g)
+		return
+	}
 	g.tick += 1
 	defer swim_school(g)
 	g.yaw += input.look.x

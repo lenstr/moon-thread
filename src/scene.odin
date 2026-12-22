@@ -14,7 +14,8 @@ TURTLE :: LEVIATHAN + 1
 HATCHLING :: TURTLE + 1
 MANTA :: HATCHLING + 1
 SINGER_START :: MANTA + 1
-OBJECTS :: SINGER_START + SINGERS
+LENS :: SINGER_START + SINGERS
+OBJECTS :: LENS + 1
 MARKS :: PEARLS + GATE_COUNT + 2 * NOTES + 3
 FISH_ID :: OBJECTS
 
@@ -40,6 +41,7 @@ Frame :: struct {
 	secrets, echo, gifts, harp, accents: V4,
 	map_icons: V4,
 	duet: V4,
+	lens: V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -71,6 +73,12 @@ make_camera :: proc(f: ^Frame, eye, target: V3, width, height: u32, fov: f32, ti
 populate_frame :: proc(
 	f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: bool, offset: f32 = 0, mobile := false,
 ) {
+	if g.lens.phase != .Closed {
+		lens_frame(f, g, width, height, offset, mobile)
+		return
+	}
+	f.lens = {}
+	f.model[LENS] = {}
 	t := (f32(g.tick) + offset) * TICK
 	waking := g.phase == .Waking || g.phase == .Answer
 	sway := 0.048 * math.sin(t * 1.65)

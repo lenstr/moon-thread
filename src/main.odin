@@ -72,12 +72,17 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 				return
 			}
 			opt.shot = strings.clone_to_cstring(value, context.temp_allocator)
-		case "--width", "--height", "--frame", "--window-frames", "--record", "--bench", "--debug":
+		case "--width", "--height", "--frame", "--window-frames", "--record", "--bench", "--debug", "--lens":
 			n, ok := strconv.parse_int(value, 10)
 			if !ok || n < 0 || n > 100000 {
 				return
 			}
 			switch key {
+			case "--lens":
+				if n < 1 || n > len(Animal) {
+					return
+				}
+				opt.lens = n
 			case "--record":
 				opt.record = n
 			case "--window-frames":
@@ -100,6 +105,9 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	if opt.wander && opt.deep {
 		return
 	}
+	if opt.lens > 0 && (!opt.headless || opt.show_map || opt.deep || opt.wander || opt.menu.page != .Dive) {
+		return
+	}
 	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil || opt.stats) {
 		return
 	}
@@ -108,6 +116,31 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	}
 	valid = opt.width >= 256 && opt.height >= 144 && opt.width <= 7680 && opt.height <= 4320 && opt.debug <= 4
 	return
+}
+
+capture_dive :: proc(opt: Options) -> Game {
+	g := wakeup()
+	g.demo.deep = opt.deep
+	g.demo.wander = opt.wander
+	if opt.lens != 0 {
+		begin_question(&g, Animal(opt.lens - 1))
+	}
+	return g
+}
+
+// In a recorded lens round, try one distractor, then the correct card.
+// Interactive dives never receive a scripted answer.
+capture_step :: proc(g: ^Game, replay: bool, metrics: ^Performance = nil) {
+	if replay && g.lens.phase == .Asking && (g.lens.ticks == 144 || g.lens.ticks == 240) {
+		choose_correct := g.lens.ticks == 240
+		for animal, i in g.lens.choices {
+			if (animal == g.lens.animal) == choose_correct {
+				guess_animal(g, i)
+				break
+			}
+		}
+	}
+	step(g, {}, replay, metrics)
 }
 
 // Export the same fixed-step simulation and mixer without a sound device.
@@ -123,12 +156,10 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		return false
 	}
 	defer os.close(file)
-	g := wakeup()
-	g.demo.deep = opt.deep
-	g.demo.wander = opt.wander
+	g := capture_dive(opt)
 	SAMPLES :: 44100 / 60
 	for i in 0 ..< opt.frame + opt.record {
-		step(&g, {}, opt.replay)
+		capture_step(&g, opt.replay)
 		play_events(&m, g.events)
 		g.events = {}
 		mix_samples(&m, SAMPLES)
@@ -145,9 +176,7 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 }
 
 offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
-	g := wakeup()
-	g.demo.deep = opt.deep
-	g.demo.wander = opt.wander
+	g := capture_dive(opt)
 	metrics := &scratch.metrics if opt.stats else nil
 	// A diagnostic still uses a real run-up ending at the requested tick.
 	// At the beginning of a dive, fill the missing history at tick zero.
@@ -160,11 +189,11 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	for i in 0 ..< opt.frame {
 		leg, old := g.demo.leg, g.book
 		measure := opt.frame - i <= history
-		step(&g, {}, opt.replay, metrics if measure else nil)
+		capture_step(&g, opt.replay, metrics if measure else nil)
 		if measure && i + 1 < opt.frame && !render(r, &g, opt, scratch) {
 			return false
 		}
-		if opt.trace && (g.tick % 600 == 0 || leg != g.demo.leg || g.book != old) {
+		if opt.trace && g.lens.phase == .Closed && (g.tick % 600 == 0 || leg != g.demo.leg || g.book != old) {
 			fmt.eprintf(
 				"%d leg %d (%5.1f, %5.1f, %5.1f) %v lights %d pearls %d\n",
 				g.tick, g.demo.leg, g.player.x, g.player.y, g.player.z, g.phase, lights(&g), tally(g.pearls[:]),
@@ -194,7 +223,7 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		has_times = gpu.profile_next_frame(r)
 		start := sdl.GetTicksNS()
 		for _ in 0 ..< opt.bench {
-			step(&g, {}, opt.replay, metrics)
+			capture_step(&g, opt.replay, metrics)
 			if !render(r, &g, opt, scratch) {
 				return false
 			}
@@ -459,7 +488,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
-		fmt.eprintln("  [--title|--pause|--guide|--routes]")
+		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..5]")
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}

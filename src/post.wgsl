@@ -196,7 +196,14 @@ fn water_scattering(p: vec2f, depth: f32, jitter: f32, size: vec2f) -> f32 {
 fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let size = vec2f(textureDimensions(hdr));
     let pixel = 1./size;
-    let uv = pixel*p.xy;
+    var uv = pixel*p.xy;
+    var glass = vec2f(2.);
+    if (f.lens.z > 0.) {
+        glass = (uv - f.lens.xy) * vec2f(size.x / size.y, 1.) / f.lens.z;
+        // Return to the unwarped image exactly at the inner gold rim.
+        let zoom = .22 * (1. - smoothstep(.49, 1., length(glass)));
+        uv = mix(uv, f.lens.xy, zoom);
+    }
     let center = textureSampleLevel(hdr,linear_filter,uv,0).rgb;
     let depth = view_depth(uv);
     if (f.state.x == 4) {
@@ -210,7 +217,10 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
     // Focus on the companion and the witch in the grotto. The lens opens
     // out smoothly as the camera moves into the valley.
     let focus = distance(f.hero.xyz, f.eye_time.xyz);
-    let coc = clamp(abs(1. - focus/depth) - .18, 0., 1.);
+    // A translucent bell has no depth of its own. Inside the lens keep
+    // the animal sharp even when the depth sample belongs to the far reef.
+    let sharp = f.lens.z > 0. && dot(glass, glass) < 1.;
+    let coc = select(clamp(abs(1. - focus/depth) - .18, 0., 1.), 0., sharp);
     let aperture = mix(.0054, .00093, f.linked.w) * size.y;
     let in_world = smoothstep(.061, .12, uv.y) * (1. - smoothstep(.775, .845, uv.y));
     let caption_weight = select(1., in_world * (1. - f.atlas.x), f.state.z > 0.);
@@ -234,7 +244,17 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
     }
     let glow = textureSampleLevel(bloom,linear_filter,uv,0).rgb;
     let vignette = 1. - .43*smoothstep(.43,1.43,length(ndc));
-    let hdr_color = mix((albedo + glow*.28 + haze) * vignette, center, f.atlas.x);
+    var hdr_color = mix((albedo + glow*.28 + haze) * vignette, center, f.atlas.x);
+    if (f.lens.z > 0.) {
+        let r = length(glass);
+        let inside = 1. - smoothstep(.976, 1., r);
+        let far = smoothstep(7.5, 16., depth);
+        hdr_color *= 1. - far * mix(.58, .26, inside);
+        let arc = exp(-squared((r - .865) * 54.)) * smoothstep(.93, 1.37, -glass.x - glass.y + .18);
+        let glint = exp(-squared((r - .933) * 84.)) * smoothstep(.91, 1.30, glass.x + glass.y);
+        let edge = mix(vec3f(.09, .61, .85), vec3f(.21, 1.2, .62), f.lens.w);
+        hdr_color += inside * (edge * pow(min(1., r), 7.) + vec3f(1.63, 2.1, 2.22) * (arc + .61 * glint));
+    }
     var color = radiance(hdr_color * .71);
     color = mix(vec3f(dot(color,vec3f(.2126,.7152,.0722))),color,1.065);
     return vec4f(pow(max(color,vec3f(.0)),vec3f(.45455)) + (jitter-.5)/255.,1.);

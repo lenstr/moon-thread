@@ -7,13 +7,13 @@ import la "core:math/linalg"
 // Send the enum names once so the JS host never relies on their ordinals.
 Key :: enum {
 	TAB, ESCAPE, UP, LEFT, DOWN, RIGHT, W, A, S, D, RETURN, E, X,
-	SPACE, C, LSHIFT, RSHIFT, Q, T, V, R, F, H, M, F1, F2, F3, F4, P,
+	SPACE, C, LSHIFT, RSHIFT, Q, T, V, R, F, H, M, F1, F2, F3, F4, P, L, _1, _2, _3,
 }
 
 // Publish the order once. Only the bit mask crosses the Wasm boundary
 // on subsequent frames, including when a new ability becomes available.
 Interface_Flag :: enum {
-	Atlas, Hud, Replay, Ride, Riding, Yarn,
+	Atlas, Hud, Replay, Ride, Riding, Yarn, Lens,
 }
 
 @(export)
@@ -23,6 +23,9 @@ moon_flags :: proc "c" () -> u32 {
 	flags: bit_set[Interface_Flag; u32]
 	if g.map_open {
 		flags += {.Atlas}
+	}
+	if g.lens.phase != .Closed {
+		flags += {.Lens}
 	}
 	if web.options.hud && web.options.debug == 0 {
 		flags += {.Hud}
@@ -93,7 +96,7 @@ moon_press :: proc "c" (code: int, shift, alt: bool) -> int {
 
 @(export)
 moon_touch :: proc "c" (x, z, lift: f32, fast: bool) {
-	if !web.game.map_open {
+	if !web.game.map_open && web.game.lens.phase == .Closed {
 		web.touch = {move = {x, lift, z}, fast = fast}
 	}
 }
@@ -110,7 +113,7 @@ moon_viewport :: proc "c" (width, height, top, right, bottom, left: f32, touch: 
 
 @(export)
 moon_look :: proc "c" (dx, dy, zoom: f32) {
-	if !web.game.map_open {
+	if !web.game.map_open && web.game.lens.phase == .Closed {
 		web.input.look += [2]f32{-dx, dy} * .004
 		web.input.zoom += zoom
 	}

@@ -294,9 +294,12 @@ function frame(time) {
             capture = false;
             savePicture();
         }
-        const atlas = controls.update().Atlas;
+        const { Atlas: atlas, Lens: lens } = controls.update();
         if (canvas.classList.contains("atlas") !== atlas) {
             canvas.classList.toggle("atlas", atlas);
+        }
+        if (canvas.classList.contains("lens") !== lens) {
+            canvas.classList.toggle("lens", lens);
         }
         lastFrame = atlas ? 0 : time;
         if (atlas) {

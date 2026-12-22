@@ -99,7 +99,10 @@ def illustrations(atlas: Atlas) -> None:
 
 def controls(atlas: Atlas) -> None:
     source = (UI / "symbols.svg").read_text()
-    for i, symbol in enumerate(ElementTree.fromstring(source)):
+    symbols = ElementTree.fromstring(source)
+    if len(symbols) > 36:
+        raise ValueError("The 6 × 6 control grid in the shared atlas is full")
+    for i, symbol in enumerate(symbols):
         name = symbol.attrib["id"]
         svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"
             viewBox="0 0 24 24" fill="none" color="white" stroke="white"

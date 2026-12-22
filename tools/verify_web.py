@@ -129,6 +129,42 @@ def hold(page: Page, key: str, ticks: int) -> None:
     page.keyboard.up(key)
 
 
+def check_lens(page: Page) -> None:
+    """Open with the mouse, correct a mistake, then cancel a second round."""
+    initial = page.evaluate("moonCheck.audio().starts")
+    page.mouse.click(WIDTH - 50, HEIGHT - 50)
+    page.wait_for_function("moonCheck.state().lens.phase === 'Asking'")
+    frozen = state(page)
+    lens = frozen["lens"]
+    expect(len(set(lens["choices"])) == 3, "Duplicate animal cards")
+    answer = lens["choices"].index(lens["animal"])
+    wrong = (answer + 1) % 3
+    page.screenshot(path=OUTPUT / "lens.png")
+    page.keyboard.press(str(wrong + 1))
+    page.wait_for_function("i => moonCheck.state().lens.missed[i]", arg=wrong)
+    page.keyboard.press(str(wrong + 1))
+    page.keyboard.press("ArrowLeft")
+    page.mouse.wheel(0, -180)
+    frames(page, 5)
+    retry = state(page)
+    expect(retry["lens"]["focus"] == answer, "Wrong keyboard focus after a hint")
+    for field in ("tick", "position", "yaw", "pitch", "zoom", "pearls", "phase"):
+        expect(frozen[field] == retry[field], f"Lens changed {field}")
+    page.keyboard.press("Enter")
+    page.wait_for_function("moonCheck.state().lens.phase === 'Leaving'")
+    page.wait_for_function("moonCheck.state().lens.phase === 'Closed'")
+    expect(state(page)["lens"]["solved"] == 1, "The animal did not swim away")
+    after = page.evaluate("moonCheck.audio().starts")
+    for index, count in ((3, 2), (8, 1), (9, 1), (10, 1), (11, 1)):
+        expect(after[index] - initial[index] == count, f"Wrong lens sound {index}")
+    page.keyboard.press("l")
+    page.wait_for_function("moonCheck.state().lens.phase === 'Asking'")
+    expect(state(page)["lens"]["animal"] != lens["animal"], "Repeated encounter")
+    page.keyboard.press("Escape")
+    expect(state(page)["lens"]["phase"] == "Closed", "Escape did not put the lens away")
+    expect(page.is_hidden("#menu"), "Closing the lens opened the pause screen")
+
+
 def check_controls(page: Page) -> None:
     keyboard = page.keyboard
     page.screenshot(path=OUTPUT / "title.png")
@@ -158,6 +194,7 @@ def check_controls(page: Page) -> None:
         page.evaluate("moonCheck.audio().starts.slice(7)") == [2, 0, 2, 3, 1],
         "Missing or repeated note in the mermaids' duet",
     )
+    check_lens(page)
     keyboard.press("m")
     page.wait_for_function("moonCheck.audio().muted && moonCheck.audio().rms < 0.00001")
     keyboard.press("m")
@@ -573,6 +610,7 @@ def check_recovery(page: Page) -> None:
         "pin",
         "pearls",
         "map_open",
+        "lens",
         "stats",
     ):
         expect(after[field] == before[field], f"Device loss reset {field}")
@@ -622,6 +660,11 @@ def check_device_loss(browser: Browser, url: str) -> None:
     }""")
     check_recovery(page)
     page.wait_for_function("moonCheck.state().gpu_samples > 0 || !moonCheck.timestamps")
+    page.keyboard.press("l")
+    page.wait_for_function("moonCheck.state().lens.phase === 'Asking'")
+    lens = state(page)["lens"]
+    wrong = (lens["choices"].index(lens["animal"]) + 1) % 3
+    page.keyboard.press(str(wrong + 1))
     page.evaluate("dropDevice()")
     page.wait_for_function(
         "deviceCount > 2 || !document.querySelector('#problem').hidden"
@@ -641,6 +684,14 @@ def check_device_loss(browser: Browser, url: str) -> None:
     wait_for_assets(page, restoring=True)
     expect(page.evaluate("deviceCount === 4"), "Manual recovery failed")
     expect(state(page)["tick"] == tick, "Manual recovery changed the game")
+    recovered = state(page)["lens"]
+    expect(
+        recovered["choices"] == lens["choices"] and recovered["missed"][wrong],
+        "Manual recovery lost the question or the hint",
+    )
+    page.click("#play")
+    page.keyboard.press("Escape")
+    page.wait_for_function("tick => moonCheck.state().tick > tick", arg=tick)
     page.close()
 
 
