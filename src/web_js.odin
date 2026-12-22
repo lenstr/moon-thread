@@ -70,7 +70,7 @@ moon_title :: proc "c" (width, height: u32) -> bool {
 	if (r.width != width || r.height != height) && !gpu.set_size(r, width, height) {
 		return false
 	}
-	opt := Options{menu = {from_title = true}}
+	opt := Options{menu = {from_title = true}, viewport = web.options.viewport}
 	return render(r, &web.game, opt, &web.scratch)
 }
 

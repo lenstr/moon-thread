@@ -30,6 +30,15 @@ sample_motion :: proc(m: ^Motion, g: ^Game, fraction: f32) -> (view: ^Game, offs
 	b^ = g^
 	b.player = math.lerp(a.player, g.player, fraction)
 	b.velocity = math.lerp(a.velocity, g.velocity, fraction)
+	phase := g.stroke.phase
+	if phase < a.stroke.phase {
+		phase += 2 * math.PI
+	}
+	b.stroke = {
+		strength = math.lerp(a.stroke.strength, g.stroke.strength, fraction),
+		phase = math.lerp(a.stroke.phase, phase, fraction),
+		pitch = math.lerp(a.stroke.pitch, g.stroke.pitch, fraction),
+	}
 	b.heading = math.lerp(a.heading, g.heading, fraction)
 	b.yaw = math.lerp(a.yaw, g.yaw, fraction)
 	b.pitch = math.lerp(a.pitch, g.pitch, fraction)

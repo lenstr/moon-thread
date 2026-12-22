@@ -46,6 +46,7 @@ Game :: struct {
 	phase:       Phase,
 	player:      V3,
 	velocity:    V3,
+	stroke:      Stroke,
 	heading:     f32,
 	yaw, pitch:  f32,
 	radius:      f32,
@@ -214,6 +215,7 @@ tick :: proc(g: ^Game, input: Input) {
 	}
 	explore(g)
 	update_mermaids(g)
+	advance_stroke(g)
 	if la.length(move.xz) > 0.05 || (g.phase == .Swim && g.tick - g.swim_tick < 96) {
 		goal: f32 = math.atan2(-move.x, -move.z) if la.length(move.xz) > 0.05 else 0
 		d := goal - g.heading

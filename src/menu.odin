@@ -26,19 +26,28 @@ title_pose :: proc() -> Game {
 
 title_camera :: proc(opt: ^Options, width, height: u32) {
 	aspect := min(2.4, f32(width) / f32(height))
+	// Match the space occupied by the buttons in CSS pixels even when
+	// adaptive resolution has changed the size of the drawing buffer.
+	h := opt.viewport.height if opt.viewport.touch else f32(height)
+	short := ease((520 - h) / 200)
 	opt.inspect = true
 	opt.hud = false
 	opt.debug = 0
-	opt.eye = {.65, 1.52, 2.38}
-	opt.target = {-.42, 1.42, 0}
+	opt.eye = {.65, 1.81, 2.38}
+	opt.target = {-.42, 1.67, 0}
 	if aspect < 1.12 {
-		opt.eye.z = 3.9
-		opt.target.y = .56
+		// Leave room for both flukes on the left and the logo below.
+		compact := ease((aspect - .45) / .16)
+		opt.eye.z = max(4.66 + .42 * compact + .35 * ease((665 - h) / 100), 1.97 / aspect)
+		opt.target.x = -.52
+		opt.target.y = 1.72 - opt.eye.z * (.177 + .024 * compact)
 		return
 	}
 	// Keep Lumi to the right of the title across landscape aspect ratios.
+	opt.eye.z += .45 * max(0, 2.12 - aspect) + .47 * short
+	opt.target.y += .14 * short
 	bearing := math.atan2(opt.eye.x - opt.target.x, opt.eye.z)
-	offset := math.atan(.465 * aspect * math.tan(f32(.45)))
+	offset := math.atan((.465 + .032 * short) * aspect * math.tan(f32(.45)))
 	opt.target.x = opt.eye.x - opt.eye.z * math.tan(bearing + offset)
 }
 

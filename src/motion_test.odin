@@ -37,14 +37,17 @@ motion_handles_phase_wrap_school_recycling_and_passages :: proc(t: ^testing.T) {
 	g := wakeup()
 	g.tick = 19
 	g.school.phase[0] = 2 * math.PI - .1
+	g.stroke.phase = 2 * math.PI - .07
 	m := Motion{previous = g, valid = true}
 	g.tick += 1
 	g.school.phase[0] = .1
+	g.stroke.phase = .07
 	recycled :: LAGOON_SCHOOLS * SCHOOL_SIZE
 	g.school.tile[LAGOON_SCHOOLS].x += 39
 	g.school.position[recycled].x += 39
 	view, offset := sample_motion(&m, &g, .5)
 	testing.expect(t, abs(view.school.phase[0] - 2 * math.PI) < 1e-5)
+	testing.expect(t, abs(view.stroke.phase - 2 * math.PI) < 1e-5)
 	testing.expect(t, view.school.position[recycled] == g.school.position[recycled])
 	g.map_open = true
 	view, offset = sample_motion(&m, &g, .5)

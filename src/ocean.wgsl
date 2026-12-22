@@ -1,3 +1,9 @@
+struct TailRing {
+    center: vec4f,
+    across: vec4f,
+    depth: vec4f,
+}
+
 struct Frame {
     world_clip: mat4x4f,
     eye_time: vec4f,
@@ -28,6 +34,7 @@ struct Frame {
     map_icons: vec4f,
     duet: vec4f,
     lens: vec4f,
+    tail: array<TailRing, 13>,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -98,6 +105,27 @@ fn rotate_plane(angle: f32) -> mat2x2f {
     let c = cos(angle);
     let s = sin(angle);
     return mat2x2f(vec2f(c, s), vec2f(-s, c));
+}
+
+fn lumi_tail(v: Vertex) -> bool {
+    return v.data.w == 1. && v.data.y == -2.;
+}
+
+// Match the 10 cm rings from pose_tail. Scales, piping and pearls all
+// follow the same cross-section, including in the shadow pass.
+fn tail_skin(v: Vertex) -> Vertex {
+    let along = clamp(-v.p.y * 10., 0., 12.);
+    let i = min(u32(along), 11u);
+    let t = along - f32(i);
+    let a = f.tail[i];
+    let b = f.tail[i + 1u];
+    let center = mix(a.center.xyz, b.center.xyz, t);
+    let across = mix(a.across.xyz, b.across.xyz, t);
+    let depth = mix(a.depth.xyz, b.depth.xyz, t);
+    let p = center + v.p.x * across + v.p.z * depth;
+    let n = mat3x3f(across, cross(depth, across), depth) * v.n;
+    let model = f.model[1];
+    return Vertex((model * vec4f(p, 1)).xyz, (model * vec4f(n, 0)).xyz, v.uv, v.tint, v.data);
 }
 
 // Keep eyes and sleeves together, including the highlights and bracelets.
@@ -258,7 +286,7 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         p += spread * vec3f(delta.x, -.33, delta.z) * (.26 + .67 * weight);
         return pose.xyz + p * (pose.w * fade);
     }
-    if (id == 1 && weight < 0) {
+    if (id == 1 && weight == -1.) {
         let q = (abs(p.x) - .138) / .06;
         p.y = mix(p.y, .061 + (p.y - .061) * .06 + .009 * q * q, blink(t));
     }
@@ -308,9 +336,6 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         }
     }
     if (id == 1) {
-        let kick = smoothstep(.5, 3.2, f.state.w) * (1. - f.gifts.y);
-        let leg = smoothstep(.54, .77, -p.y) * (1. - smoothstep(.21, .29, p.z));
-        p.z += sign(p.x) * leg * kick * .094 * sin(7.7*t);
         p.x += .048 * sin(t * 2.46) * smoothstep(.48, .85, p.y);
         let hem = smoothstep(.41, .615, -p.y) * (1. - smoothstep(.625, .67, -p.y));
         p.y += .012 * hem * sin(t * 4.1 + p.x * 11. + p.z * 8.);
@@ -326,6 +351,9 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
 fn vs_shadow(v: Vertex, @builtin(instance_index) index: u32) -> @builtin(position) vec4f {
     if (v.data.x >= 11 || (v.data.w == LENS && f.lens.z == 0.)) {
         return vec4f(0, 0, 2, 1);
+    }
+    if (lumi_tail(v)) {
+        return f.light_clip * vec4f(tail_skin(v).p, 1);
     }
     if (singer(v.data.w)) {
         return f.light_clip * vec4f(mermaid_skin(v).p, 1);
@@ -562,6 +590,14 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
             return out;
         }
         out.p = sprite(v);
+    } else if (v.data.w >= 1. && v.data.w <= 2. && distance(f.hero.xyz, f.eye_time.xyz) < .96) {
+        // Hide the swimmer when a wall moves the camera inside her hat.
+        out.clip = vec4f(0, 0, 2, 1);
+        return out;
+    } else if (lumi_tail(v)) {
+        let animated = tail_skin(v);
+        out.p = animated.p;
+        out.n = animated.n;
     } else if (wild_animal(v.data.w)) {
         let center = garden.wildlife[u32(v.data.w - FIRST_WILD)][3];
         if (center.w == 0. || distance(center.xyz, f.eye_time.xyz) < .57) {
@@ -583,11 +619,6 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
         out.n = animated.n;
     } else {
         if (v.data.w == MANTA && f.gifts.y > 0. && distance(f.hero.xyz, f.eye_time.xyz) < 1.65) {
-            out.clip = vec4f(0, 0, 2, 1);
-            return out;
-        }
-        // Hide the swimmer when a wall moves the camera inside her hat.
-        if (v.data.w >= 1. && v.data.w <= 2. && distance(f.hero.xyz, f.eye_time.xyz) < .96) {
             out.clip = vec4f(0, 0, 2, 1);
             return out;
         }
@@ -1049,9 +1080,13 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     if (wild_animal(id) && v.data.y > 5.5) {
         let eyelid = smoothstep(.50, .92, blink(t + .613 * id));
         lit = mix(lit, vec3f(.047, .014, .06), eyelid);
-    } else if (id == 1 && v.data.y < 0.) {
+    } else if (id == 1 && v.data.y == -1.) {
         let eyelid = smoothstep(.50, .92, blink(t));
         lit = mix(lit, vec3f(.06, .018, .05), eyelid);
+    } else if (id == 1 && v.data.y == -2. && material == 7) {
+        // The skirt shades most of the tail. Let its nacre catch light
+        // from the water below, especially on the lips of the scales.
+        lit += albedo * (.32 + .26 * rim);
     }
     return finish_material(p, view, dist, n, albedo, lit, alpha, hero);
 }

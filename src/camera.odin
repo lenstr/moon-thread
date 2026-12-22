@@ -105,8 +105,8 @@ follow_camera :: proc(
 	// the extra space as the normal swimming camera pulls back.
 	intro := ease((.77 - f32(width) / f32(height)) / .34) * (1 - swim)
 	distance := min(g.radius * scale * (1 + narrow * .27 + intro * .36), 13.5)
-	lateral := (.50 + swim * .68) * (1 - .85 * narrow)
-	offset := side * lateral + V3{0, .04 + .95 * swim, 0}
+	lateral := (.26 + swim * .92) * (1 - .85 * narrow)
+	offset := side * lateral + V3{0, .21 + .78 * swim, 0}
 	shoulder := min(1, distance / 4.8 + (1 - swim) * .32)
 	aim := line_of_sight(g.player, g.player + shoulder * offset, .19)
 	facing := math.cos(g.pitch) * back + V3{0, math.sin(g.pitch), 0}

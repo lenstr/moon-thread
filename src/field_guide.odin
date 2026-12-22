@@ -62,7 +62,7 @@ animal_position :: proc(g: ^Game, id: Animal) -> V3 {
 		return ray_position(g.player, {c, 0, -s}, {s, 0, c}, swim, t)
 	case .Manta:
 		if g.mount > 0 {
-			return g.player - V3{0, 1.11, 0}
+			return g.player - V3{0, SADDLE_HEIGHT, 0}
 		}
 		return chart.manta + V3{0, .21 * math.cos(1.46 * t), 0}
 	case .Jellyfish:

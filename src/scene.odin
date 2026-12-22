@@ -13,6 +13,7 @@ LEVIATHAN :: WHALE + 1
 TURTLE :: LEVIATHAN + 1
 HATCHLING :: TURTLE + 1
 MANTA :: HATCHLING + 1
+SADDLE_HEIGHT :: 1.39
 SINGER_START :: MANTA + 1
 LENS :: SINGER_START + SINGERS
 OBJECTS :: LENS + 1
@@ -42,6 +43,7 @@ Frame :: struct {
 	map_icons: V4,
 	duet: V4,
 	lens: V4,
+	tail: [TAIL_RINGS]Tail_Ring,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -86,8 +88,12 @@ populate_frame :: proc(
 	}
 	waking := g.phase == .Waking || g.phase == .Answer
 	sway := 0.048 * math.sin(t * 1.65)
-	p := g.player + V3{0, sway, 0}
-	p.y -= 0.155 * (1 - ease((t - 0.21) * 1.15))
+	p := g.player
+	// Float above the pearl rim while the tail uncurls for the first stroke.
+	cradle := ease((3.8 - la.length(g.player.xz)) / 2)
+	clearance := math.lerp(1.14 + .50 * g.stroke.strength, 2.12, g.mount)
+	clearance = max(clearance, cradle * (1.69 + .10 * ease((t - .21) * 1.15)))
+	p.y = max(g.player.y, floor_y(g.player) + clearance) + sway
 	a := g.yaw
 	side := V3{math.cos(a), 0, -math.sin(a)}
 	back := V3{math.sin(a), 0, math.cos(a)}
@@ -103,10 +109,10 @@ populate_frame :: proc(
 	f.model[WHALE] = transform(whale_center, whale_yaw, 0.06 * math.cos(t*0.69))
 	deep, drift, pitch := leviathan_pose(t)
 	f.model[LEVIATHAN] = transform(deep, drift, pitch)
-	tilt := clamp(g.velocity.y * 0.09 - la.length(g.velocity.xz) * 0.115, -0.75, 0.45)
-	tilt += (-.31 - tilt) * ease(g.mount)
+	riding_pitch := clamp(.027 * g.velocity.y, -.29, .29)
+	tilt := math.lerp(g.stroke.pitch, riding_pitch - .31, ease(g.mount))
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
-	place_manta(f, g, p, t)
+	place_manta(f, g, p, t, riding_pitch)
 	place_mermaids(f, g, t, offset)
 	f.accents.w = f32(gpu.ray_spacing(width, height, mobile))
 	f.model[STAFF] = f.model[HERO]
@@ -158,6 +164,7 @@ populate_frame :: proc(
 		f.model[JELLY_START + i] = transform(jelly_pos(i, t), k + t * 0.14, 0.13 * math.cos(k + t), size)
 	}
 	prepare_exploration(f, g)
+	pose_tail(f, g.stroke)
 	for fish, i in g.school.fish {
 		f.school_position[i].xyz = fish.position
 		f.school_position[i].w = fish.scale
@@ -166,7 +173,7 @@ populate_frame :: proc(
 	}
 }
 
-place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time: f32) {
+place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time, pitch: f32) {
 	wake := ease(g.mount)
 	f.accents = {}
 	f.gifts = {f32(int(g.manta_bond)), wake, f32(int(g.crystal)), f32(tally(g.strings[:]))}
@@ -174,8 +181,7 @@ place_manta :: proc(f: ^Frame, g: ^Game, hero: V3, time: f32) {
 		perch := chart.manta + V3{0, .21 * math.cos(1.46 * time), 0}
 		f.model[MANTA] = transform(perch, -.79 + .18 * math.sin(time * .71))
 	} else {
-		pos := hero - V3{0, 1.11, 0}
-		pitch := clamp(.027 * g.velocity.y, -.29, .29)
+		pos := hero - V3{0, SADDLE_HEIGHT, 0}
 		f.model[MANTA] = transform(pos, g.heading, pitch, wake)
 		side := V3{math.cos(g.heading), 0, -math.sin(g.heading)} * 3.94
 		for i in 0 ..< 2 {

@@ -33,12 +33,15 @@ lens_frame :: proc(
 	leave := ease((bye - 44) / 96)
 	lower := ease((bye - 94) / (FAREWELL_TICKS - 94))
 	// The ring rises from the wand hand and remains perpendicular to
-	// the view. Portrait screens place the animal above and to the right.
-	p := plane + V3{-.78 + tall * .11, .155 - tall * .57 + .034 * math.sin(t * 1.9), 0}
+	// the view. Lift the tail above the answers while keeping the glass
+	// below the clue. On tall screens the cards occupy three rows.
+	lift := .135 + .40 * ease((.84 - aspect) / .28)
+	p := plane + V3{-.78 + tall * .135, .155 - tall * .57 + lift + .034 * math.sin(t * 1.9), 0}
 	f.model[HERO] = transform(p, -2.22 + .066 * math.sin(t), .068 + .045 * tall)
 	f.hero = {p.x, p.y, p.z, 2}
+	pose_tail(f)
 	hand := (f.model[HERO] * V4{.363, -.285, -.184, 1}).xyz
-	angle := .25 + .37 * tall + .029 * math.sin(1.82 * t) - .81 * (1 - arrive) - .57 * lower
+	angle := .15 + .43 * tall + .029 * math.sin(1.82 * t) - .81 * (1 - arrive) - .57 * lower
 	raised := (1 + .075 * tall) * (.36 + .64 * arrive)
 	scale := raised * (1 - .80 * lower)
 	f.model[LENS] = la.matrix4_translate_f32(hand) *

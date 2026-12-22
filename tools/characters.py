@@ -101,8 +101,9 @@ LIGHT = Paint(0xFFE395, 3, glow=2.0)
 GLINT = Paint(0xFFF3EF, 3, glow=1.5)
 KNIT = Paint(0xFFF5FA, 4)
 EYE = Paint(0x12223D, 5)
-# Negative weights keep the eyes together during a blink (see deform in ocean.wgsl).
+# Negative weights mark Lumi's eyelids and the rings of her mermaid tail.
 BLINK = -1.0
+TAIL = -2.0
 
 
 class Mesh:
@@ -616,32 +617,110 @@ def petal_skirt(mesh: Mesh) -> None:
             mesh.tube(piping, 0.0036, PEARL, 30, 4)
 
 
-def body(mesh: Mesh) -> None:
-    for side in (-1, 1):
-        mesh.bead(
-            (side * 0.107, -0.642, 0.096),
-            (0.084, 0.17, 0.111),
-            SKIN,
-            18,
-            tilt=side * 0.174,
-            motion=0.11,
-        )
-        mesh.bead(
-            (side * 0.119, -0.756, 0.087), (0.093, 0.077, 0.121), PINK, 16, motion=0.11
-        )
-    tail = arch((0, -0.46, 0.11), (0.06, -0.805, 0.62), (0.408, -0.535, 0.885))
-    mesh.tube(
-        tail, lambda t: 0.008 + 0.082 * (1 - t), SKIN, 25, 12, motion=lambda u, v: v * v
+def tail_surface(u: float, v: float, lift: float = 0.0) -> Vec:
+    # Rest space is straight down from the inside of the skirt. The same
+    # distance along -Y drives the skin, the scales and the embroidery.
+    radius = 0.064 + 0.109 * (1 - v) + 0.04 * sin(tau * v**1.25)
+    angle = tau * u
+    return (
+        (radius + lift) * sin(angle),
+        -0.80 * v,
+        (0.89 * radius + lift) * cos(angle),
     )
+
+
+def tail_scales(mesh: Mesh) -> None:
+    orchid = Paint(0xCA3E9F, 7)
+    lagoon = Paint(0x08B9BB, 7)
+    mesh.patch(tail_surface, 40, 24, lagoon, wrap=True, flip=True, motion=TAIL)
+    for row in range(7):
+        start = 0.082 + row * 0.105
+        count = 10 if row < 5 else 8
+        for column in range(count):
+            middle = (column + 0.5 * (row % 2)) / count
+
+            def scale_tile(
+                u: float, v: float, middle=middle, start=start, count=count
+            ) -> Vec:
+                w = 2 * u - 1
+                around = middle + 0.5 * w / count
+                along = start + v * (0.112 + 0.044 * (1 - w * w))
+                relief = 0.002 + 0.009 * v + 0.004 * (1 - w * w) * sin(pi * v)
+                return tail_surface(around, along, relief)
+
+            first = mesh.count
+            mesh.patch(scale_tile, 6, 4, orchid, flip=True, motion=TAIL)
+            shade = min(1.0, row / 5 + 0.08 * sin(column * 2.4 + row))
+            dye = lerp(orchid.rgb, lagoon.rgb, max(0.0, shade))
+            for index in range(first, mesh.count):
+                offset = 16 * index
+                u, v = mesh.vertices[offset + 6 : offset + 8]
+                nacre = 0.13 * sin(pi * u) + 0.52 * v**8
+                color = lerp(dye, PEARL.rgb, nacre)
+                mesh.vertices[offset + 8 : offset + 11] = array("f", color)
+            if (column + row) % 3 == 0:
+                mesh.bead(scale_tile(0.5, 0.80), 0.008, GOLD, 6, motion=TAIL)
+
+
+def tail_fluke(mesh: Mesh, side: int) -> None:
+    # Each lobe is a pleated lens with two faces. Let the leading edge
+    # sweep out early and the tips curl back towards one another.
+    def lobe(u: float, v: float) -> Vec:
+        angle = tau * u
+        fullness = sin(pi * (0.001 + 0.998 * v) ** 0.87)
+        width = 0.002 + 0.126 * fullness**1.05
+        lateral = width * cos(angle)
+        spread = 0.30 * v + 0.072 * sin(pi * v)
+        rib = 0.033 + 0.007 * cos(4 * pi * cos(angle))
+        fold = 0.026 * sin(tau * v) - 0.14 * lateral
+        return (
+            side * (spread + lateral),
+            -0.80 - (0.376 - 0.006 * side) * v + 0.19 * lateral,
+            fold + rib * fullness * sin(angle),
+        )
+
+    mint = Paint(0x50F9D5, 7)
+    iris = Paint(0x9E49ED, 7)
+    first = mesh.count
+    mesh.patch(lobe, 28, 20, mint, wrap=True, flip=side < 0, motion=TAIL)
+    for index in range(first, mesh.count):
+        offset = 16 * index
+        u, v = mesh.vertices[offset + 6 : offset + 8]
+        across = 0.5 + 0.5 * cos(tau * u)
+        base = lerp(iris.rgb, mint.rgb, across)
+        tip = lerp(PINK.rgb, IVORY.rgb, across)
+        mesh.vertices[offset + 8 : offset + 11] = array("f", lerp(base, tip, v**2))
+    for u in (0.0, 0.19, 0.31, 0.5, 0.69, 0.81):
+        rim = u in (0.0, 0.5)
+        mesh.tube(
+            lambda t, u=u: lobe(u, t),
+            0.006 if rim else 0.0035,
+            GOLD if rim else PEARL,
+            20,
+            4,
+            motion=TAIL,
+        )
+    for u in (0.25, 0.75):
+        for i in range(4):
+            mesh.bead(
+                lobe(u, 0.41 + 0.11 * i), 0.011 - 0.0015 * i, PEARL, 7, motion=TAIL
+            )
+    mesh.bead(lobe(0, 1), 0.016, LIGHT, 8, motion=TAIL)
+
+
+def mermaid_tail(mesh: Mesh) -> None:
+    tail_scales(mesh)
+    for v in (0.885, 0.948):
+        mesh.tube(lambda u, v=v: tail_surface(u, v), 0.009, GOLD, 24, 6, motion=TAIL)
+    for i in range(10):
+        mesh.bead(tail_surface(i / 10, 0.917, 0.005), 0.011, PEARL, 6, motion=TAIL)
+    mesh.bead((0, -0.80, 0), 0.066, Paint(0x10ADA6, 7), 12, motion=TAIL)
     for side in (-1, 1):
+        tail_fluke(mesh, side)
 
-        def fin(u: float, v: float, side=side) -> Vec:
-            ridge = (0.096 + 0.062 * v) * sin(pi * (v + 0.001) * 0.994) ** 0.75
-            return add(tail(v), (0, side * u * ridge, 0.015 * u))
 
-        mesh.patch(fin, 5, 20, Paint(0xFF99AC, 1, 0.78), motion=lambda u, v: v * v)
-        mesh.tube(lambda t: fin(1, t), 0.006, BLUSH, 20, motion=lambda u, v: v * v)
-
+def body(mesh: Mesh) -> None:
+    mermaid_tail(mesh)
     mesh.bead((0, -0.328, 0), (0.192, 0.222, 0.169), ROSE, 26)
     petal_skirt(mesh)
     for side in (-1, 1):
