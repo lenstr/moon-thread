@@ -15,6 +15,9 @@ const notice = document.querySelector("#notice");
 const tools = document.querySelector("#tools");
 const checking = new URLSearchParams(location.search).has("verify");
 
+const mobile = navigator.userAgentData?.mobile || /Android/.test(navigator.userAgent) ||
+    matchMedia("(pointer: coarse) and (hover: none)").matches;
+
 let engine;
 let sound;
 let phase = "loading";
@@ -333,7 +336,7 @@ async function setup() {
         }
     });
     document.querySelector("#retry").addEventListener("click", () => location.reload());
-    engine = await loadEngine(width, height, updateLoading, fail, checking);
+    engine = await loadEngine(width, height, updateLoading, fail, checking, mobile);
     try {
         sound = await loadSounds(engine.game, engine.assets, checking);
     } catch (error) {

@@ -4,9 +4,14 @@ import "base:runtime"
 import w "deps:wgpu"
 import "gpu"
 
+MOBILE_SHADER :: "const MOBILE = true;\n" +
+                 "@group(0) @binding(6) var depth_tex: texture_depth_2d;\n" + OCEAN_BODY
+
 // Only one mesh block crosses the WebAssembly boundary at a time. The
 // decompressed vertex and index buffers live on the GPU, not in the heap.
 Web_Assets :: struct {
+	geometry: Web_Geometry,
+	mobile: gpu.Mobile_View,
 	staging: []byte,
 	decoded: [MESH_BLOCK_BYTES / size_of(u32)]u32,
 	received: [2]u64,
@@ -48,10 +53,10 @@ moon_terrain :: proc "c" (size: int) -> rawptr {
 
 @(export)
 moon_geometry :: proc "c" (size: int) -> rawptr {
-	if size != size_of(gpu.Geometry) {
+	if size != size_of(Web_Geometry) {
 		return nil
 	}
-	return &web.renderer.geometry
+	return &assets.geometry
 }
 
 @(export)
@@ -106,20 +111,28 @@ moon_material :: proc "c" (index, size: int) -> bool {
 }
 
 @(export)
-moon_scene :: proc "c" (width, height: u32, plants_size: int) -> bool {
+moon_scene :: proc "c" (width, height: u32, plants_size: int, mobile: bool) -> bool {
 	context = runtime.default_context()
 	r := &web.renderer
 	defer gpu.release_backend(r)
+	r.geometry = assets.geometry.base
+	if mobile {
+		assets.mobile.index = &assets.geometry.reef
+		r.mobile = &assets.mobile
+	}
 	if plants_size <= 0 || plants_size > gpu.GARDEN_BYTES || plants_size > len(assets.staging) ||
 	   plants_size % size_of(V4) != 0 || r.fish_instances != FISH ||
 	   r.indices <= r.opaque_count || r.world.terrain_count > r.opaque_count ||
 	   assets.received != ([2]u64{r.vertex_bytes, r.index_bytes}) {
 		return false
 	}
-	if !gpu.setup_scene(r, width, height, OCEAN_SHADER, r.materials) {
+	shader := MOBILE_SHADER if mobile else OCEAN_SHADER
+	if !gpu.setup_scene(r, width, height, shader, r.materials) {
 		return false
 	}
-	w.QueueWriteBuffer(r.queue, r.instances, 0, raw_data(assets.staging), uint(plants_size))
+	poses := ([^]V4)(raw_data(assets.staging))[:plants_size / size_of(V4)]
+	copy(assets.mobile.plants.poses[:], poses)
+	w.QueueWriteBuffer(r.queue, r.instances, 0, raw_data(poses), uint(plants_size))
 	return true
 }
 

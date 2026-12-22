@@ -29,6 +29,10 @@ light_grid_covers_physical_pixels :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, gpu.ray_grid(3840, 2160) == [2]u32{960, 540})
 	testing.expect(t, gpu.ray_grid(320, 180) == [2]u32{320, 180})
+	frame: Frame
+	populate_frame(&frame, &g, 769, 1357, 0, true, mobile = true)
+	testing.expect(t, frame.accents.w == 3)
+	testing.expect(t, gpu.ray_grid(769, 1357, true) == [2]u32{257, 453})
 }
 
 @(test)

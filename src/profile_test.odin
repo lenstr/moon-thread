@@ -111,14 +111,13 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 }
 
 run_profiles :: proc(t: ^testing.T) {
-	shader :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
 	paths := [3]cstring{
 		"assets/textures/knit.png",
 		"assets/textures/basalt.png",
 		"assets/textures/sand.png",
 	}
 	r: gpu.Renderer
-	if !testing.expect(t, gpu.init(&r, nil, 3840, 2160, shader, paths)) {
+	if !testing.expect(t, gpu.init(&r, nil, 3840, 2160, OCEAN_SHADER, paths)) {
 		return
 	}
 	defer gpu.destroy(&r)

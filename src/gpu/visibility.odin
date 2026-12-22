@@ -12,6 +12,18 @@ SPECIES :: 6
 PLANT_COUNT :: 49152
 GARDEN_BYTES :: PLANT_COUNT * size_of(Vec4)
 
+// The mobile visibility list follows the immutable positions. A runtime
+// storage array must provide its first element even on the desktop path.
+GARDEN_MIN :: GARDEN_BYTES + 16
+
+garden_capacity :: proc() -> u64 {
+	when ODIN_OS == .JS {
+		return GARDEN_BYTES + 2 * PLANT_COUNT * size_of(u32)
+	} else {
+		return GARDEN_MIN
+	}
+}
+
 Range :: struct {
 	first, count: u32,
 }
@@ -156,11 +168,11 @@ planes :: proc(m: Matrix) -> [6]Vec4 {
 	}
 }
 
-intersects :: proc(c: ^Cell, clip: [6]Vec4) -> bool {
+intersects :: proc(low, high: Vec3, clip: [6]Vec4) -> bool {
 	for plane in clip {
 		d := plane.w
 		for i in 0 ..< 3 {
-			d += plane[i] * (c.high[i] + .42 if plane[i] >= 0 else c.low[i] - .42)
+			d += plane[i] * (high[i] + .42 if plane[i] >= 0 else low[i] - .42)
 		}
 		if d < 0 {
 			return false
@@ -169,11 +181,11 @@ intersects :: proc(c: ^Cell, clip: [6]Vec4) -> bool {
 	return true
 }
 
-prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3) {
+prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3, school: []Vec4 = nil) {
 	view, sun := planes(camera), planes(light)
 	for &cell in r.world.cells {
-		cell.view = intersects(&cell, view)
-		cell.sun = intersects(&cell, sun)
+		cell.view = intersects(cell.low, cell.high, view)
+		cell.sun = intersects(cell.low, cell.high, sun)
 		dx := max(0, cell.low.x - eye.x, eye.x - cell.high.x)
 		dz := max(0, cell.low.z - eye.z, eye.z - cell.high.z)
 		distance_squared := dx * dx + dz * dz
@@ -181,9 +193,26 @@ prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3) {
 		// Maximum arm length plus the shoulder offset and a margin for swaying plants.
 		cell.cutaway = distance_squared < 17 * 17
 	}
+	if r.mobile != nil {
+		prepare_mobile(r.mobile, &r.world, view, sun, eye, school)
+	}
 }
 
 draw_landscape :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow: bool, cutaway := false) {
+	if r.mobile != nil {
+		layer := Reef_Layer.Shadow if shadow else (Reef_Layer.Cutaway if cutaway else Reef_Layer.Opaque)
+		list := &r.mobile.reef[layer]
+		for span in list.ranges[:list.count] {
+			w.RenderPassEncoderDrawIndexed(pass, span.count, 1, span.first, 0, 0)
+		}
+		for span, i in r.mobile.plants.spans[layer] {
+			if span.count != 0 {
+				model := r.world.models[i]
+				w.RenderPassEncoderDrawIndexed(pass, model.count, span.count, model.first, 0, span.first)
+			}
+		}
+		return
+	}
 	for &cell in r.world.cells {
 		if !(cell.sun if shadow else cell.view) || (cutaway && !cell.cutaway) {
 			continue

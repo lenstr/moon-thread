@@ -33,12 +33,16 @@ struct Frame {
 @group(0) @binding(3) var basalt: texture_2d<f32>;
 @group(0) @binding(4) var sand: texture_2d<f32>;
 @group(0) @binding(5) var hdr: texture_2d<f32>;
-@group(0) @binding(6) var depth_tex: texture_depth_multisampled_2d;
+// Binding 6 is the depth texture selected by the render preset.
 @group(0) @binding(7) var bloom: texture_2d<f32>;
 @group(0) @binding(8) var shadow_map: texture_depth_2d;
 @group(0) @binding(9) var compare: sampler_comparison;
 @group(0) @binding(10) var<storage, read> swarm: array<vec4f>;
-@group(0) @binding(11) var<storage, read> plants: array<vec4f>;
+struct Garden {
+    poses: array<vec4f, 49152>,
+    visible: array<u32>,
+}
+@group(0) @binding(11) var<storage, read> garden: Garden;
 
 const WHALE = 22.;
 const LEVIATHAN = 23.;
@@ -86,6 +90,13 @@ fn fish_axes(i: u32) -> mat3x3f {
     return mat3x3f(right, cross(back, right), back);
 }
 
+fn instance_id(v: Vertex, index: u32) -> u32 {
+    if (MOBILE && v.data.w > FISH) {
+        return garden.visible[index];
+    }
+    return index;
+}
+
 fn plant_rotation(instance: u32) -> mat3x3f {
     let a = f32(instance) * 2.399963;
     return mat3x3f(vec3f(cos(a),0.,sin(a)), vec3f(0.,1.,0.), vec3f(-sin(a),0.,cos(a)));
@@ -97,7 +108,7 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
     let weight = v.data.y;
     let id = v.data.w;
     if (id > FISH) {
-        let pose = plants[instance];
+        let pose = garden.poses[instance];
         let fade = 1. - smoothstep(42., 67., distance(f.eye_time.xyz, pose.xyz));
         let phase = .21 * pose.x + .39 * pose.z + 1.56 * t;
         let delta = pose.xyz - f.hero.xyz;
@@ -180,11 +191,11 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
 }
 
 @vertex
-fn vs_shadow(v: Vertex, @builtin(instance_index) instance: u32) -> @builtin(position) vec4f {
+fn vs_shadow(v: Vertex, @builtin(instance_index) index: u32) -> @builtin(position) vec4f {
     if (v.data.x >= 11) {
         return vec4f(0, 0, 2, 1);
     }
-    return f.light_clip * vec4f(deform(v, instance), 1);
+    return f.light_clip * vec4f(deform(v, instance_id(v, index)), 1);
 }
 
 // The last three marks sit over the nautilus, hatchling and mother.
@@ -369,7 +380,8 @@ fn sprite(v: Vertex) -> vec3f {
 }
 
 @vertex
-fn vs_main(v: Vertex, @builtin(instance_index) instance: u32) -> Surface {
+fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
+    let instance = instance_id(v, index);
     var out: Surface;
     out.uv = v.uv;
     out.data = v.data;

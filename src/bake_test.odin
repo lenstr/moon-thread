@@ -89,3 +89,70 @@ textured_surfaces_use_the_opaque_pipeline :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+reef_batches_preserve_cutaway_and_index_boundaries :: proc(t: ^testing.T) {
+	world: gpu.Landscape
+	vertices := [?]gpu.Vertex{
+		{position = {-5, 1, 3}}, {position = {2, -4, 10}}, {position = {1, 2, 0}},
+	}
+	indices: [gpu.BATCH_TRIANGLES * 3 + 6]u32
+	for &v, i in indices {
+		v = u32(i % 3)
+	}
+	cell := &world.cells[4]
+	cell.terrain = {0, len(indices)}
+	cell.cutaway_count = 3
+	batches: gpu.Reef_Index
+	testing.expect(t, gpu.index_reef_batches(&batches, &world, vertices[:], indices[:]))
+	testing.expect(t, batches.cells[4] == gpu.Range{0, 3})
+	testing.expect(t, batches.batches[0].span == gpu.Range{0, len(indices) - 6})
+	testing.expect(t, batches.batches[1].span == gpu.Range{len(indices) - 6, 3})
+	testing.expect(t, batches.batches[2].span == gpu.Range{len(indices) - 3, 3})
+	testing.expect(t, batches.batches[1].low == {-5, -4, 0})
+	testing.expect(t, batches.batches[2].high == {2, 2, 10})
+}
+
+@(test)
+mobile_culling_preserves_indices_and_shadow_casters :: proc(t: ^testing.T) {
+	r: gpu.Renderer
+	reef := new(gpu.Reef_Index)
+	defer free(reef)
+	m := new(gpu.Mobile_View)
+	defer free(m)
+	r.mobile = m
+	m.index = reef
+	cell := &r.world.cells[0]
+	cell.low, cell.high = {-6, -1, 0}, {18, 1, 1}
+	cell.terrain = {0, 12}
+	cell.cutaway_count = 3
+	reef.cells[0] = {0, 4}
+	for &batch, i in reef.batches[:4] {
+		batch.span = {u32(i) * 3, 3}
+		batch.low, batch.high = {-.2, -.2, 0}, {.2, .2, 1}
+	}
+	reef.batches[2].low.x, reef.batches[2].high.x = 11, 12
+	cell.plants[1] = {7, 3}
+	m.plants.poses[7] = {12, 0, 0, 1}
+	m.plants.poses[8] = {0, 0, 0, 1}
+	m.plants.poses[9] = {17, 0, 0, 1}
+	school := [?]V4{{12, 0, .5, 1}, {0, 0, .5, 1}, {1, 0, .5, 1}}
+	camera: Mat4 = 1
+	light := camera
+	light[0, 3] = -12
+	gpu.prepare_view(&r, camera, light, {}, school[:])
+	testing.expect(t, m.reef[.Opaque].count == 1)
+	testing.expect(t, m.reef[.Opaque].ranges[0] == gpu.Range{0, 6})
+	testing.expect(t, m.reef[.Cutaway].ranges[0] == gpu.Range{9, 3})
+	testing.expect(t, m.reef[.Shadow].ranges[0] == gpu.Range{6, 3})
+	testing.expect(t, m.fish.count == 1 && m.fish.ranges[0] == gpu.Range{1, 2})
+	testing.expect(t, m.casters.count == 1 && m.casters.ranges[0] == gpu.Range{0, 1})
+	testing.expect(t, m.plants.count == 2)
+	testing.expect(t, m.plants.visible[m.plants.spans[.Cutaway][1].first] == 8)
+	testing.expect(t, m.plants.visible[m.plants.spans[.Shadow][1].first] == 7)
+	gpu.prepare_view(&r, light, camera, {}, school[:])
+	testing.expect(t, m.reef[.Cutaway].count == 0)
+	testing.expect(t, m.reef[.Opaque].ranges[0] == gpu.Range{6, 3})
+	testing.expect(t, m.plants.visible[m.plants.spans[.Cutaway][1].first] == 7)
+	testing.expect(t, m.fish.count == 1 && m.fish.ranges[0] == gpu.Range{0, 1})
+}

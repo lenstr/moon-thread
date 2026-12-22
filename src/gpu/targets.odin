@@ -50,7 +50,10 @@ make_attachment :: proc(
 
 // Keep roughly a thousand rays across a landscape frame. The main scene,
 // its depth buffer and the final pass always keep the physical dimensions.
-ray_spacing :: proc(width, height: u32) -> u32 {
+ray_spacing :: proc(width, height: u32, mobile := false) -> u32 {
+	if mobile {
+		return 3
+	}
 	short_side := min(width, height)
 	if short_side >= 1920 {
 		return 4
@@ -64,14 +67,14 @@ ray_spacing :: proc(width, height: u32) -> u32 {
 	return 1
 }
 
-ray_grid :: proc(width, height: u32) -> [2]u32 {
-	spacing := ray_spacing(width, height)
+ray_grid :: proc(width, height: u32, mobile := false) -> [2]u32 {
+	spacing := ray_spacing(width, height, mobile)
 	return {(width + spacing - 1) / spacing, (height + spacing - 1) / spacing}
 }
 
 make_shaft_target :: proc(r: ^Renderer) {
 	frame := &r.frame
-	grid := ray_grid(r.width, r.height)
+	grid := ray_grid(r.width, r.height, r.mobile != nil)
 	texture := make_texture(
 		r, .RGBA16Float, {.RenderAttachment, .TextureBinding}, "Water light and ray length",
 		grid.x, grid.y,

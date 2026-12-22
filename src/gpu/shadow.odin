@@ -12,9 +12,10 @@ Shadow :: struct {
 }
 
 setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
+	size: u32 = 1024 if r.mobile != nil else SHADOW_SIZE
 	texture := make_texture(
 		r, .Depth32Float, {.RenderAttachment, .TextureBinding},
-		"Sun shadow", SHADOW_SIZE, SHADOW_SIZE,
+		"Sun shadow", size, size,
 	)
 	defer w.TextureRelease(texture)
 	r.shadow.depth = w.TextureCreateView(texture)
@@ -42,14 +43,14 @@ setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
 		{
 			binding = 11,
 			visibility = {.Vertex},
-			buffer = {type = .ReadOnlyStorage, minBindingSize = GARDEN_BYTES},
+			buffer = {type = .ReadOnlyStorage, minBindingSize = GARDEN_MIN},
 		},
 	}
 	group := w.DeviceCreateBindGroupLayout(r.device, &{entries = &entries[0], entryCount = len(entries)})
 	defer w.BindGroupLayoutRelease(group)
 	buffers := [2]w.BindGroupEntry{
 		{binding = 0, buffer = r.uniforms, size = UNIFORM_BYTES},
-		{binding = 11, buffer = r.instances, size = GARDEN_BYTES},
+		{binding = 11, buffer = r.instances, size = garden_capacity()},
 	}
 	r.shadow.group = w.DeviceCreateBindGroup(r.device, &{
 		label = "Shadow uniforms", layout = group, entries = &buffers[0], entryCount = len(buffers),

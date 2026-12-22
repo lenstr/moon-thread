@@ -76,6 +76,10 @@ def resize(page: Page, w: int, h: int) -> None:
 
 
 def check_layouts(page: Page) -> None:
+    initial = state(page)
+    expect(
+        initial["mobile"] and initial["samples"] == 1, "Expected mobile WebGPU settings"
+    )
     for w, h in [
         (320, 568),
         (568, 320),

@@ -114,6 +114,18 @@ Scene_Stats :: struct {
 // and plants. Shadow casters and full-screen passes are counted separately
 // by the GPU timers, not in this geometry total.
 scene_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
+	stats := desktop_stats(r) if r.mobile == nil else mobile_stats(r, r.mobile)
+	if r.opaque_count > r.world.terrain_count {
+		stats.draws += 1
+	}
+	if r.indices > r.opaque_count {
+		stats.draws += 1
+	}
+	stats.triangles += int((r.indices - r.world.terrain_count) / 3)
+	return stats
+}
+
+desktop_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
 	stats: Scene_Stats
 	for &cell in r.world.cells {
 		if !cell.view {
@@ -137,16 +149,33 @@ scene_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
 			}
 		}
 	}
-	if r.opaque_count > r.world.terrain_count {
-		stats.draws += 1
-	}
-	if r.indices > r.opaque_count {
-		stats.draws += 1
-	}
-	stats.triangles += int((r.indices - r.world.terrain_count) / 3)
 	if r.fish_instances > 0 {
 		stats.draws += 1
 		stats.triangles += int(r.fish_index_count / 3) * int(r.fish_instances)
+	}
+	return stats
+}
+
+mobile_stats :: proc(r: ^gpu.Renderer, m: ^gpu.Mobile_View) -> Scene_Stats {
+	stats: Scene_Stats
+	stats.tiles = m.tiles
+	for layer in ([2]gpu.Reef_Layer{.Opaque, .Cutaway}) {
+		list := &m.reef[layer]
+		stats.draws += list.count
+		for span, i in m.plants.spans[layer] {
+			if span.count > 0 {
+				stats.draws += 1
+				stats.plants += int(span.count)
+				stats.triangles += int(span.count * (r.world.models[i].count / 3))
+			}
+		}
+		for span in list.ranges[:list.count] {
+			stats.triangles += int(span.count / 3)
+		}
+	}
+	stats.draws += m.fish.count
+	for span in m.fish.ranges[:m.fish.count] {
+		stats.triangles += int(r.fish_index_count / 3) * int(span.count)
 	}
 	return stats
 }

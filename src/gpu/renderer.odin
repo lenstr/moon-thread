@@ -35,6 +35,7 @@ Renderer :: struct {
 	presented:      int,
 	frame:          Frame_Targets,
 	using geometry: Geometry,
+	mobile:         ^Mobile_View,
 
 	uniforms:       w.Buffer,
 	vertex_buffer:  w.Buffer,
@@ -79,7 +80,7 @@ setup_scene :: proc(
 	})
 	r.instances = w.DeviceCreateBuffer(r.device, &{
 		label = "Static plant placements",
-		size = GARDEN_BYTES,
+		size = garden_capacity(),
 		usage = {.Storage, .CopyDst},
 	})
 	if !setup_swarm(r) || !setup_pipelines(r, shader, textures) || !setup_bloom(r) {

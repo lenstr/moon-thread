@@ -9,7 +9,12 @@ draw_solids :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow := false) {
 	if r.opaque_count > start {
 		w.RenderPassEncoderDrawIndexed(pass, r.opaque_count - start, 1, start, 0, 0)
 	}
-	if r.fish_instances > 0 {
+	if r.mobile != nil {
+		fish := &r.mobile.casters if shadow else &r.mobile.fish
+		for span in fish.ranges[:fish.count] {
+			w.RenderPassEncoderDrawIndexed(pass, r.fish_index_count, span.count, r.fish_first_index, 0, span.first)
+		}
+	} else if r.fish_instances > 0 {
 		w.RenderPassEncoderDrawIndexed(
 			pass, r.fish_index_count, r.fish_instances, r.fish_first_index, 0, 0,
 		)
@@ -108,6 +113,12 @@ draw :: proc(
 		wait_for_slot(r)
 	}
 	w.QueueWriteBuffer(r.queue, r.uniforms, 0, uniforms, uint(size))
+	if r.mobile != nil && r.mobile.plants.count > 0 {
+		plants := &r.mobile.plants
+		w.QueueWriteBuffer(
+			r.queue, r.instances, GARDEN_BYTES, &plants.visible[0], uint(plants.count) * size_of(u32),
+		)
+	}
 	if r.overlay.count > 0 {
 		w.QueueWriteBuffer(
 			r.queue, r.overlay.buffer, 0, &r.overlay.quads[0],

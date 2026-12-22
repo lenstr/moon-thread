@@ -44,7 +44,7 @@ make_bindings :: proc(r: ^Renderer, post: bool) -> w.BindGroupLayout {
 		{
 			binding = 11,
 			visibility = {.Vertex},
-			buffer = {type = .ReadOnlyStorage, minBindingSize = GARDEN_BYTES},
+			buffer = {type = .ReadOnlyStorage, minBindingSize = GARDEN_MIN},
 		},
 	}
 	count :: 3

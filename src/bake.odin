@@ -71,10 +71,14 @@ write_mesh :: proc(name: string, values: []$T) -> bool {
 // without holding every source mesh or voxelizing the rocks on the main thread.
 bake_web :: proc() -> bool {
 	#assert(ODIN_ENDIAN == .Little)
-	layout: gpu.Geometry
+	layout: Web_Geometry
 	builder: Builder
 	defer release_builder(&builder)
-	if !build_geometry(&builder, &layout) {
+	if !build_geometry(&builder, &layout.base) {
+		return false
+	}
+	if !gpu.index_reef_batches(&layout.reef, &layout.base.world, builder.verts[:], builder.solid[:]) {
+		fmt.eprintln("The reef exceeds the batch index capacity")
 		return false
 	}
 	// Page zero is empty. The remainder of the fixed capacity is already

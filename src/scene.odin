@@ -67,7 +67,7 @@ make_camera :: proc(f: ^Frame, eye, target: V3, width, height: u32, fov: f32, ti
 }
 
 populate_frame :: proc(
-	f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: bool, offset: f32 = 0,
+	f: ^Frame, g: ^Game, width, height: u32, mode: int, hud: bool, offset: f32 = 0, mobile := false,
 ) {
 	t := (f32(g.tick) + offset) * TICK
 	waking := g.phase == .Waking || g.phase == .Answer
@@ -93,7 +93,7 @@ populate_frame :: proc(
 	tilt += (-.31 - tilt) * ease(g.mount)
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
 	place_manta(f, g, p, t)
-	f.accents.w = f32(gpu.ray_spacing(width, height))
+	f.accents.w = f32(gpu.ray_spacing(width, height, mobile))
 	f.model[STAFF] = f.model[HERO]
 	pickup := ease((f32(g.tick - g.pickup_tick) + offset) / 38) if g.pickup_tick > 0 else f32(0)
 	if pickup < 1 {

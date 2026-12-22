@@ -68,7 +68,7 @@ make_scene_group :: proc(
 		{binding = 8, textureView = r.shadow.depth},
 		{binding = 9, sampler = r.shadow.pcf},
 		{binding = 10, buffer = r.swarm.poses, size = SWARM_BYTES},
-		{binding = 11, buffer = r.instances, size = GARDEN_BYTES},
+		{binding = 11, buffer = r.instances, size = garden_capacity()},
 	}
 	for view, i in textures {
 		entries[i + 2] = {binding = u32(i + 2), textureView = view}

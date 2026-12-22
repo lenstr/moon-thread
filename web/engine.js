@@ -261,7 +261,7 @@ function copyBytes(game, data, target = game.moon_stage) {
     new Uint8Array(game.memory.buffer, pointer, data.byteLength).set(data);
 }
 
-async function loadScene(game, assets, width, height) {
+async function loadScene(game, assets, width, height, mobile) {
     // Keep Wasm memory stable while vertices are uploaded. Only the mesh
     // stream writes to the staging buffer until the network phase finishes.
     const capacity = assets.manifest["interface.atlas"].size;
@@ -282,7 +282,7 @@ async function loadScene(game, assets, width, height) {
         checkAsset(game.moon_material(index, data.byteLength), "материалы");
     }
     copyBytes(game, plants);
-    checkAsset(game.moon_scene(width, height, plants.byteLength), "океан");
+    checkAsset(game.moon_scene(width, height, plants.byteLength, mobile), "океан");
     copyBytes(game, atlas);
     checkAsset(game.moon_font(atlas.byteLength), "интерфейс");
 }
@@ -296,7 +296,7 @@ export function readString(game, pointer) {
     return new TextDecoder().decode(bytes.subarray(0, end));
 }
 
-export async function loadEngine(width, height, progress, fail, checking) {
+export async function loadEngine(width, height, progress, fail, checking, mobile) {
     const [device, { game, gpu }, manifest] = await Promise.all([
         openDevice(),
         instantiate(checking),
@@ -317,7 +317,7 @@ export async function loadEngine(width, height, progress, fail, checking) {
     );
     checkAsset(opened, "WebGPU");
     const assets = new Resources(manifest, progress);
-    await loadScene(game, assets, width, height);
+    await loadScene(game, assets, width, height, mobile);
     const error = await device.popErrorScope();
     if (error) {
         throw error;

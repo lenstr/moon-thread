@@ -3,7 +3,9 @@ package main
 import "core:mem"
 import "gpu"
 
-OCEAN_SHADER :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
+OCEAN_BODY :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
+OCEAN_SHADER :: "const MOBILE = false;\n" +
+                "@group(0) @binding(6) var depth_tex: texture_depth_multisampled_2d;\n" + OCEAN_BODY
 
 Options :: struct {
 	width, height: u32,
@@ -64,12 +66,14 @@ render :: proc(
 		view = &scratch.title
 		title_camera(&camera, r.width, r.height)
 	}
-	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset)
+	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset, r.mobile != nil)
 	if camera.inspect {
 		make_camera(frame, camera.eye, camera.target, r.width, r.height, .90, frame.eye_time.w)
 		frame.light_clip = shadow_camera(camera.target)
 	}
-	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
+	gpu.prepare_view(
+		r, frame.world_clip, frame.light_clip, frame.eye_time.xyz, frame.school_position[:],
+	)
 	draw_interface(&scratch.screen, r, g, frame, opt)
 	if !opt.stats || opt.menu.page != .Dive {
 		return gpu.draw(r, frame, size_of(Frame), capture, drawable)
