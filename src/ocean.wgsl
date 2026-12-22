@@ -862,7 +862,7 @@ fn fs_main(v: Surface) -> @location(0) vec4f {
 
 const PLAIN = MaterialDetail(vec3f(1.), vec3f(0.));
 
-// Only foliage and instanced plants reach this entry point. Keep the
+// Only plants and decorative shells reach this entry point. Keep the
 // fragment kill out of the pipeline that computes texture gradients.
 @fragment
 fn fs_nearby(v: Surface) -> @location(0) vec4f {

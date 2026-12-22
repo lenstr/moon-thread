@@ -19,7 +19,7 @@ Range :: struct {
 Cell :: struct {
 	low, high: Vec3,
 	terrain: Range,
-	foliage_count: u32,
+	cutaway_count: u32,
 	plants: [SPECIES]Range,
 	view, sun, near, cutaway: bool,
 }
@@ -53,8 +53,15 @@ extend :: proc(c: ^Cell, p: Vec3) {
 	}
 }
 
-// Put foliage at the end of each tile. Distant tiles and the shadow pass
-// still use one range. Near the camera, only the leaves need a fragment kill.
+// tools/ocean.py uses negative motion on the shell halves and their rims.
+// They do not block swimming and can fall between the camera and Lumi.
+can_cut_away :: proc(v: ^Vertex) -> bool {
+	shell := (v.data.x == 1 || v.data.x == 2) && v.data.y < 0
+	return v.data.x == 10 || shell
+}
+
+// Put removable decoration last. Distant tiles and the shadow pass still
+// use one range. Textured surfaces always keep their early depth test.
 // Classify a triangle by its first vertex, as for the flat material in WGSL.
 partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
 	world.terrain_count = u32(len(indices))
@@ -66,8 +73,8 @@ partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
 		v := &vertices[indices[i]]
 		cell := &world.cells[cell_for(v.position)]
 		cell.terrain.count += 3
-		if v.data.x == 10 {
-			cell.foliage_count += 3
+		if can_cut_away(v) {
+			cell.cutaway_count += 3
 		}
 		// Bridges can cross several tile borders.
 		extend(cell, v.position)
@@ -75,19 +82,19 @@ partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
 		extend(cell, vertices[indices[i+2]].position)
 	}
 	offset: u32
-	write, leaves: [CELL_COUNT]u32
+	write, decor: [CELL_COUNT]u32
 	for &cell, i in world.cells {
 		cell.terrain.first = offset
 		write[i] = offset
 		offset += cell.terrain.count
-		leaves[i] = offset - cell.foliage_count
+		decor[i] = offset - cell.cutaway_count
 	}
 	sorted := make([]u32, len(indices))
 	defer delete(sorted)
 	for i := 0; i < len(indices); i += 3 {
 		v := &vertices[indices[i]]
 		cell := cell_for(v.position)
-		cursor := &leaves[cell] if v.data.x == 10 else &write[cell]
+		cursor := &decor[cell] if can_cut_away(v) else &write[cell]
 		copy(sorted[cursor^:][:3], indices[i:i+3])
 		cursor^ += 3
 	}
@@ -96,10 +103,10 @@ partition :: proc(world: ^Landscape, vertices: []Vertex, indices: []u32) {
 
 terrain_span :: proc(cell: ^Cell, cutaway: bool) -> Range {
 	span := cell.terrain
-	foliage := cell.foliage_count if cell.cutaway else 0
-	span.count -= foliage
+	removable := cell.cutaway_count if cell.cutaway else 0
+	span.count -= removable
 	if cutaway {
-		return {span.first + span.count, foliage}
+		return {span.first + span.count, removable}
 	}
 	return span
 }
@@ -171,7 +178,7 @@ prepare_view :: proc(r: ^Renderer, camera, light: Matrix, eye: Vec3) {
 		dz := max(0, cell.low.z - eye.z, eye.z - cell.high.z)
 		distance_squared := dx * dx + dz * dz
 		cell.near = distance_squared < 72 * 72
-		// Maximum arm length plus the shoulder offset and the foliage margin.
+		// Maximum arm length plus the shoulder offset and a margin for swaying plants.
 		cell.cutaway = distance_squared < 17 * 17
 	}
 }

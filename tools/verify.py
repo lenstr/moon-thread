@@ -146,6 +146,12 @@ def main() -> None:
         raise RuntimeError("The manta or the weaver interaction was lost")
     shot("current", 415, "--camera=-155,11,-72,-170,11,-72", "--no-hud")
     shot("gifts", 5400, "--wander", "--map")
+    shot("shell-view", 117, "--camera=5.3,1.35,-12.1,-.42,1.3,0", "--no-hud")
+    with Image.open(OUTPUT / "shell-view.png") as image:
+        # The shell at the first blue pearl once filled this entire area.
+        through_shell = image.crop((555, 285, 661, 399)).convert("L")
+        if ImageStat.Stat(through_shell).stddev[0] < 20:
+            raise RuntimeError("The blue shell is hiding Lumi")
     check_stats("atlas", 2210, atlas=True)
     check_stats("hud", 117)
     for page in ("title", "guide", "routes", "pause"):

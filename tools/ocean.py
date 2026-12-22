@@ -110,6 +110,9 @@ def lotus(origin: Vec, radius: float, color: Vec, large=False):
 
 def shell(origin, radius, angle, color):
     """Two ribbed valves around a secret. The upper one is tipped backwards."""
+    # Negative motion tags this static decoration for the near-camera
+    # cutaway pass, including the raised gold rim. See gpu.can_cut_away.
+    cutaway = -1.0
     for lid in (False, True):
         rows = []
         border = []
@@ -130,12 +133,19 @@ def shell(origin, radius, angle, color):
                 z = cos(angle) * z - sin(angle) * w
                 pos = add(origin, mul((x, y, z), radius))
                 tint = mix(color, (1.0, 0.90, 0.7), 0.42 * t + 0.23 * (1 + rib))
-                row.append((pos, tint, 0))
+                row.append((pos, tint, cutaway))
                 if i == 11:
                     border.append(pos)
             rows.append(row)
         mesh.patch(rows, PEARL, False)
-        tube(border, [radius * 0.028] * len(border), GILT, GOLD)
+        tube(
+            border,
+            [radius * 0.028] * len(border),
+            GILT,
+            GOLD,
+            sway=cutaway,
+            start_sway=cutaway,
+        )
 
 
 def ringway():

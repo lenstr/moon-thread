@@ -56,6 +56,16 @@ reef_tiles_split_only_the_cutaway_leaves :: proc(t: ^testing.T) {
 }
 
 @(test)
+shell_and_rim_cut_away_together :: proc(t: ^testing.T) {
+	for material in ([?]f32{1, 2, 4, 8, 9}) {
+		v := gpu.Vertex{data = {material, 0, 0, 0}}
+		testing.expect(t, !gpu.can_cut_away(&v))
+		v.data.y = -1
+		testing.expect(t, gpu.can_cut_away(&v) == (material == 1 || material == 2))
+	}
+}
+
+@(test)
 textured_surfaces_use_the_opaque_pipeline :: proc(t: ^testing.T) {
 	// The glass and nearby foliage shaders skip texture gradients. Check the
 	// actual assembled index buffer whenever models or material tags change.
