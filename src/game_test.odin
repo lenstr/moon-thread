@@ -423,6 +423,8 @@ journal_round_trip :: proc(t: ^testing.T) {
 	book: Journal
 	book.pearls[0] = true
 	book.pearls[PEARLS - 1] = true
+	book.met[int(Animal.Ray)] = true
+	book.met[int(Animal.SeaSnake)] = true
 	book.gates[1] = true
 	book.manta_bond = true
 	book.crystal = true
@@ -444,6 +446,10 @@ journal_round_trip :: proc(t: ^testing.T) {
 	g := wakeup()
 	reset_dive(&g, restored)
 	testing.expect(t, lights(&g) == 3 && g.phase == .Home && g.pearls[0])
+	testing.expect(t, tally(g.met[:]) == 2 && g.met[int(Animal.SeaSnake)])
+	testing.expect(t, os.write_entire_file(temp.path, `{"manta_bond":true,"color":0}`) == nil)
+	older, readable := read_journal(temp.path)
+	testing.expect(t, readable && older.manta_bond && tally(older.met[:]) == 0)
 	testing.expect(t, os.write_entire_file(temp.path, "{") == nil)
 	_, ok = read_journal(temp.path)
 	testing.expect(t, !ok)

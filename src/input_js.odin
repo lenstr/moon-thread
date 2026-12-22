@@ -157,7 +157,7 @@ moon_update :: proc "c" (elapsed_ms, period_ms: f64) -> u32 {
 	smooth := period > 0 && period * TICK_HZ < 1_000_000_000
 	advance_session(
 		&web.session, raw_data(web.keys[:]), elapsed_ms * .001, smooth, web.was_on_map,
-		m if web.options.stats else nil,
+		m if web.options.stats else nil, web.renderer.width, web.renderer.height,
 	)
 	persist_discoveries()
 	web.was_on_map = web.game.map_open

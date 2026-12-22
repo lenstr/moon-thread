@@ -61,6 +61,7 @@ Game :: struct {
 	voice_tick:  int,
 	repeat_tick: int,
 	duet:        Duet,
+	encounter:   Encounter,
 	lens:        Lens,
 	events:      Events,
 	school:      School,

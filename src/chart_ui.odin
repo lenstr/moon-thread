@@ -171,7 +171,8 @@ atlas_header :: proc(s: ^Screen, g: ^Game, box: Box, compact: bool) {
 			gpu.picture(p, .Lens, animals.x + 23, y, 27)
 			lead = 27
 		}
-		label(s, "Животные", animals.x + (button_w + lead) * .5, y, 17, PEARL, button_w - lead - 15, true)
+		title := fmt.bprintf(buf[:], "Животные %d/%d", tally(g.met[:]), len(Animal))
+		label(s, title, animals.x + (button_w + lead) * .5, y, 16, PEARL, button_w - lead - 15, true)
 	}
 	round_button(s, .Dismiss, .Close, close_x, y, 44)
 	if g.pin != 0 {

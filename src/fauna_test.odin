@@ -16,9 +16,77 @@ all_fifty_animals_can_be_reached_from_the_shell :: proc(t: ^testing.T) {
 		reached := survey_dive(&g, animal)
 		goal := animal_position(&g, animal)
 		testing.expectf(t, reached, "%v: stopped at %v, target %v", animal, g.player, goal)
+		testing.expectf(t, g.met[int(animal)], "Missing discovery for %v at %v", animal, g.player)
+		testing.expectf(t, g.encounter.actor > 0 && species(g.encounter.actor) == animal,
+		                "Wrong name for %v: actor %d", animal, g.encounter.actor)
 		testing.expect(t, !g.map_open && g.lens.phase == .Closed)
 		testing.expectf(t, la.length(line_of_sight(g.player, goal, 0) - goal) < .31, "Hidden: %v", animal)
 	}
+}
+
+@(test)
+discoveries_count_species_in_sight_once :: proc(t: ^testing.T) {
+	g := wakeup()
+	sightings := [?]int{TURTLE, HATCHLING, HATCHLING, JELLY_START, WHALE - 1, FISH_ID, FISH_ID + FISH - 1}
+	for actor in sightings {
+		remember_animal(&g, actor)
+	}
+	testing.expect(t, tally(g.met[:]) == 3)
+	remember_animal(&g, OBJECTS + wild_index(.Fish))
+	testing.expect(t, tally(g.met[:]) == 3)
+	for actor in ([?]int{RAY, WHALE, MANTA}) {
+		remember_animal(&g, actor)
+	}
+	for actor in OBJECTS ..< FISH_ID {
+		remember_animal(&g, actor)
+	}
+	testing.expect(t, tally(g.met[:]) == len(Animal))
+	reset_dive(&g, g.book)
+	testing.expect(t, tally(g.met[:]) == len(Animal) && g.encounter == {})
+}
+
+@(test)
+looking_away_or_through_a_reef_does_not_count :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	g := wakeup()
+	g.phase = .Swim
+	g.player = {0, 9, 0}
+	f: Frame
+	wild: gpu.Wild_Poses
+	f.hero.xyz = g.player
+	make_camera(&f, g.player, {0, 9, -5}, 1280, 720, 1, 0)
+	wild[wild_index(.Crab)] = transform({0, 9, 2}, 0)
+	testing.expect(t, focus_animal(&g, &f, &wild) == 0)
+	wild[wild_index(.Crab)] = transform({0, 9, -3}, 0)
+	testing.expect(t, focus_animal(&g, &f, &wild) == OBJECTS + wild_index(.Crab))
+	word, mask := voxel({0, 9, -1}, true)
+	old := word^
+	defer word^ = old
+	word^ |= mask
+	testing.expect(t, focus_animal(&g, &f, &wild) == 0)
+}
+
+@(test)
+live_encounters_exclude_the_quiz_and_replay :: proc(t: ^testing.T) {
+	s := Session{game = wakeup(), restore_demo = true}
+	keys: [512]bool
+	_ = press_key(&s, .L, false, false)
+	for _ in 0 ..< 20 {
+		advance_session(&s, &keys[0], .1, false, false)
+	}
+	testing.expect(t, tally(s.game.met[:]) == 0 && s.game.encounter == {})
+	_ = press_key(&s, .P, false, false)
+	for _ in 0 ..< 90 {
+		advance_session(&s, &keys[0], .1, false, false)
+	}
+	testing.expect(t, tally(s.game.met[:]) == 0 && s.options.replay)
+	_ = press_key(&s, .P, false, false)
+	for _ in 0 ..< 20 {
+		advance_session(&s, &keys[0], .1, false, false)
+	}
+	testing.expect(t, s.game.encounter.actor == RAY && tally(s.game.met[:]) == 1)
 }
 
 @(test)

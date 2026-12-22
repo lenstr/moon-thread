@@ -176,7 +176,10 @@ def check_controls(page: Page) -> None:
     expect(audio["files"] == 7, "Some audio assets failed to decode")
     compare_recordings(page.evaluate("moonCheck.recordings()"))
     page.click("#play")
-    page.wait_for_function("moonCheck.state().tick >= 70")
+    page.wait_for_function("moonCheck.state().tick >= 80")
+    expect(state(page)["animal"] == "Скат", "The ray has no name by the shell")
+    expect(state(page)["met"] == 1, "The first encounter was not recorded once")
+    page.screenshot(path=OUTPUT / "first-encounter.png")
     page.wait_for_function(
         "moonCheck.audio().state === 'running' && moonCheck.audio().rms > 0.0001"
     )
@@ -195,6 +198,7 @@ def check_controls(page: Page) -> None:
         "Missing or repeated note in the mermaids' duet",
     )
     check_lens(page)
+    expect(state(page)["met"] == 1, "Solving the quiz gave a free discovery")
     keyboard.press("m")
     page.wait_for_function("moonCheck.audio().muted && moonCheck.audio().rms < 0.00001")
     keyboard.press("m")
@@ -392,6 +396,8 @@ def check_journal(page: Page) -> None:
     collect_pearl(page)
     saved = page.evaluate("key => localStorage.getItem(key)", TEST_BOOK)
     expect(json.loads(saved)["pearls"][0], "Pearl behind the shell was not saved")
+    count = sum(json.loads(saved)["met"])
+    expect(count >= 1, "Missing wildlife in the saved journal")
     expect(
         page.evaluate("key => localStorage.getItem(key)", PLAYER_BOOK) is None,
         "Check mode wrote the player journal",
@@ -400,6 +406,7 @@ def check_journal(page: Page) -> None:
     wait_for_game(page)
     restored = state(page)
     expect(restored["writable"] and restored["pearls"] == 1, "Reload lost the pearl")
+    expect(restored["met"] == count, "Reload lost the wildlife list")
     expect(
         restored["tick"] == 0 and restored["position"][2] == 0,
         "Reload did not start at the shell",
@@ -417,6 +424,7 @@ def check_journal(page: Page) -> None:
     )
     keyboard.press("p")
     expect(state(page)["pearls"] == 1, "Leaving the demo lost the pearl")
+    expect(state(page)["met"] == count, "Demo changed the discovery count")
 
 
 def check_read_only(page: Page) -> None:

@@ -70,6 +70,7 @@ Journal :: struct {
 	strings: [STRINGS]bool,
 	dyes: [WEAVERS]bool,
 	color: int,
+	met: [len(Animal)]bool,
 }
 
 Expedition :: struct {

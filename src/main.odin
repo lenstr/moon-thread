@@ -263,7 +263,7 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		g.manta_bond, g.riding, g.crystal, tally(g.strings[:]), tally(g.shortcuts[:]),
 	)
 	fmt.printf(
-		`"dyes":%d,"color":%d,`, tally(g.dyes[:]), g.color,
+		`"dyes":%d,"color":%d,"met":%d,`, tally(g.dyes[:]), g.color, tally(g.met[:]),
 	)
 	fmt.printf(
 		`"frame_arena_peak":%d,"frames":%d,"ms_per_frame":%.3f,"profile":%t,`,
@@ -401,7 +401,7 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 		if !in_menu && !was_in_menu {
 			ticks += advance_session(
 				&session, sdl.GetKeyboardState(nil), f64(now - last) * 1e-9, smooth, was_on_map,
-				&scratch.metrics if opt.stats else nil,
+				&scratch.metrics if opt.stats else nil, r.width, r.height,
 			)
 		}
 		last = now

@@ -56,6 +56,7 @@ survey_dive :: proc(g: ^Game, id: Animal) -> bool {
 			input.look = {}
 		}
 		step(g, input, false)
+		notice_animal(g, 1216, 684)
 		g.events = {}
 	}
 	return true

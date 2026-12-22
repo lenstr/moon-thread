@@ -306,6 +306,7 @@ draw_interface :: proc(s: ^Screen, r: ^gpu.Renderer, g: ^Game, f: ^Frame, opt: O
 		draw_atlas(s, g)
 	} else if opt.hud && opt.debug == 0 {
 		instruments(s, g, f)
+		draw_encounter(s, g, f, &r.wild)
 		direction_marker(s, f)
 		if !draw_animal_course(s, g) {
 			draw_prompt(s, int(f.state.z))

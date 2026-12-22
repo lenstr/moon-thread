@@ -74,7 +74,9 @@ def key(driver: WebDriver, value: str) -> None:
 def check_dive(driver: WebDriver) -> dict[str, Any]:
     js = driver.execute_script
     wait = WebDriverWait(driver, 12, poll_frequency=0.04)
-    wait.until(lambda _: js("return moonCheck.state().tick > 70"))
+    wait.until(lambda _: js("return moonCheck.state().tick >= 80"))
+    expect(js("return moonCheck.state().animal") == "Скат", "Firefox missed the ray")
+    expect(js("return moonCheck.state().met") == 1, "Firefox missed a discovery")
     wait.until(lambda _: js("return moonCheck.audio().rms > 0.0001"))
     expect(js("return moonCheck.audio().starts[2]") == 2, "Two calls expected")
     key(driver, "e")

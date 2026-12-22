@@ -137,11 +137,14 @@ draw_animal_course :: proc(s: ^Screen, g: ^Game) -> bool {
 	if !near && g.pin != ANIMAL_PIN || g.phase == .Waking || g.phase == .Answer {
 		return false
 	}
+	if near && g.encounter.actor != 0 && species(g.encounter.actor) == g.guide.tracked {
+		return true
+	}
 	name := ANIMALS[g.guide.tracked].name
 	buf: [128]u8
 	text: string
 	if near {
-		text = fmt.bprintf(buf[:], "%s  ·  Вот и встреча!", name)
+		text = fmt.bprintf(buf[:], "%s рядом  ·  Осмотритесь", name)
 	} else {
 		target := animal_position(g, g.guide.tracked)
 		distance := int(math.round(la.length(g.player - target)))
@@ -198,13 +201,19 @@ guide_row :: proc(s: ^Screen, g: ^Game, row: int, b: Box) {
 	buf: [96]u8
 	info := fmt.bprintf(buf[:], "%d м от Люми  ·  Глубина %d м", distance, depth)
 	y := b.y + b.h * .5
+	start := b.x + 17
 	w := b.w - 64
+	if g.met[index] {
+		gpu.picture(s.panel, .Check, start + 7, y, 22, MINT)
+		start += 26
+		w -= 26
+	}
 	if b.h < 55 && b.w > 385 {
-		label(s, ANIMALS[id].name, b.x + 17, y, 17, PEARL, w * .47)
-		label(s, info, b.x + 22 + w * .47, y, 14, SEAFOAM, w * .53)
+		label(s, ANIMALS[id].name, start, y, 17, PEARL, w * .47)
+		label(s, info, start + 5 + w * .47, y, 14, SEAFOAM, w * .53)
 	} else {
-		label(s, ANIMALS[id].name, b.x + 17, y - 9, 17 if b.h < 56 else 20, PEARL, w)
-		label(s, info, b.x + 17, y + 11, 13 if b.h < 56 else 15, SEAFOAM, w)
+		label(s, ANIMALS[id].name, start, y - 9, 17 if b.h < 56 else 20, PEARL, w)
+		label(s, info, start, y + 11, 13 if b.h < 56 else 15, SEAFOAM, w)
 	}
 	tracked := g.pin == ANIMAL_PIN && id == g.guide.tracked
 	gpu.picture(s.panel, .Pin if tracked else .Next, b.x + b.w - 25, y, 21, GOLD if current else MINT)
@@ -229,20 +238,29 @@ draw_field_guide :: proc(s: ^Screen, g: ^Game) {
 	}
 	short := h < 425
 	round_button(s, .Dismiss, .Close, x + w - 31, y + 32, 44)
-	buf: [32]u8
+	buf: [96]u8
 	page := g.guide.cursor / PER_BANK
-	pages := fmt.bprintf(buf[:], "%d / %d", page + 1, GUIDE_PAGES)
+	first := page * PER_BANK
+	local := tally(g.met[first:first + PER_BANK])
+	total := tally(g.met[:])
 	nav_y := y + 32
 	nav_w := w - 53
 	if !short {
-		label(s, "Животные", x + 20, y + 33, 25, PEARL, w - 172)
-		label(s, pages, x + w - 103, y + 33, 16, MINT, 76, true)
+		count := fmt.bprintf(buf[:], "Встречено %d из %d", total, len(Animal))
+		label(s, count, x + 20, y + 33, 22, MINT, w - 150)
+		pages := fmt.bprintf(buf[:], "%d / %d", page + 1, GUIDE_PAGES)
+		label(s, pages, x + w - 95, y + 33, 15, SEAFOAM, 53, true)
 		nav_y += 58
 		nav_w = w
 	}
 	round_button(s, .Previous, .Back, x + 31, nav_y, 44)
 	round_button(s, .Next, .Next, x + nav_w - 31, nav_y, 44)
-	label(s, HABITATS[page], x + nav_w * .5, nav_y, 19, GOLD, nav_w - 119, true)
+	area := fmt.bprintf(buf[:], "%s  ·  %d/%d", HABITATS[page], local, PER_BANK)
+	label(s, area, x + nav_w * .5, nav_y - (9 if short else 0), 19, GOLD, nav_w - 119, true)
+	if short {
+		count := fmt.bprintf(buf[:], "Встречено %d из %d", total, len(Animal))
+		label(s, count, x + nav_w * .5, nav_y + 12, 14, MINT, nav_w - 119, true)
+	}
 	top := nav_y + 29
 	footer := f32(51) if h > 490 && !wide else 12
 	height := min(91, (y + h - top - footer) / PER_BANK)

@@ -204,9 +204,10 @@ def check_layouts(page: Page) -> None:
     page.tap("#close")
     page.tap("#play")
     page.wait_for_function(
-        "moonCheck.state().tick >= 72 && moonCheck.audio().state === 'running'"
+        "moonCheck.state().tick >= 80 && moonCheck.audio().state === 'running'"
     )
     page.wait_for_selector("#touch")
+    expect(state(page)["met"] == 1, "No animal was recorded on a tall screen")
     check_bounds(page, "#touch button, #stick")
     snapshot(page, "first-dive")
 

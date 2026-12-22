@@ -162,6 +162,7 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 advance_session :: proc(
 	s: ^Session, keys: [^]bool, seconds: f64, smooth, was_on_map: bool,
 	metrics: ^Performance = nil,
+	width: u32 = 1280, height: u32 = 720,
 ) -> int {
 	g := &s.game
 	input := &s.input
@@ -194,6 +195,9 @@ advance_session :: proc(
 			s.motion.valid = true
 		}
 		step(g, input^, s.options.replay, metrics)
+		if !s.options.replay {
+			notice_animal(g, width, height)
+		}
 		ticks += 1
 		input.action = false
 		input.dash = false
