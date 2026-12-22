@@ -509,15 +509,39 @@ def check_streaming(browser: Browser, url: str) -> None:
 DEVICE_PROBE = """
 if (new URLSearchParams(location.search).has("verify")) {
     const request = GPUAdapter.prototype.requestDevice;
+    const write = GPUQueue.prototype.writeBuffer;
     window.deviceCount = 0;
     GPUAdapter.prototype.requestDevice = async function(options) {
         const device = await request.call(this, options);
         window.deviceCount++;
         window.dropDevice = () => device.destroy();
+        window.sceneUploads = {};
         return device;
+    };
+    GPUQueue.prototype.writeBuffer = function(buffer, offset, data, start = 0, count) {
+        if (buffer.label === "Scene vertices" || buffer.label === "Scene indices") {
+            const upload = window.sceneUploads[buffer.label] ??= {size: buffer.size, spans: []};
+            const unit = data.BYTES_PER_ELEMENT ?? 1;
+            const bytes = count === undefined ? data.byteLength - start * unit : count * unit;
+            upload.spans.push([offset, bytes]);
+        }
+        return write.apply(this, arguments);
     };
 }
 """
+
+
+def check_mesh_uploads(page: Page) -> None:
+    # A correct total byte count can conceal both a hole in a multi-block
+    # model and an overwrite of the next instance when streams interleave.
+    uploads = page.evaluate("window.sceneUploads")
+    for label in ("Scene vertices", "Scene indices"):
+        upload = uploads[label]
+        cursor = 0
+        for offset, size in sorted(upload["spans"]):
+            expect(offset == cursor, f"{label}: expected byte {cursor}, got {offset}")
+            cursor += size
+        expect(cursor == upload["size"], f"Incomplete upload of {label}")
 
 
 def check_recovery(page: Page) -> None:
@@ -532,6 +556,7 @@ def check_recovery(page: Page) -> None:
     }""")
     wait_for_assets(page, restoring=True)
     page.wait_for_function("deviceCount === 2 && moonCheck.state().submitted > 0")
+    check_mesh_uploads(page)
     after = state(page)
     for field in (
         "tick",
@@ -694,6 +719,7 @@ def check_game(
         page = browser.new_page(no_viewport=True)
     else:
         page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+        page.add_init_script(DEVICE_PROBE)
     page.set_default_timeout(12000)
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -722,6 +748,7 @@ def check_game(
         expect(not errors, "\n".join(errors))
         page.close()
         return measurements
+    check_mesh_uploads(page)
     check_controls(page)
     check_browser_menus(page)
     check_demos(page)

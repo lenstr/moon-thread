@@ -310,21 +310,27 @@ class Resources {
         const entry = this.manifest[name];
         const index = name === "indices" ? 1 : 0;
         const { offset, copies, step } = entry.mesh ?? { offset: 0, copies: 1, step: 0 };
-        let sent = 0;
+        // Advance within one model. Wasm applies the instance stride
+        // separately, including for the final partial block of each copy.
+        let modelBytes = 0;
         for await (const packet of meshPackets(stream, staging, entry, name, signal)) {
             signal.throwIfAborted();
             copyBytes(game, packet);
             if (entry.mesh?.procedural) {
-                const bytes = game.moon_reef(packet.length, offset + sent, entry.mesh.bytes - sent);
+                const bytes = game.moon_reef(
+                    packet.length, offset + modelBytes, entry.mesh.bytes - modelBytes,
+                );
                 checkAsset(bytes > 0, name);
-                sent += bytes;
+                modelBytes += bytes;
             } else {
-                const ok = game.moon_mesh(index, packet.length, offset + sent, entry.size, copies, step);
+                const ok = game.moon_mesh(
+                    index, packet.length, offset + modelBytes, entry.size, copies, step,
+                );
                 checkAsset(ok, name);
-                sent += packet.length * copies;
+                modelBytes += packet.length;
             }
         }
-        checkAsset(sent === (entry.mesh?.bytes ?? entry.size), name);
+        checkAsset(modelBytes * copies === (entry.mesh?.bytes ?? entry.size), name);
     }
 }
 
