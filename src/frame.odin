@@ -7,6 +7,7 @@ OCEAN_SHADER :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
 
 Options :: struct {
 	width, height: u32,
+	viewport: Viewport,
 	frame, bench, debug: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence: bool,
@@ -19,6 +20,7 @@ Scratch :: struct {
 	arena: mem.Arena,
 	bytes: [64 * 1024]u8,
 	metrics: Performance,
+	screen: Screen,
 }
 
 render :: proc(
@@ -58,7 +60,7 @@ render :: proc(
 		frame.light_clip = shadow_camera(opt.target)
 	}
 	gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
-	r.overlay.count = 0
+	draw_interface(&scratch.screen, r, g, frame, opt)
 	if !opt.stats {
 		return gpu.draw(r, frame, size_of(Frame), capture, drawable)
 	}

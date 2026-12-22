@@ -299,15 +299,13 @@ interactive :: proc(r: ^gpu.Renderer, settings: Options, scratch: ^Scratch) -> b
 					input.look += [2]f32{-event.motion.xrel, event.motion.yrel} * 0.004
 				}
 			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-				if g.map_open {
-					if event.button.down {
-						w, h: i32
-						if sdl.GetWindowSize(r.window, &w, &h) {
-							atlas_click(g, {event.button.x, event.button.y}, {f32(w), f32(h)})
-						}
-					}
-				} else {
-					grab = event.button.down
+				grab = false
+				w, h: i32
+				if event.button.down && sdl.GetWindowSize(r.window, &w, &h) {
+					handled, _ := interface_click(
+						&scratch.screen, &session, {event.button.x, event.button.y}, {f32(w), f32(h)},
+					)
+					grab = !handled
 				}
 			case .MOUSE_WHEEL:
 				if !g.map_open {
@@ -415,8 +413,8 @@ run :: proc(opt: Options) -> bool {
 		return false
 	}
 	defer gpu.destroy(&renderer)
-	if (window != nil || opt.stats) && !gpu.setup_overlay(&renderer) {
-		fmt.eprintln("Could not load the performance panel. Run mise run assets.")
+	if !gpu.setup_overlay(&renderer) {
+		fmt.eprintln("Could not load the game interface. Run mise run assets.")
 		return false
 	}
 	if !load_world(&renderer) {

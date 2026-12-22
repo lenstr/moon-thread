@@ -385,22 +385,25 @@ order_and_wrong_note :: proc(t: ^testing.T) {
 
 @(test)
 atlas_waypoints :: proc(t: ^testing.T) {
-	g := wakeup()
+	session := Session{game = wakeup()}
+	g := &session.game
 	g.phase = .Swim
 	g.map_open = true
-	atlas_key(&g, .DOWN)
+	atlas_key(g, .DOWN)
 	testing.expect(t, g.selection == 1)
-	atlas_key(&g, .RETURN)
+	atlas_key(g, .RETURN)
 	testing.expect(t, g.pin == 1 && !g.map_open)
-	testing.expect(t, destination(&g) == site_goal(&g, .Garden))
+	testing.expect(t, destination(g) == site_goal(g, .Garden))
 	g.map_open = true
-	atlas_click(&g, {1800, 712}, {2560, 1440})
-	testing.expect(t, g.pin == 4 && destination(&g) == site_goal(&g, .Wreck))
+	s := Screen{width = 1280, height = 720, dial = {{388, 343}, 246}}
+	s.hits[.Wreck] = {700, 330, 400, 50}
+	interface_click(&s, &session, {1800, 712}, {2560, 1440})
+	testing.expect(t, g.pin == 4 && destination(g) == site_goal(g, .Wreck))
 	g.map_open = true
-	atlas_click(&g, {388, 343 + 90}, {1280, 900})
-	testing.expect(t, g.pin == FREE_PIN && destination(&g).xz == SEA_CENTER)
+	interface_click(&s, &session, {388, 343}, {1280, 720})
+	testing.expect(t, g.pin == FREE_PIN && destination(g).xz == SEA_CENTER)
 	g.map_open = true
-	atlas_key(&g, .X)
+	atlas_key(g, .X)
 	testing.expect(t, g.pin == 0 && !g.map_open)
 }
 
@@ -789,7 +792,7 @@ aim_at_a_discovery :: proc(t: ^testing.T) {
 	point := chart.pearls[4]
 	g.player = point + V3{0, 20, 0}
 	click := pearl_icon(4)
-	atlas_click(&g, click, {1280, 720})
+	select_chart_point(&g, click)
 	testing.expect(t, g.pin == FREE_PIN && g.marked_depth && destination(&g) == point)
 	explore(&g)
 	testing.expect(t, g.pin == FREE_PIN)
@@ -801,7 +804,7 @@ aim_at_a_discovery :: proc(t: ^testing.T) {
 	testing.expect(t, g.sonar == SONAR_TICKS)
 	p := chart.passages[1]
 	g.shortcuts[0] = true
-	atlas_click(&g, atlas_point(p), {1280, 720})
+	select_chart_point(&g, atlas_point(p))
 	testing.expect(t, g.marked_depth && destination(&g) == p)
 }
 

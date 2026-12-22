@@ -136,11 +136,14 @@ async function loadScene(game, assets, width, height) {
         assets.read("geometry"),
         assets.read("terrain"),
         assets.read("plants"),
-        assets.read("performance.atlas"),
+        assets.read("interface.atlas"),
         assets.read("material-0"),
         assets.read("material-1"),
         assets.read("material-2"),
     ]);
+    // Reserve the largest staging allocation once, then reuse it for textures,
+    // blocks of geometry, plant positions and the interface.
+    checkAsset(game.moon_stage(font.byteLength), "интерфейс");
     copyBytes(game, geometry, game.moon_geometry);
     copyBytes(game, terrain, game.moon_terrain);
     for (const [index, data] of materials.entries()) {

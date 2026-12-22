@@ -54,11 +54,12 @@ export function connectControls(game, canvas, playing, command, redraw) {
         if (!playing() || event.button !== 0 || !event.isPrimary) {
             return;
         }
-        if (game.moon_map_open()) {
-            const rect = canvas.getBoundingClientRect();
-            game.moon_click(
-                event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height,
-            );
+        const rect = canvas.getBoundingClientRect();
+        const action = game.moon_click(
+            event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height,
+        );
+        if (action >= 0) {
+            command(actions[action]);
             redraw();
             return;
         }

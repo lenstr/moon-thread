@@ -68,6 +68,7 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 		view, offset := sample_motion(&motion, &g, fraction)
 		populate_frame(&frame, view, r.width, r.height, 0, true, offset)
 		gpu.prepare_view(r, frame.world_clip, frame.light_clip, frame.eye_time.xyz)
+		draw_interface(&scratch.screen, r, view, &frame, {hud = true})
 		before_draw := cpu_ns(.THREAD_CPUTIME_ID)
 		wall := sdl.GetTicksNS()
 		if !gpu.draw(r, &frame, size_of(Frame)) {
@@ -121,7 +122,7 @@ run_profiles :: proc(t: ^testing.T) {
 		return
 	}
 	defer gpu.destroy(&r)
-	if !testing.expect(t, load_world(&r)) {
+	if !testing.expect(t, gpu.setup_overlay(&r) && load_world(&r)) {
 		return
 	}
 	routes := [?]Profile_Route{

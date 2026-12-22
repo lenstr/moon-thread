@@ -19,15 +19,25 @@ struct Pixel {
 @vertex
 fn vs_overlay(q: Quad, @builtin(vertex_index) index: u32) -> Pixel {
     let corner = vec2f(f32(index & 1u), f32(index >> 1u));
-    let pos = q.clip.xy + corner * q.clip.zw;
+    var at = corner;
+    if (q.shape.z == -2.) {
+        let axis = q.shape.xy;
+        let rotation = mat2x2f(axis, vec2f(-axis.y, axis.x));
+        at = rotation * (corner - .5) + .5;
+    }
+    let pos = q.clip.xy + at * q.clip.zw;
     let uv = q.uv.xy + corner * q.uv.zw;
     return Pixel(vec4f(pos, 0., 1.), uv, (corner - .5) * q.shape.xy, q.shape, q.ink);
 }
 
 @fragment
 fn fs_overlay(p: Pixel) -> @location(0) vec4f {
-    var coverage = textureSample(glyphs, atlas_filter, p.uv).r;
+    let texel = textureSample(glyphs, atlas_filter, p.uv);
     let radius = p.shape.z;
+    if (radius == -2.) {
+        return texel * p.ink;
+    }
+    var coverage = texel.a;
     if (radius >= 0.) {
         let edge = abs(p.point) - .5 * p.shape.xy + radius;
         let d = length(max(edge, vec2f(0.))) + min(max(edge.x, edge.y), 0.) - radius;

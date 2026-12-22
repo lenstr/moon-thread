@@ -368,91 +368,6 @@ fn sprite(v: Vertex) -> vec3f {
     return p + size * (v.uv.x * f.right.xyz + v.uv.y * f.up.xyz);
 }
 
-// HUD mesh groups below 60 are action captions. Groups starting at 200
-// belong to the atlas. All numbers remain fixed-size glyph slots.
-fn hud_position(v: Vertex) -> vec4f {
-    let code = u32(v.data.y);
-    let chart = f.atlas.x > .5;
-    let hidden = vec4f(0.,0.,2.,1.);
-    if (f.state.z == 0. || (code >= 200u) != chart) {
-        return hidden;
-    }
-    var xy = v.p.xy;
-    var visible = true;
-    let caption = code < 60u || (code >= 140u && code < 200u);
-    if (code > 0u && caption) {
-        visible = code == u32(f.state.z);
-    } else if (code >= 61u && code <= 66u) {
-        visible = code - 60u <= u32(f.state.y);
-    } else if (code == 70u || code == 71u) {
-        visible = code - 70u < u32(f.travel.y);
-    } else if (code >= 80u && code < 130u) {
-        let digit = code % 10u;
-        let slot = (code - 80u) / 10u;
-        let depth = u32(max(0., round(27. - f.hero.y)));
-        let total = u32(f.travel.x);
-        switch slot {
-            case 0u: { visible = total >= 10u && digit == total / 10u; }
-            case 1u: { visible = digit == total % 10u; }
-            case 2u: { visible = depth >= 100u && digit == depth / 100u; }
-            case 3u: { visible = depth >= 10u && digit == (depth / 10u) % 10u; }
-            default: { visible = digit == depth % 10u; }
-        }
-    } else if (code == 131u) {
-        let delta = f.goal.xyz - f.hero.xyz;
-        visible = f.travel.w > .05;
-        let view = vec2f(dot(f.right.xyz, delta), -dot(f.up.xyz, delta));
-        let z = dot(f.forward.xyz, delta);
-        let arrow = normalize(view + vec2f(.001, 0.));
-        let offset = arrow * min(1., length(view) / max(.1, z));
-        xy = vec2f(640., 352.) + offset * vec2f(464., 227.) +
-            vec2f(-arrow.y, arrow.x) * xy.x - arrow * xy.y;
-        visible = visible && length(delta) > 5. && (z < 0. || length(view) > .27 * z);
-    } else if (code > 200u && code <= 207u) {
-        visible = code == 200u + u32(f.atlas.y);
-    } else if (code >= 211u && code <= 217u) {
-        visible = code == 217u || (u32(f.discoveries.y) & (1u << (code - 211u))) != 0u;
-    } else if (code >= 221u && code <= 227u) {
-        visible = select((u32(f.discoveries.x) & (1u << (code - 221u))) != 0u, f.hero.w > 3.5, code == 227u);
-    } else if (code >= 230u && code < 266u) {
-        let pearl = f.marks[code - 230u];
-        let insight = f.secrets.z > .5 && f.motion.w > 0. && distance(pearl.xyz, f.hero.xyz) < 70.;
-        visible = pearl.w > .5 || insight;
-    } else if (code == 272u || code == 273u) {
-        visible = f.secrets[code - 272u] > .5;
-    } else if (code == 274u) {
-        visible = f.gifts.x > .5;
-    } else if (code == 275u) {
-        visible = f.gifts.z > .5;
-    } else if (code == 276u) {
-        visible = f.gifts.w >= 5.;
-    } else if (code == 277u || code == 278u) {
-        visible = f.secrets[code - 275u] > .5;
-    } else if (code == 279u) {
-        visible = f.atlas.z > 0.;
-    } else if (code >= 280u && code < 284u) {
-        visible = (u32(f.atlas.z) & (1u << (code - 280u))) != 0u;
-    } else if (code == 270u || code == 271u) {
-        let center = select(f.map_icons.xy, f.map_icons.zw, code == 271u);
-        let yaw = f.compass.x;
-        xy = center + vec2f(xy.x * cos(yaw) + xy.y * sin(yaw), xy.y * cos(yaw) - xy.x * sin(yaw));
-        visible = code == 270u || f.compass.w > 0.;
-    }
-    if (!visible) {
-        return hidden;
-    }
-    let resolution = vec2f(f.right.w, f.up.w);
-    let scale = min(resolution.x / 1280., resolution.y / 720.);
-    var anchor = .5;
-    if (caption) {
-        anchor = 1.;
-    } else if (code < 131u) {
-        anchor = 0.;
-    }
-    let pixel = (xy - vec2f(640., 720. * anchor)) * scale + resolution * vec2f(.5, anchor);
-    return vec4f(pixel / resolution * vec2f(2, -2) + vec2f(-1, 1), 0, 1);
-}
-
 @vertex
 fn vs_main(v: Vertex, @builtin(instance_index) instance: u32) -> Surface {
     var out: Surface;
@@ -461,14 +376,6 @@ fn vs_main(v: Vertex, @builtin(instance_index) instance: u32) -> Surface {
     out.tint = v.tint;
     if (v.data.x == 11) {
         out.clip = vec4f(v.uv, 1, 1);
-        return out;
-    }
-    if (v.data.x == 20) {
-        out.clip = hud_position(v);
-        let id = u32(v.data.y);
-        if (id >= 230u && id < 266u && f.marks[id - 230u].w < .5) {
-            out.tint = vec4f(.41, 1., .94, v.tint.a);
-        }
         return out;
     }
     if (v.data.x >= 12) {
@@ -973,9 +880,6 @@ fn fs_nearby(v: Surface) -> @location(0) vec4f {
 
 @fragment
 fn fs_translucent(v: Surface) -> @location(0) vec4f {
-    if (v.data.x == 20) {
-        return vec4f(pow(v.tint.rgb, vec3f(2.2)), v.tint.a);
-    }
     let d = distance(f.eye_time.xyz, v.p);
     if (v.data.x >= 12) {
         return plankton(v, d);

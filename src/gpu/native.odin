@@ -255,7 +255,7 @@ submit :: proc(r: ^Renderer, command: ^w.CommandBuffer, present: bool, capture: 
 }
 
 setup_overlay :: proc(r: ^Renderer) -> bool {
-	data, err := os.read_entire_file("assets/performance.atlas", context.allocator)
+	data, err := os.read_entire_file("assets/interface.atlas", context.allocator)
 	if err != nil {
 		return false
 	}

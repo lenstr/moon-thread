@@ -43,7 +43,7 @@ def package(path: Path) -> tuple[str, dict[str, int | str]]:
 
 def main() -> None:
     sources = [RAW / name for name in SCENE]
-    sources.append(Path("assets/performance.atlas"))
+    sources.append(Path("assets/interface.atlas"))
     audio = Path("assets/audio")
     clips = json.loads((audio / "production.json").read_text())
     sources.extend(audio / clip["file"] for clip in clips)

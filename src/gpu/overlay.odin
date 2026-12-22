@@ -3,7 +3,7 @@ package gpu
 import "base:intrinsics"
 import w "deps:wgpu"
 
-// The font is baked once by tools/hud.py. Offsets are relative to the
+// Letters and artwork use the same atlas baked once by tools/hud.py. Offsets are relative to the
 // baseline and include the transparent border around each glyph.
 Glyph :: struct {
 	code: u32,
@@ -21,11 +21,20 @@ Overlay_Quad :: struct {
 }
 #assert(size_of(Overlay_Quad) == 48)
 
+// Entries after Wand follow assets/ui/symbols.svg in document order.
+Icon :: enum {
+	Basin, Title, Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon, Pearl, Wand,
+	Play, Pause, Back, Close, Map, Volume, Muted, Full, Window, Keys, Routes, Compass,
+	Wave, Bolt, Rise, Dive, Star, Glow, Arrow, Check, Pin, Pin_Off, Manta, Yarn, Home,
+	Camera, Eye, Eye_Off, Help, Next, Reset, Quit, Install, Refresh, Menu,
+}
+ICON_BASE :: 0x460
+
 Overlay :: struct {
-	glyphs: [0x460]Glyph,
+	glyphs: [ICON_BASE + len(Icon)]Glyph,
 	em: f32,
 	texel: [2]f32,
-	quads: [1536]Overlay_Quad,
+	quads: [2048]Overlay_Quad,
 	count: int,
 	wait_ns: u64,
 	origin, to_clip: [2]f32,
@@ -37,12 +46,12 @@ Overlay :: struct {
 }
 
 load_overlay_atlas :: proc(r: ^Renderer, data: []byte) -> w.TextureView {
-	if len(data) < 20 || string(data[:4]) != "MTA1" {
+	if len(data) < 20 || string(data[:4]) != "MTA2" {
 		return nil
 	}
 	header := (^ [4]u32)(raw_data(data[4:]))^
 	width, height, em, count := header[0], header[1], header[2], int(header[3])
-	size := int(width) * int(height)
+	size := int(width) * int(height) * 4
 	pixel_offset := 20 + count * size_of(Glyph)
 	if width == 0 || height == 0 || width > 4096 || height > 4096 ||
 	   width % 4 != 0 || height % 4 != 0 || em == 0 ||
@@ -58,19 +67,24 @@ load_overlay_atlas :: proc(r: ^Renderer, data: []byte) -> w.TextureView {
 		}
 		panel.glyphs[glyph.code] = glyph
 	}
+	for i in Icon {
+		if panel.glyphs[ICON_BASE + int(i)].width == 0 {
+			return nil
+		}
+	}
 	texture := w.DeviceCreateTexture(r.device, &{
-		label = "Performance font", dimension = ._2D,
-		size = {width, height, 1}, format = .R8Unorm, mipLevelCount = 3,
+		label = "Game interface", dimension = ._2D,
+		size = {width, height, 1}, format = .RGBA8Unorm, mipLevelCount = 3,
 		sampleCount = 1, usage = {.CopyDst, .TextureBinding},
 	})
 	defer w.TextureRelease(texture)
 	for level in 0 ..< 3 {
 		w.QueueWriteTexture(
 			r.queue, &{texture = texture, mipLevel = u32(level), aspect = .All},
-			raw_data(data[pixel_offset:]), uint(width * height),
-			&{bytesPerRow = width, rowsPerImage = height}, &{width, height, 1},
+			raw_data(data[pixel_offset:]), uint(width * height * 4),
+			&{bytesPerRow = width * 4, rowsPerImage = height}, &{width, height, 1},
 		)
-		pixel_offset += int(width * height)
+		pixel_offset += int(width * height * 4)
 		width /= 2
 		height /= 2
 	}
@@ -96,7 +110,7 @@ overlay_pipeline :: proc(
 	}
 	target := w.ColorTargetState{format = format, blend = &blend, writeMask = w.ColorWriteMaskFlags_All}
 	return w.DeviceCreateRenderPipeline(r.device, &{
-		label = "Performance overlay", layout = layout,
+		label = "Ocean interface", layout = layout,
 		vertex = {module = module, entryPoint = "vs_overlay", bufferCount = 1, buffers = &buffer},
 		primitive = {topology = .TriangleStrip, frontFace = .CCW, cullMode = .None},
 		multisample = {count = 1, mask = max(u32)},
@@ -165,7 +179,6 @@ draw_overlay :: proc(panel: ^Overlay, pass: w.RenderPassEncoder, window: bool) {
 }
 
 begin_panel :: proc(panel: ^Overlay, width, height: u32, origin: [2]f32, scale: f32) {
-	panel.count = 0
 	panel.to_clip = {2 / f32(width), -2 / f32(height)}
 	panel.origin = origin
 	panel.scale = scale
@@ -181,7 +194,7 @@ panel_quad :: proc(
 	panel.quads[panel.count] = {
 		clip = {pos.x, pos.y, clip_size.x, clip_size.y},
 		uv = uv,
-		shape = {extent.x, extent.y, radius * panel.scale},
+		shape = {extent.x, extent.y, radius * panel.scale if radius >= 0 else radius},
 		ink = ink,
 	}
 	panel.count += 1
@@ -194,10 +207,34 @@ panel_rect :: proc(panel: ^Overlay, x, y, w, h: f32, ink: Ink, radius: f32 = 0) 
 }
 
 lookup_glyph :: proc(panel: ^Overlay, code: rune) -> Glyph {
-	if int(code) >= len(panel.glyphs) || panel.glyphs[code].code == 0 {
+	if int(code) >= ICON_BASE || panel.glyphs[code].code == 0 {
 		return panel.glyphs['?']
 	}
 	return panel.glyphs[code]
+}
+
+text_width :: proc(panel: ^Overlay, size: f32, text: string) -> f32 {
+	width: f32
+	for code in text {
+		width += lookup_glyph(panel, code).advance
+	}
+	return width * size / panel.em
+}
+
+// Image centres and widths are in the same logical units as panel_text.
+// Rotation uses the unused corner-radius fields and is for square icons.
+picture :: proc(
+	panel: ^Overlay, icon: Icon, x, y, width: f32,
+	ink: Ink = {255, 255, 255, 255}, axis: [2]f32 = {1, 0},
+) {
+	g := panel.glyphs[ICON_BASE + int(icon)]
+	size := [2]f32{f32(g.width), f32(g.height)}
+	extent := size * (width / size.x)
+	origin := [2]f32{x, y} - extent * .5
+	uv := [2]f32{f32(g.x), f32(g.y)} * panel.texel
+	span := size * panel.texel
+	panel_quad(panel, origin, extent, ink, -2, {uv.x, uv.y, span.x, span.y})
+	panel.quads[panel.count-1].shape.xy = axis
 }
 
 panel_text :: proc(
@@ -207,10 +244,7 @@ panel_text :: proc(
 	s := size / panel.em
 	cursor := x
 	if align != .Left {
-		width: f32
-		for code in text {
-			width += lookup_glyph(panel, code).advance * s
-		}
+		width := text_width(panel, size, text)
 		cursor -= width if align == .Right else width * .5
 	}
 	for code in text {

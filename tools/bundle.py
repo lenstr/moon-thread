@@ -80,13 +80,15 @@ def build_app(binary: Path, scratch: Path) -> Path:
     assets = ROOT / "assets"
     patterns = (
         "*.mesh",
-        "performance.atlas",
+        "interface.atlas",
         "audio/*.wav",
         "textures/*.png",
         "fonts/OFL.txt",
     )
     for pattern in patterns:
         for asset in assets.glob(pattern):
+            if asset.name == "hud.mesh":
+                continue
             target = resources / "assets" / asset.relative_to(assets)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(asset, target)
@@ -158,7 +160,6 @@ def verify_app(app: Path, binary: Path) -> None:
                 raise RuntimeError(f"Different bundled gameplay or image at {label}")
             print(f"Verified bundle at {label}, tick {tick}")
             if label == "hud":
-                # Only a window or --stats loads the diagnostic font atlas.
                 # Live counters vary, so require a visible change on this tick.
                 panel = work / "performance.png"
                 subprocess.run(
@@ -182,8 +183,7 @@ def main() -> None:
         parser.error("The app bundle requires macOS and the Xcode command line tools.")
     required = (
         args.binary,
-        ROOT / "assets/hud.mesh",
-        ROOT / "assets/performance.atlas",
+        ROOT / "assets/interface.atlas",
     )
     if not all(path.is_file() for path in required):
         parser.error("Run mise run build before packaging.")

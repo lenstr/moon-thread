@@ -59,11 +59,14 @@ moon_map_open :: proc "c" () -> bool {
 }
 
 @(export)
-moon_click :: proc "c" (x, y, width, height: f32) {
+moon_click :: proc "c" (x, y, width, height: f32) -> int {
 	context = runtime.default_context()
-	if web.game.map_open {
-		atlas_click(&web.game, {x, y}, {width, height})
+	handled, action := interface_click(&web.scratch.screen, &web.session, {x, y}, {width, height})
+	if !handled {
+		return -1
 	}
+	persist_discoveries()
+	return int(action)
 }
 
 @(export)

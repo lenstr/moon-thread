@@ -266,9 +266,6 @@ build_geometry :: proc(b: ^Builder, layout: ^gpu.Geometry) -> bool {
 	if !assemble(b, &layout.world, ocean, actors) {
 		return false
 	}
-	if !place_file(b, "assets/hud.mesh", 0) {
-		return false
-	}
 	opaque := u32(len(b.solid))
 	append(&b.solid, ..b.glass[:])
 	// One indexed fish mesh, drawn with a different pose per instance.

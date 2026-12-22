@@ -2,7 +2,7 @@ package main
 
 import la "core:math/linalg"
 
-// The map uses the same 1280 × 720 coordinate system as tools/hud.py.
+// Map coordinates are independent of the displayed dial size and camera.
 MAP_CENTER :: [2]f32{388, 343}
 MAP_RADIUS :: f32(246)
 
@@ -84,19 +84,7 @@ set_course :: proc(g: ^Game, pin: int) {
 	}
 }
 
-// Use logical window coordinates for input. This also covers a Retina window
-// whose physical framebuffer can be twice as large as the pointer space.
-atlas_click :: proc(g: ^Game, point, size: [2]f32) {
-	if size.x <= 0 || size.y <= 0 {
-		return
-	}
-	scale := min(size.x / 1280, size.y / 720)
-	p := (point - size * .5) / scale + [2]f32{640, 360}
-	if p.x >= 708 && p.x <= 1142 && p.y >= 164 && p.y < 549 {
-		g.selection = 1 + int((p.y - 164) / 55)
-		set_course(g, g.selection)
-		return
-	}
+select_chart_point :: proc(g: ^Game, p: [2]f32) {
 	delta := p - MAP_CENTER
 	if la.length(delta) > MAP_RADIUS {
 		return
