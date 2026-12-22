@@ -75,6 +75,104 @@ def resize(page: Page, w: int, h: int) -> None:
     expect(pixels <= 1536 * 1024 + 2048, "Unexpected mobile framebuffer allocation")
 
 
+def check_quality(page: Page) -> None:
+    initial = state(page)
+    expect(initial["mobile"] and initial["samples"] == 1, "Missing phone preset")
+    for w, h in ((320, 568), (568, 320), (390, 844)):
+        resize(page, w, h)
+        page.tap("#graphics")
+        check_bounds(page, "#quality button")
+        snapshot(page, f"graphics-{w}")
+        page.tap("#quality [data-close]")
+
+    page.tap("#graphics")
+    page.tap('[data-quality="quality"]')
+    page.wait_for_function("moonCheck.state().samples === 4")
+    expect(not state(page)["mobile"], "Full preset kept the light shader")
+    page.reload()
+    wait_for_game(page)
+    expect(state(page)["samples"] == 4, "Quality was lost on reload")
+    expect(
+        page.evaluate("!localStorage.getItem('moon-thread:graphics')"),
+        "Changed the real graphics preference",
+    )
+    page.evaluate("""() => {
+        window.releasedTargets = [];
+        const destroy = GPUTexture.prototype.destroy;
+        GPUTexture.prototype.destroy = function() {
+            releasedTargets.push(this.label);
+            return destroy.call(this);
+        };
+    }""")
+    page.tap("#play")
+    ticks(page, 8)
+    page.keyboard.press("Escape")
+    before = state(page)
+    for mode in ("battery", "quality", "smooth", "auto"):
+        page.tap("#graphics")
+        page.tap(f'[data-quality="{mode}"]')
+        frames(page, 3)
+        after = state(page)
+        expected = 1 if mode in {"auto", "quality"} else 0.75
+        expect(
+            abs(after["width"] - before["width"] * expected) <= 1,
+            f"Wrong resolution for {mode}",
+        )
+        expect(after["mobile"] == (mode != "quality"), f"Wrong shader for {mode}")
+        for field in ("tick", "phase", "position", "pin", "pearls"):
+            expect(after[field] == before[field], f"{mode} changed {field}")
+    expect(
+        page.evaluate("""() => releasedTargets.includes("MSAA color") &&
+            releasedTargets.includes("Scene HDR") && releasedTargets.includes("Sun shadow")"""),
+        "Superseded frame targets were left for garbage collection",
+    )
+    expect(
+        page.evaluate("""() => performance.getEntriesByType("resource")
+            .filter(entry => entry.name.includes("vertices")).length === 1"""),
+        "Changing quality reloaded the mesh",
+    )
+    page.reload()
+    wait_for_game(page)
+
+
+def check_cadence(page: Page) -> None:
+    result = page.evaluate("""async () => {
+        const { Graphics } = await import("./quality.js");
+        const g = new Graphics(true);
+        const rates = [];
+        for (const mode of ["auto", "battery", "quality"]) {
+            for (const hz of [60, 90, 120]) {
+                g.select(mode);
+                let submitted = 0;
+                for (let i = 0; i < hz * 2; i++) {
+                    if (g.due(i * 1000 / hz)) {
+                        submitted++;
+                    }
+                }
+                rates.push(submitted);
+            }
+        }
+        g.select("auto");
+        g.adapt(1500);
+        const densities = [g.density];
+        for (let i = 0; i < 120; i++) {
+            g.adapt(25);
+        }
+        densities.push(g.density);
+        for (let i = 0; i < 600; i++) {
+            g.adapt(16.7);
+        }
+        densities.push(g.density);
+        for (let i = 0; i < 600; i++) {
+            g.adapt(16.7);
+        }
+        densities.push(g.density);
+        return { rates, densities };
+    }""")
+    expect(result["rates"] == [120, 120, 120, 60, 60, 60, 120, 180, 240], str(result))
+    expect(result["densities"] == [2, 1.75, 1.75, 2], str(result))
+
+
 def check_layouts(page: Page) -> None:
     initial = state(page)
     expect(
@@ -330,6 +428,8 @@ def run(url: str) -> None:
             page.goto(url, timeout=60000)
             wait_for_game(page)
             memory = page.evaluate("moonCheck.memory()")
+            check_cadence(page)
+            check_quality(page)
             check_layouts(page)
             check_gestures(page)
             check_atlas(page)

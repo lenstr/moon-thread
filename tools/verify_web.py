@@ -552,6 +552,8 @@ def check_game(
     wait_for_game(page)
     memory = page.evaluate("moonCheck.memory()")
     startup = page.evaluate("moonCheck.readyMs")
+    initial = state(page)
+    expect(not initial["mobile"] and initial["samples"] == 4, "Wrong desktop preset")
     print(f"Chromium {browser.version}, Wasm {memory / 2**20:.2f} MiB")
     if profile:
         page.click("#play")

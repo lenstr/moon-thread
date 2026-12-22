@@ -5,6 +5,7 @@ import w "deps:wgpu"
 SHADOW_SIZE :: 2048
 
 Shadow :: struct {
+	texture:  w.Texture,
 	depth:    w.TextureView,
 	pcf:      w.Sampler,
 	pipeline: w.RenderPipeline,
@@ -17,7 +18,7 @@ setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
 		r, .Depth32Float, {.RenderAttachment, .TextureBinding},
 		"Sun shadow", size, size,
 	)
-	defer w.TextureRelease(texture)
+	r.shadow.texture = texture
 	r.shadow.depth = w.TextureCreateView(texture)
 	r.shadow.pcf = w.DeviceCreateSampler(r.device, &{
 		addressModeU = .ClampToEdge,
@@ -69,6 +70,12 @@ release_shadow :: proc(shadow: ^Shadow) {
 	}
 	if shadow.depth != nil {
 		w.TextureViewRelease(shadow.depth)
+	}
+	if shadow.texture != nil {
+		when ODIN_OS == .JS {
+			w.TextureDestroy(shadow.texture)
+		}
+		w.TextureRelease(shadow.texture)
 	}
 	if shadow.pcf != nil {
 		w.SamplerRelease(shadow.pcf)

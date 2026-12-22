@@ -19,6 +19,9 @@ Frame_Targets :: struct {
 	readback:        Readback,
 	post_group:      w.BindGroup,
 	bloom:           Bloom_Targets,
+	// HDR, depth, optional MSAA, light shafts and each bloom level.
+	textures:        [BLOOM_LEVELS + 4]w.Texture,
+	texture_count:   int,
 }
 
 make_texture :: proc(
@@ -36,6 +39,20 @@ make_texture :: proc(
 	})
 }
 
+// Removing a JS handle only makes the object eligible for collection.
+// Retain the textures until resize so WebGPU can recycle their memory
+// immediately, even when the JS heap is too small to trigger collection.
+frame_view :: proc(frame: ^Frame_Targets, texture: w.Texture) -> w.TextureView {
+	view := w.TextureCreateView(texture)
+	when ODIN_OS == .JS {
+		frame.textures[frame.texture_count] = texture
+		frame.texture_count += 1
+	} else {
+		w.TextureRelease(texture)
+	}
+	return view
+}
+
 make_attachment :: proc(
 	r: ^Renderer, format: w.TextureFormat, label: string, samples: u32 = 1,
 ) -> w.TextureView {
@@ -44,8 +61,7 @@ make_attachment :: proc(
 		usage += {.TextureBinding}
 	}
 	texture := make_texture(r, format, usage, label, r.width, r.height, samples)
-	defer w.TextureRelease(texture)
-	return w.TextureCreateView(texture)
+	return frame_view(&r.frame, texture)
 }
 
 // Keep roughly a thousand rays across a landscape frame. The main scene,
@@ -79,8 +95,7 @@ make_shaft_target :: proc(r: ^Renderer) {
 		r, .RGBA16Float, {.RenderAttachment, .TextureBinding}, "Water light and ray length",
 		grid.x, grid.y,
 	)
-	defer w.TextureRelease(texture)
-	frame.shafts = w.TextureCreateView(texture)
+	frame.shafts = frame_view(frame, texture)
 	// This pass reads depth and sunlight only. Its output is bound in the
 	// following pass, so a texture never aliases its own render attachment.
 	layout := w.RenderPipelineGetBindGroupLayout(r.shafts, 0)
@@ -161,6 +176,10 @@ release_targets :: proc(frame: ^Frame_Targets) {
 		if view != nil {
 			w.TextureViewRelease(view)
 		}
+	}
+	for texture in frame.textures[:frame.texture_count] {
+		w.TextureDestroy(texture)
+		w.TextureRelease(texture)
 	}
 	if frame.output != nil {
 		w.TextureRelease(frame.output)

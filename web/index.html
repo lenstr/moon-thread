@@ -93,6 +93,13 @@
                 <button class="round" id="sound" aria-label="Выключить звук" title="Выключить звук (M)">
                     <svg aria-hidden="true"><use href="#mt-volume"/></svg>
                 </button>
+                <button class="round" id="graphics" aria-label="Графика" title="Графика" aria-haspopup="dialog">
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M3 5h4m4 0h10M3 12h10m4 0h4M3 19h6m4 0h8"/>
+                        <circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/>
+                        <circle cx="11" cy="19" r="2"/>
+                    </svg>
+                </button>
                 <button class="round" id="fullscreen" aria-label="Во весь экран" title="Во весь экран (F)">
                     <svg aria-hidden="true"><use href="#mt-full"/></svg>
                 </button>
@@ -113,6 +120,37 @@
             </section>
         </div>
     </main>
+    <dialog id="quality" aria-labelledby="quality-title">
+        <header>
+            <img src="pearl.webp" alt="">
+            <h2 id="quality-title">Графика</h2>
+            <button class="round" data-close aria-label="Закрыть настройки графики">
+                <svg aria-hidden="true"><use href="#mt-close"/></svg>
+            </button>
+        </header>
+        <div id="presets">
+            <button data-quality="auto">
+                <svg aria-hidden="true"><use href="#mt-star"/></svg>
+                <span>Авто<small id="auto-description">Подобрать настройки под устройство</small></span>
+                <svg aria-hidden="true"><use href="#mt-check"/></svg>
+            </button>
+            <button data-quality="smooth">
+                <svg aria-hidden="true"><use href="#mt-wave"/></svg>
+                <span>Плавность<small>До 60 кадров в секунду при меньшей нагрузке</small></span>
+                <svg aria-hidden="true"><use href="#mt-check"/></svg>
+            </button>
+            <button data-quality="quality">
+                <svg aria-hidden="true"><use href="#mt-eye"/></svg>
+                <span>Качество<small>Чёткие контуры, детальные тени и свет</small></span>
+                <svg aria-hidden="true"><use href="#mt-check"/></svg>
+            </button>
+            <button data-quality="battery">
+                <svg aria-hidden="true"><use href="#mt-bolt"/></svg>
+                <span>Экономия заряда<small>До 30 кадров в секунду</small></span>
+                <svg aria-hidden="true"><use href="#mt-check"/></svg>
+            </button>
+        </div>
+    </dialog>
     <dialog id="routes" aria-labelledby="routes-title">
         <header>
             <img src="beacon.webp" alt="">

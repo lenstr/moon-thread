@@ -112,8 +112,7 @@ make_bloom_targets :: proc(r: ^Renderer) {
 		texture := make_texture(
 			r, .RGBA16Float, {.RenderAttachment, .TextureBinding}, "Bloom", width, height,
 		)
-		view = w.TextureCreateView(texture)
-		w.TextureRelease(texture)
+		view = frame_view(&r.frame, texture)
 		b.sources[i + 1] = bloom_source(r, view)
 	}
 }

@@ -98,11 +98,40 @@ release_mesh :: proc(r: ^Renderer) {
 	}
 }
 
+// These are the only pipelines whose sample count or depth layout can
+// change at runtime. Geometry, materials, the swarm and the HUD stay live.
+release_scene_pipelines :: proc(r: ^Renderer) {
+	release_targets(&r.frame)
+	release_shadow(&r.shadow)
+	r.shadow = {}
+	if r.scene_group != nil {
+		w.BindGroupRelease(r.scene_group)
+		r.scene_group = nil
+	}
+	if r.post_layout != nil {
+		w.BindGroupLayoutRelease(r.post_layout)
+		r.post_layout = nil
+	}
+	if r.post_sampler != nil {
+		w.SamplerRelease(r.post_sampler)
+		r.post_sampler = nil
+	}
+	pipelines := [?]^w.RenderPipeline{
+		&r.opaque, &r.nearby, &r.translucent, &r.shafts, &r.post, &r.window_post,
+	}
+	for pipeline in pipelines {
+		if pipeline^ != nil {
+			w.RenderPipelineRelease(pipeline^)
+			pipeline^ = nil
+		}
+	}
+}
+
 destroy :: proc(r: ^Renderer) {
 	when ODIN_OS != .JS {
 		wait_idle(r)
 	}
-	release_targets(&r.frame)
+	release_scene_pipelines(r)
 	release_bloom(&r.bloom)
 	release_profile(&r.profile)
 	release_overlay(&r.overlay)
@@ -110,25 +139,9 @@ destroy :: proc(r: ^Renderer) {
 	if r.instances != nil {
 		w.BufferRelease(r.instances)
 	}
-	release_shadow(&r.shadow)
 	release_mesh(r)
-	if r.scene_group != nil {
-		w.BindGroupRelease(r.scene_group)
-	}
-	if r.post_layout != nil {
-		w.BindGroupLayoutRelease(r.post_layout)
-	}
-	if r.post_sampler != nil {
-		w.SamplerRelease(r.post_sampler)
-	}
 	if r.uniforms != nil {
 		w.BufferRelease(r.uniforms)
-	}
-	pipelines := [?]w.RenderPipeline{r.opaque, r.nearby, r.translucent, r.shafts, r.post, r.window_post}
-	for pipeline in pipelines {
-		if pipeline != nil {
-			w.RenderPipelineRelease(pipeline)
-		}
 	}
 	if r.surface != nil {
 		w.SurfaceRelease(r.surface)

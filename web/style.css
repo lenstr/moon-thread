@@ -366,13 +366,13 @@ dt {
     font-weight: 800;
 }
 
-#itineraries {
+#itineraries, #presets {
     display: grid;
     gap: 12px;
     margin-top: 20px;
 }
 
-#itineraries button {
+#itineraries button, #presets button {
     border-radius: 23px;
     padding: 12px 15px;
     text-align: left;
@@ -380,7 +380,7 @@ dt {
     color: var(--gold);
 }
 
-#itineraries span {
+#itineraries span, #presets span {
     flex-grow: 1;
     font-size: 1.08em;
 }
@@ -390,7 +390,7 @@ dt {
     height: auto;
 }
 
-#itineraries small {
+#itineraries small, #presets small {
     display: block;
     font-size: .79em;
     line-height: 1.28;
@@ -407,6 +407,38 @@ kbd {
 
 #itineraries svg {
     width: 1em;
+}
+
+#presets small {
+    text-wrap: pretty;
+}
+
+#presets button {
+    border-radius: 20px;
+    color: var(--pearl);
+}
+
+#presets button[aria-pressed="true"] {
+    border-color: var(--mint);
+    background: linear-gradient(135deg, #195367, #133855);
+}
+
+#presets button[aria-pressed="true"] span {
+    color: var(--mint);
+}
+
+#presets svg:first-child {
+    color: var(--gold);
+    font-size: 1.16em;
+}
+
+#presets svg:last-child {
+    color: var(--mint);
+    visibility: hidden;
+}
+
+#presets button[aria-pressed="true"] svg:last-child {
+    visibility: visible;
 }
 
 #routes p {
@@ -505,13 +537,14 @@ kbd {
 
     .paused #tools {
         width: 100%;
+        gap: clamp(4px, 2vw, 12px);
     }
 
     dialog {
         font-size: .92rem;
     }
 
-    #itineraries button {
+    #itineraries button, #presets button {
         gap: 10px;
         padding: 11px;
     }
@@ -542,6 +575,22 @@ kbd {
 
     .paused #choices {
         grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    #quality {
+        width: min(94vw, 42rem);
+    }
+
+    #presets {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-top: 8px;
+        gap: 8px;
+    }
+
+    #presets button {
+        font-size: .86rem;
+        padding: 9px;
+        gap: 7px;
     }
 
     .paused #choices button:not(.primary) {

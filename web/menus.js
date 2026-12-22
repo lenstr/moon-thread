@@ -7,6 +7,7 @@ const hints = document.querySelector("#hints");
 const home = document.querySelector("#home");
 const routes = document.querySelector("#routes");
 const guide = document.querySelector("#guide");
+const quality = document.querySelector("#quality");
 
 function icon(button, glyph) {
     button.querySelector("use").setAttribute("href", "#mt-" + glyph);
@@ -53,7 +54,41 @@ function moveFocus(root, backwards) {
     buttons[(next + buttons.length) % buttons.length]?.focus();
 }
 
-export function connectMenus({ start, command, controls, hasSound, phase }) {
+function connectGraphics(graphics, changeQuality) {
+    const opener = document.querySelector("#graphics");
+    const presets = quality.querySelectorAll("[data-quality]");
+    document.querySelector("#auto-description").textContent = graphics.phone
+        ? "Игра подстраивает разрешение для плавного движения"
+        : "Полное качество с частотой экрана";
+
+    function markSelection() {
+        for (const choice of presets) {
+            const active = graphics.mode === choice.dataset.quality;
+            choice.setAttribute("aria-pressed", String(active));
+            if (active) {
+                opener.title = "Графика · " + choice.querySelector("span").firstChild.textContent;
+            }
+        }
+    }
+
+    markSelection();
+    opener.addEventListener("click", () => {
+        quality.showModal();
+        quality.querySelector('[aria-pressed="true"]').focus();
+    });
+    for (const choice of presets) {
+        choice.addEventListener("click", () => {
+            quality.close();
+            if (choice.dataset.quality !== graphics.mode) {
+                changeQuality(choice.dataset.quality);
+                markSelection();
+            }
+        });
+    }
+}
+
+export function connectMenus({ start, command, controls, hasSound, phase, graphics, changeQuality }) {
+    connectGraphics(graphics, changeQuality);
     tools.hidden = false;
     sound.hidden = !hasSound;
     fullscreen.hidden = !document.fullscreenEnabled;
@@ -105,7 +140,7 @@ export function connectMenus({ start, command, controls, hasSound, phase }) {
         // A modal handles Escape and Tab itself. Physical keys still work
         // with a Russian input source selected.
         const modal = document.querySelector("dialog[open]");
-        if (modal === guide) {
+        if (modal === guide || modal === quality) {
             return;
         }
         if (code === "KeyP" && (routes.open || phase() === "title")) {

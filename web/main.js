@@ -1,3 +1,4 @@
+import { Graphics } from "./quality.js";
 import { loadSounds } from "./audio.js";
 import { prepareTouch, touchEnabled } from "./touch.js";
 import { connectControls } from "./controls.js";
@@ -15,8 +16,7 @@ const notice = document.querySelector("#notice");
 const tools = document.querySelector("#tools");
 const checking = new URLSearchParams(location.search).has("verify");
 
-const mobile = navigator.userAgentData?.mobile || /Android/.test(navigator.userAgent) ||
-    matchMedia("(pointer: coarse) and (hover: none)").matches;
+const graphics = new Graphics(checking);
 
 let engine;
 let sound;
@@ -36,20 +36,32 @@ function resize() {
         redraw(true);
         return;
     }
-    // Limit the render area on scaled Retina desktops. Preserve the aspect
-    // ratio and physical pixels for ordinary windows up to one 4K frame.
+    measureCanvas();
+    redraw(true);
+}
+
+function measureCanvas() {
     const viewWidth = Math.max(1, canvas.clientWidth);
     const viewHeight = Math.max(1, canvas.clientHeight);
-    const touch = touchEnabled();
-    const area = touch ? 1536 * 1024 : 3840 * 2160;
-    const scale = Math.min(
-        touch ? Math.min(devicePixelRatio, 2) : devicePixelRatio,
-        Math.sqrt(area / (viewWidth * viewHeight)),
-        8192 / Math.max(viewWidth, viewHeight),
-    );
+    const scale = graphics.scale(viewWidth, viewHeight, touchEnabled());
     width = Math.max(1, Math.round(viewWidth * scale));
     height = Math.max(1, Math.round(viewHeight * scale));
-    redraw(true);
+}
+
+function changeQuality(mode) {
+    graphics.select(mode);
+    measureCanvas();
+    try {
+        if (!engine.game.moon_quality(graphics.light, width, height)) {
+            throw new Error("Не удалось переключить графику. Обновите страницу для повтора.");
+        }
+        if (!graphics.save()) {
+            showNotice("Настройка действует до закрытия страницы");
+        }
+        redraw(true);
+    } catch (error) {
+        fail(error);
+    }
 }
 
 function showNotice(message) {
@@ -149,6 +161,7 @@ function cadence(elapsed) {
 }
 
 function stopFrames() {
+    graphics.restart();
     sound?.pause();
     cancelAnimationFrame(frameRequest);
     frameRequest = 0;
@@ -187,7 +200,15 @@ function frame(time) {
         if (phase !== "playing") {
             return;
         }
+        const benchmark = canvas.classList.contains("benchmark");
+        if (!benchmark && !graphics.due(time)) {
+            redraw();
+            return;
+        }
         const elapsed = lastFrame ? time - lastFrame : 0;
+        if (!benchmark && graphics.adapt(elapsed)) {
+            measureCanvas();
+        }
         cadence(elapsed);
         const events = game.moon_update(elapsed, period);
         if (events) {
@@ -205,7 +226,9 @@ function frame(time) {
             canvas.classList.toggle("atlas", atlas);
         }
         lastFrame = atlas ? 0 : time;
-        if (!atlas) {
+        if (atlas) {
+            graphics.restart();
+        } else {
             redraw();
         }
     } catch (error) {
@@ -336,7 +359,7 @@ async function setup() {
         }
     });
     document.querySelector("#retry").addEventListener("click", () => location.reload());
-    engine = await loadEngine(width, height, updateLoading, fail, checking, mobile);
+    engine = await loadEngine(width, height, updateLoading, fail, checking, graphics.light);
     try {
         sound = await loadSounds(engine.game, engine.assets, checking);
     } catch (error) {
@@ -347,7 +370,10 @@ async function setup() {
         return;
     }
     controls = connectControls(engine.game, canvas, () => phase === "playing", command, redraw);
-    connectMenus({ start, command, controls, hasSound: Boolean(sound), phase: () => phase });
+    connectMenus({
+        start, command, controls, graphics, changeQuality,
+        hasSound: Boolean(sound), phase: () => phase,
+    });
     if (checking) {
         checkInterface();
     }
