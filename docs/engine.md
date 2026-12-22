@@ -196,16 +196,31 @@ HTTP. При выпуске новой версии неизменившиеся
 
 ### Публикация на GitHub Pages
 
-[Сценарий Actions](../.github/workflows/pages.yml) собирает игру на macOS
-после отправки в `main`. На сборке устанавливаются инструменты из
-Homebrew и mise, выполняются `mise run test` и `mise run pages`.
-В артефакт Pages попадает только `build/pages`. Разрешения на публикацию
-и OIDC получает отдельное задание развёртывания. В настройках Pages
-выбран источник GitHub Actions. Повторный запуск доступен в Actions
-через **Deploy to GitHub Pages** → **Run workflow** для `main`.
+[Сценарий Actions](../.github/workflows/pages.yml) выполняется на стандартном
+раннере GitHub `ubuntu-26.04` для x86-64. [Dockerfile](../Dockerfile)
+закрепляет базовый образ Ubuntu 26.04, версии mise, uv, Python, FreeType
+и libwebp. Версия Odin задана в [mise.toml](../mise.toml). SDL3 для
+компоновки тестов и генератора ресурсов берётся из пакета `libsdl3-dev`.
+Причину фиксации библиотек изображений показывает
+[сверка первой сборки Linux с Mac](logs/2026-12-22.5-web-build-linux.md).
 
-Сборка веб-версии обходится без Metal. Для Linux ARM64 проверены
-[зависимости и сверка пакета с Mac](logs/2026-12-22.5-web-build-linux.md).
+BuildKit сохраняет слои инструментов в кэше GitHub Actions. На каждом
+запуске этап `game` без доступа к сети выполняет `mise run test` и
+`mise run pages`. Из контейнера в `build/pages` копируется только сайт.
+Образ в реестр не отправляется. На компьютере с Docker Buildx повторить
+сборку можно в отдельный пустой каталог.
+
+```sh
+docker buildx build --platform linux/amd64 --no-cache-filter game \
+    --output type=local,dest=build/pages-linux .
+```
+
+Для проверки перед публикацией запустите **Deploy to GitHub Pages** →
+**Run workflow** на отдельной ветке. Задание сборки загружает артефакт
+`github-pages`. В нём находится `artifact.tar`. Только для `main`
+запускается задание развёртывания с разрешениями на публикацию и OIDC.
+В настройках Pages выбран источник GitHub Actions. У каждой ветки своя
+группа запусков, поэтому пробная сборка не отменяет выпуск с `main`.
 
 Готовую игру можно проверить без записи в основной журнал. Эти команды
 запускают изолированные браузеры и используют тестовую запись сайта.

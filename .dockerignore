@@ -1,0 +1,13 @@
+# The web build needs only source files. In particular, keep the Mac's
+# generated meshes, native libraries and tested builds out of the context.
+*
+!mise.toml
+!assets/
+!pwa/
+!src/
+!tools/
+!web/
+assets/*.mesh
+assets/*.atlas
+**/__pycache__/
+**/.DS_Store
