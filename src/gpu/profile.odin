@@ -84,10 +84,16 @@ mark :: proc(r: ^Renderer, section: Marker) -> ^w.PassTimestampWrites {
 }
 
 on_profile_map :: proc "c" (
-	status: w.MapAsyncStatus, message: string, user, unused: rawptr,
+	status: w.MapAsyncStatus, message: string, user, buffer: rawptr,
 ) {
+	// A browser can finish an old request after the renderer has been
+	// rebuilt at the same address. Only its original buffer may complete it.
+	p := (^Profile)(user)
+	if rawptr(p.readback) != buffer || intrinsics.atomic_load(&p.mapping) != .Waiting {
+		return
+	}
 	state := Profile_Map.Ready if status == .Success else Profile_Map.Failed
-	intrinsics.atomic_store((^Profile_Map)(user), state)
+	intrinsics.atomic_store(&p.mapping, state)
 }
 
 // On Metal a resolve encoded in the measured command buffer can return
@@ -105,7 +111,8 @@ resolve_profile :: proc(r: ^Renderer) {
 
 	intrinsics.atomic_store(&p.mapping, .Waiting)
 	w.BufferMapAsync(p.readback, {.Read}, 0, TIMING_BYTES, {
-		mode = .AllowSpontaneos, callback = on_profile_map, userdata1 = &p.mapping,
+		mode = .AllowSpontaneos, callback = on_profile_map,
+		userdata1 = p, userdata2 = rawptr(p.readback),
 	})
 }
 
@@ -168,10 +175,18 @@ release_profile :: proc(p: ^Profile) {
 		w.BufferRelease(p.resolve)
 	}
 	if p.readback != nil {
-		if intrinsics.atomic_load(&p.mapping) == .Ready {
-			w.BufferUnmap(p.readback)
+		when ODIN_OS == .JS {
+			// mapAsync can finish between two frames. Odin's browser binding
+			// only creates a Wasm mapping in GetConstMappedRange, paired with
+			// Unmap inside poll_profile. Discard an unread range directly.
+			w.BufferDestroy(p.readback)
+		} else {
+			if intrinsics.atomic_load(&p.mapping) == .Ready {
+				w.BufferUnmap(p.readback)
+			}
 		}
 		w.BufferRelease(p.readback)
+		p.readback = nil
 	}
 }
 

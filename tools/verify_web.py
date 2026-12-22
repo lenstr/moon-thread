@@ -676,7 +676,24 @@ def check_device_loss(browser: Browser, url: str) -> None:
     lens = state(page)["lens"]
     wrong = (lens["choices"].index(lens["animal"]) + 1) % 3
     page.keyboard.press(str(wrong + 1))
-    page.evaluate("dropDevice()")
+    page.wait_for_function("i => moonCheck.state().lens.missed[i]", arg=wrong)
+    # Lose the device between mapAsync resolving and the next animation
+    # frame reading the range. A random drop rarely hits that interval.
+    page.evaluate("""() => {
+        if (!moonCheck.timestamps) {
+            dropDevice();
+            return;
+        }
+        const map = GPUBuffer.prototype.mapAsync;
+        GPUBuffer.prototype.mapAsync = function(...args) {
+            const ready = map.apply(this, args);
+            if (this.label === "Timestamp readback") {
+                GPUBuffer.prototype.mapAsync = map;
+                ready.then(() => dropDevice());
+            }
+            return ready;
+        };
+    }""")
     page.wait_for_function(
         "deviceCount > 2 || !document.querySelector('#problem').hidden"
     )
@@ -690,7 +707,8 @@ def check_device_loss(browser: Browser, url: str) -> None:
     )
     page.click("#retry")
     page.wait_for_selector("#problem")
-    expect("geometry" in page.inner_text("#message"), "Missed a failed restore upload")
+    error = page.inner_text("#message")
+    expect("geometry" in error, f"Missed a failed restore upload: {error}")
     page.click("#retry")
     wait_for_assets(page, restoring=True)
     expect(page.evaluate("deviceCount === 4"), "Manual recovery failed")
@@ -703,6 +721,7 @@ def check_device_loss(browser: Browser, url: str) -> None:
     page.click("#play")
     page.keyboard.press("Escape")
     page.wait_for_function("tick => moonCheck.state().tick > tick", arg=tick)
+    page.wait_for_function("moonCheck.state().gpu_samples > 0 || !moonCheck.timestamps")
     page.close()
 
 
