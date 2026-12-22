@@ -36,9 +36,18 @@ body {
 }
 
 #ocean {
+    object-fit: contain;
     outline: none;
     touch-action: none;
     cursor: grab;
+}
+
+/* Keep the measured frame and the pointer hit area at the same aspect
+   ratio, even when a window manager tiles the browser into a narrow column. */
+#ocean.benchmark {
+    width: min(100vw, 100dvh * var(--frame-aspect));
+    height: min(100dvh, 100vw / var(--frame-aspect));
+    margin: auto;
 }
 
 #ocean:active {

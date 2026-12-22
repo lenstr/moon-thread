@@ -16,7 +16,7 @@ from threading import Thread
 from typing import Any
 
 from PIL import Image, ImageStat
-from playwright.sync_api import Browser, Page, Playwright, sync_playwright
+from playwright.sync_api import Browser, FloatRect, Page, Playwright, sync_playwright
 from web_checks import (
     HEIGHT,
     OUTPUT,
@@ -328,6 +328,58 @@ def capture_scene(
     return compare_scene(name, actual, route, tick, atlas, hud)
 
 
+def check_viewport(page: Page, width: int, height: int) -> FloatRect:
+    page.wait_for_function(
+        """([width, height]) => {
+            const canvas = document.querySelector("#ocean");
+            return canvas.width === width && canvas.height === height;
+        }""",
+        arg=[width, height],
+    )
+    box = page.locator("#ocean").bounding_box()
+    view = page.viewport_size
+    if not box or not view:
+        raise RuntimeError("Missing canvas or viewport")
+    scale = min(view["width"] / width, view["height"] / height)
+    for axis, extent in (("x", width), ("y", height)):
+        side = "width" if axis == "x" else "height"
+        size = scale * extent
+        expect(abs(box[side] - size) < 0.1, f"Stretched canvas {side}")
+        expect(abs(box[axis] - (view[side] - size) / 2) < 0.1, "Off-centre canvas")
+    return box
+
+
+def check_portrait(browser: Browser, url: str) -> float:
+    # A tiled Retina window should use its full height in play. A benchmark
+    # with a prescribed 16:9 target must instead fit inside the window.
+    page = browser.new_page(
+        viewport={"width": 694, "height": 888}, device_scale_factor=2
+    )
+    page.goto(url)
+    wait_for_game(page)
+    check_viewport(page, 1388, 1776)
+    error = capture_scene(page, "portrait", 1, 3220, hud=True)
+    page.reload()
+    wait_for_game(page)
+    page.click("#play")
+    page.evaluate("moonCheck.replay(1, 3220, 1920, 1080)")
+    frames(page, 4)
+    box = check_viewport(page, 1920, 1080)
+    page.screenshot(path=OUTPUT / "portrait-benchmark.png")
+    page.keyboard.press("Tab")
+    frames(page, 3)
+    page.mouse.click(
+        box["x"] + box["width"] * 900 / 1280,
+        box["y"] + box["height"] * 190 / 720,
+    )
+    expect(state(page)["pin"] == 1, "Atlas click ignored the canvas position")
+    page.set_viewport_size({"width": 1294, "height": 481})
+    frames(page, 4)
+    check_viewport(page, 1920, 1080)
+    page.close()
+    return error
+
+
 def check_failure_modes(browser: Browser, url: str) -> None:
     page = browser.new_page()
     page.add_init_script("Object.defineProperty(navigator, 'gpu', {value: undefined})")
@@ -437,6 +489,7 @@ def check_game(
         "errors": scenes,
     }
     page.close()
+    scenes["portrait"] = check_portrait(browser, url)
     check_failure_modes(browser, url)
     return report
 

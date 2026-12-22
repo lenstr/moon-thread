@@ -19,6 +19,11 @@ async ({ route, tick, width, height, count }) => {
         last = now;
     }
     const final = moonCheck.state();
+    const box = document.querySelector("#ocean").getBoundingClientRect();
+    const scale = Math.min(innerWidth / width, innerHeight / height);
+    if (Math.abs(box.width - width * scale) > .1 || Math.abs(box.height - height * scale) > .1) {
+        throw new Error("The browser stretched the measured frame.");
+    }
     intervals.sort();
     return {
         width: final.width,

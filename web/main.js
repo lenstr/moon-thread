@@ -26,15 +26,22 @@ let width;
 let height;
 
 function resize() {
+    if (canvas.classList.contains("benchmark")) {
+        // CSS fits the fixed benchmark resolution to the new window.
+        redraw();
+        return;
+    }
     // Limit the render area on scaled Retina desktops. Preserve the aspect
     // ratio and physical pixels for ordinary windows up to one 4K frame.
+    const viewWidth = Math.max(1, canvas.clientWidth);
+    const viewHeight = Math.max(1, canvas.clientHeight);
     const scale = Math.min(
         devicePixelRatio,
-        Math.sqrt((3840 * 2160) / (innerWidth * innerHeight)),
-        8192 / Math.max(innerWidth, innerHeight),
+        Math.sqrt((3840 * 2160) / (viewWidth * viewHeight)),
+        8192 / Math.max(viewWidth, viewHeight),
     );
-    width = Math.max(1, Math.round(innerWidth * scale));
-    height = Math.max(1, Math.round(innerHeight * scale));
+    width = Math.max(1, Math.round(viewWidth * scale));
+    height = Math.max(1, Math.round(viewHeight * scale));
     redraw();
 }
 
@@ -257,6 +264,7 @@ function command(action) {
 function checkInterface() {
     // The test runner uses its own origin and storage. Hold a chosen frame
     // until the browser has actually submitted it to its GPU queue.
+    document.title = "Проверка · Лунная нить";
     window.moonCheck = {
         state: engine.state,
         audio: () => sound?.sample(),
@@ -269,6 +277,9 @@ function checkInterface() {
             }
             width = pixelsX;
             height = pixelsY;
+            canvas.style.setProperty("--frame-aspect", String(width / height));
+            canvas.classList.add("benchmark");
+            document.title = `Замер ${width} × ${height} · Лунная нить`;
             lastFrame = 0;
             count = 0;
             redraw();
