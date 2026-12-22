@@ -34,13 +34,15 @@ def icons(root: Path) -> None:
     output.mkdir()
     with Image.open("assets/icon.png") as original:
         source = original.convert("RGBA")
-    for size in (180, 192, 512):
+    for size in (180, 192):
         image = source.resize((size, size), Image.Resampling.LANCZOS)
         image.save(output / f"icon-{size}.png", optimize=True)
+    large = source.resize((512, 512), Image.Resampling.LANCZOS)
+    large.save(output / "icon-512.webp", quality=94, method=5)
     maskable = Image.new("RGB", (512, 512), "#081837")
     inner = source.resize((406, 406), Image.Resampling.LANCZOS)
     maskable.paste(inner, (53, 53), inner)
-    maskable.save(output / "maskable-512.png", optimize=True)
+    maskable.save(output / "maskable-512.webp", quality=94, method=5)
 
 
 def assets(root: Path) -> None:
