@@ -160,6 +160,27 @@ def check_install(page: Page, url: str) -> None:
     expect(page.is_hidden("#install"), "Installation still offered after appinstalled")
 
 
+def play_from_home_screen(page: Page, url: str) -> None:
+    # start_url has no diagnostic flag and must work from a cold navigation.
+    # This profile is disposable and never opens an existing player journal.
+    page.goto(url)
+    page.wait_for_selector("#play")
+    expect(
+        page.evaluate("typeof window.moonCheck === 'undefined'"),
+        "Diagnostic API on the public page",
+    )
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#menu", state="hidden")
+    frames(page, 5)
+    page.keyboard.press("Tab")
+    page.wait_for_selector("#ocean.atlas")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#ocean:not(.atlas)")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#play")
+    expect("Продолжить" in page.inner_text("#play"), "Public game failed to pause")
+
+
 def check_offline(page: Page, url: str, expected: str) -> None:
     context = page.context
     context.set_offline(True)
@@ -177,6 +198,7 @@ def check_offline(page: Page, url: str, expected: str) -> None:
         frames(page, 4)
         expect(state(page)["map_open"], "Offline atlas did not open")
         snap(page, "offline")
+        play_from_home_screen(page, url)
     finally:
         context.set_offline(False)
 
@@ -236,7 +258,10 @@ def check_updates(page: Page, url: str, rollout: Rollout, saved: str) -> None:
         reject_incomplete(page)
         expect(version(page) == original, "Failed update reloaded the page")
         check_offline(page, url, str(original))
-        page.keyboard.press("Escape")
+        page.goto(url + "?verify")
+        wait_for_game(page)
+        page.click("#play")
+        frames(page, 4)
         page.keyboard.press("Escape")
         page.wait_for_selector("#play")
         expect(page.is_hidden("#new-version"), "Offered stale HTML")

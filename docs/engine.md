@@ -168,8 +168,13 @@ Homebrew и mise, выполняются `mise run test` и `mise run pages`.
 
 Готовую игру можно проверить без записи в основной журнал. Эти команды
 запускают изолированные браузеры и используют тестовую запись сайта.
+Для сверки с Metal нужна локальная сборка того же исходного кода, что
+и на сайте. Проверка PWA дополнительно открывает стартовый URL без
+диагностических параметров в автономном режиме.
 
 ```sh
+mise run build
+uv run --script tools/verify_web.py --url https://lenstr.github.io/moon-thread/
 uv run --script tools/verify_pwa.py --url https://lenstr.github.io/moon-thread/
 uv run --script tools/verify_mobile.py --url https://lenstr.github.io/moon-thread/
 ```

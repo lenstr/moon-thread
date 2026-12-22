@@ -10,7 +10,7 @@ import json
 import os
 import shutil
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from threading import Thread
 from typing import Any
@@ -435,7 +435,7 @@ def check_failure_modes(browser: Browser, url: str) -> None:
 
     page = browser.new_page()
     page.route(
-        "**/assets/geometry.gz?*",
+        "**/assets/geometry.*",
         lambda route: route.fulfill(status=200, body=b"Corrupt geometry"),
         times=1,
     )
@@ -544,6 +544,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--window", action="store_true", help="Show the test browser")
     parser.add_argument(
+        "--url", help="Check a published game against the local renderer"
+    )
+    parser.add_argument(
         "--browser", choices=("chromium", "firefox", "all"), default="all"
     )
     parser.add_argument(
@@ -562,7 +565,8 @@ def main() -> None:
     profile = args.profile or args.power
     OUTPUT.mkdir(parents=True, exist_ok=True)
     report = {}
-    with temporary_site() as url:
+    site = nullcontext(args.url + "?verify") if args.url else temporary_site()
+    with site as url:
         if args.browser in {"chromium", "all"}:
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(
