@@ -126,10 +126,13 @@ moon_mesh :: proc "c" (index, size, offset, spacing, copies, step: int) -> bool 
 	}
 	words := assets.decoded[:size / size_of(u32)]
 	unpack_mesh_block(words, assets.staging[:size], stride / size_of(u32))
+	vertices := ([^]gpu.Vertex)(raw_data(words))[:size / size_of(gpu.Vertex)]
+	if index == 0 {
+		restore_vectors(vertices)
+	}
 	buffer := r.vertex_buffer if index == 0 else r.index_buffer
 	for instance in 0 ..< copies {
 		if instance > 0 {
-			vertices := ([^]gpu.Vertex)(raw_data(words))[:size / size_of(gpu.Vertex)]
 			for &vertex in vertices {
 				vertex.data.w += f32(step)
 			}

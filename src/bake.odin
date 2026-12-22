@@ -3,6 +3,7 @@
 package main
 
 import "core:fmt"
+import "core:math"
 import "core:mem"
 import la "core:math/linalg"
 import "core:os"
@@ -42,6 +43,30 @@ pack_mesh_block :: proc(packed: []byte, words: []u32, components: int) {
 	}
 }
 
+store_vectors :: proc(vertices: []gpu.Vertex) {
+	for &v in vertices {
+		for i in 0 ..< 3 {
+			v.position[i] = transmute(f32)i32(math.round(v.position[i] * POSITION_SCALE))
+			v.normal[i] = transmute(f32)i32(math.round(v.normal[i] * NORMAL_SCALE))
+		}
+	}
+}
+
+matches_model :: proc(original, result: []gpu.Vertex) -> bool {
+	if len(original) != len(result) {
+		return false
+	}
+	for v, i in original {
+		decoded := result[i]
+		if !(max_component(v.position - decoded.position) <= .5 / POSITION_SCALE &&
+		     max_component(v.normal - decoded.normal) <= .5 / NORMAL_SCALE) ||
+		   v.uv != decoded.uv || v.tint != decoded.tint || v.data != decoded.data {
+			return false
+		}
+	}
+	return true
+}
+
 // These buffers belong to the baker. Check every decoded block against
 // the actual GPU input before reusing its storage for the compressed file.
 write_mesh :: proc(name: string, values: []$T) -> bool {
@@ -56,10 +81,25 @@ write_mesh :: proc(name: string, values: []$T) -> bool {
 		block := data[offset:min(offset + MESH_BLOCK_BYTES, len(data))]
 		words := ([^]u32)(raw_data(block))[:len(block) / size_of(u32)]
 		output := packed[:len(block)]
-		pack_mesh_block(output, words, components)
 		decoded := scratch[:len(words)]
+		when T == gpu.Vertex {
+			copy(decoded, words)
+			model := ([^]gpu.Vertex)(raw_data(decoded))[:len(words) / components]
+			store_vectors(model)
+			pack_mesh_block(output, decoded, components)
+		} else {
+			pack_mesh_block(output, words, components)
+		}
 		unpack_mesh_block(decoded, output, components)
-		if !slice.equal(words, decoded) {
+		valid: bool
+		when T == gpu.Vertex {
+			restore_vectors(model)
+			original := ([^]gpu.Vertex)(raw_data(words))[:len(model)]
+			valid = matches_model(original, model)
+		} else {
+			valid = slice.equal(words, decoded)
+		}
+		if !valid {
 			fmt.eprintln("Invalid mesh block", name, offset)
 			return false
 		}

@@ -36,7 +36,7 @@ from web_checks import PLAYER_BOOK, TEST_BOOK, expect
 
 OUTPUT = Path("build/pwa-checks")
 BASE = "/moon-thread/"
-INTERRUPT_AT = 1024 * 1024 + 211
+INTERRUPT_AT = 512 * 1024 + 211
 
 
 def next_build(destination: Path) -> str:
