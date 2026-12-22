@@ -75,6 +75,19 @@ class Game:
             if (menu.hidden || document.querySelector("dialog[open]")) {{
                 throw new Error("Start from the title or pause menu.");
             }}
+            // The USB host may disappear during play. Keep the deadline in
+            // the page, where it still fires after the CDP connection closes.
+            moonCheck.armPause = () => {{
+                clearTimeout(moonCheck.pauseTimer);
+                moonCheck.pauseTimer = setTimeout(() => {{
+                    if (menu.hidden && moonCheck.state().replay) {{
+                        const key = {{ code: "Escape", cancelable: true }};
+                        window.dispatchEvent(new KeyboardEvent("keydown", key));
+                        window.dispatchEvent(new KeyboardEvent("keyup", key));
+                    }}
+                }}, 22000);
+            }};
+            moonCheck.armPause();
             const sound = document.querySelector("#sound");
             if (sound.ariaLabel.startsWith("Выключить") && !sound.hidden) {{
                 sound.click();
@@ -91,6 +104,7 @@ class Game:
 
     def pause(self) -> None:
         self.evaluate("""
+            clearTimeout(moonCheck.pauseTimer);
             if (document.querySelector("#menu").hidden) {
                 const key = { code: "Escape", cancelable: true };
                 window.dispatchEvent(new KeyboardEvent("keydown", key));

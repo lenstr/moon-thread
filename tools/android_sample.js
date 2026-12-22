@@ -1,5 +1,6 @@
 // Sample inside the tab. CDP and adb latency must stay outside the measured interval.
 async seconds => {
+    moonCheck.armPause();
     const first = moonCheck.state();
     const intervals = new Float64Array(240 * seconds);
     const start = performance.now();
@@ -15,15 +16,16 @@ async seconds => {
         if (duration > 50) {
             stalls++;
         }
-        if (document.hidden || !document.querySelector("#problem").hidden) {
-            throw new Error("The game stopped during the measurement.");
+        if (document.hidden || !document.querySelector("#menu").hidden) {
+            const reason = document.querySelector("#message").textContent;
+            throw new Error(reason || "The game stopped during the measurement.");
         }
     }
     const final = moonCheck.state();
     const frames = final.submitted - first.submitted;
     const series = intervals.subarray(0, count).sort();
     const percentile = fraction => series[Math.ceil(series.length * fraction) - 1];
-    if (!first.replay || !final.replay || !frames || count > intervals.length) {
+    if (!first.replay || !final.replay || frames <= 0 || count > intervals.length) {
         throw new Error("Invalid Android replay interval.");
     }
     return {
