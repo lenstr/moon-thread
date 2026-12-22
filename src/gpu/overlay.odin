@@ -45,32 +45,39 @@ Overlay :: struct {
 	capture, window: w.RenderPipeline,
 }
 
-load_overlay_atlas :: proc(r: ^Renderer, data: []byte) -> w.TextureView {
+read_overlay_metrics :: proc(r: ^Renderer, data: []byte) -> (width, height: u32, end: int) {
 	if len(data) < 20 || string(data[:4]) != "MTA2" {
-		return nil
+		return
 	}
 	header := (^ [4]u32)(raw_data(data[4:]))^
-	width, height, em, count := header[0], header[1], header[2], int(header[3])
-	size := int(width) * int(height) * 4
-	pixel_offset := 20 + count * size_of(Glyph)
-	if width == 0 || height == 0 || width > 4096 || height > 4096 ||
-	   width % 4 != 0 || height % 4 != 0 || em == 0 ||
-	   len(data) != pixel_offset + size + size / 4 + size / 16 {
-		return nil
+	w, h, em, count := header[0], header[1], header[2], int(header[3])
+	if w == 0 || h == 0 || w > 4096 || h > 4096 || w % 4 != 0 || h % 4 != 0 ||
+	   em == 0 || count <= 0 || count > (len(data) - 20) / size_of(Glyph) {
+		return
 	}
 	panel := &r.overlay
 	panel.em = f32(em)
-	panel.texel = {1 / f32(width), 1 / f32(height)}
+	panel.texel = {1 / f32(w), 1 / f32(h)}
 	for glyph in ([^]Glyph)(raw_data(data[20:]))[:count] {
-		if glyph.code >= len(panel.glyphs) {
-			return nil
+		if glyph.code >= len(panel.glyphs) || u32(glyph.x) + u32(glyph.width) > w ||
+		   u32(glyph.y) + u32(glyph.height) > h {
+			return
 		}
 		panel.glyphs[glyph.code] = glyph
 	}
 	for i in Icon {
 		if panel.glyphs[ICON_BASE + int(i)].width == 0 {
-			return nil
+			return
 		}
+	}
+	return w, h, 20 + count * size_of(Glyph)
+}
+
+load_overlay_atlas :: proc(r: ^Renderer, data: []byte) -> w.TextureView {
+	width, height, pixel_offset := read_overlay_metrics(r, data)
+	size := int(width) * int(height) * 4
+	if pixel_offset == 0 || len(data) != pixel_offset + size + size / 4 + size / 16 {
+		return nil
 	}
 	texture := w.DeviceCreateTexture(r.device, &{
 		label = "Game interface", dimension = ._2D,
@@ -124,6 +131,10 @@ upload_overlay :: proc(r: ^Renderer, data: []byte) -> bool {
 		return false
 	}
 	defer w.TextureViewRelease(atlas)
+	return bind_overlay(r, atlas)
+}
+
+bind_overlay :: proc(r: ^Renderer, atlas: w.TextureView) -> bool {
 	source := w.ShaderSourceWGSL{
 		chain = {sType = .ShaderSourceWGSL}, code = #load("overlay.wgsl", string),
 	}

@@ -297,18 +297,56 @@ function copyBytes(game, data, target = game.moon_stage) {
     new Uint8Array(game.memory.buffer, pointer, data.byteLength).set(data);
 }
 
-async function loadScene(game, assets, width, height, mobile) {
+// Decode one sheet per material. Copy the original sRGB-filtered levels
+// straight to WebGPU without reading pixels back through a canvas or Wasm.
+async function loadTexture(device, assets, name, signal) {
+    const data = await assets.read(name);
+    signal.throwIfAborted();
+    const { header, regions } = assets.manifest[name];
+    const blob = new Blob([data.subarray(header)], { type: "image/webp" });
+    const bitmap = await createImageBitmap(blob, {
+        colorSpaceConversion: "none",
+        premultiplyAlpha: "none",
+    });
+    try {
+        signal.throwIfAborted();
+        const [, , width, height] = regions[0];
+        const texture = device.createTexture({
+            label: name,
+            size: [width, height],
+            format: header ? "rgba8unorm" : "rgba8unorm-srgb",
+            mipLevelCount: regions.length,
+            usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING |
+                GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        for (const [level, [x, y, w, h]] of regions.entries()) {
+            checkAsset(w === Math.max(1, width >> level) && h === Math.max(1, height >> level) &&
+                x + w <= bitmap.width && y + h <= bitmap.height, name);
+            device.queue.copyExternalImageToTexture(
+                { source: bitmap, origin: [x, y] },
+                { texture, mipLevel: level },
+                [w, h],
+            );
+        }
+        return { view: texture.createView(), metrics: data.slice(0, header) };
+    } finally {
+        bitmap.close();
+    }
+}
+
+async function loadScene(game, gpu, device, assets, width, height, mobile) {
     // Keep Wasm memory stable while vertices are uploaded. Only the mesh
     // stream writes to the staging buffer until the network phase finishes.
-    const capacity = assets.manifest["interface.atlas"].size;
-    checkAsset(game.moon_stage(capacity), "интерфейс");
+    const capacity = Math.max(game.moon_block_bytes(), assets.manifest.plants.size);
+    checkAsset(game.moon_stage(capacity), "память сцены");
     const upload = new AbortController();
-    const materials = [0, 1, 2].map(index => assets.read("material-" + index));
+    const texture = name => loadTexture(device, assets, name, upload.signal);
+    const materials = [0, 1, 2].map(index => texture("material-" + index));
     const [geometry, terrain, plants, atlas, textures] = await Promise.all([
         assets.read("geometry"),
         assets.read("terrain"),
         assets.read("plants"),
-        assets.read("interface.atlas"),
+        texture("interface.atlas"),
         Promise.all(materials),
         assets.mesh(game, "vertices", 0, upload.signal)
             .then(() => assets.mesh(game, "indices", 1, upload.signal)),
@@ -320,14 +358,14 @@ async function loadScene(game, assets, width, height, mobile) {
     });
     copyBytes(game, geometry, game.moon_geometry);
     copyBytes(game, terrain, game.moon_terrain);
-    for (const [index, data] of textures.entries()) {
-        copyBytes(game, data);
-        checkAsset(game.moon_material(index, data.byteLength), "материалы");
+    for (const [index, { view }] of textures.entries()) {
+        checkAsset(game.moon_material(index, gpu.textureViews.create(view)), "материалы");
     }
     copyBytes(game, plants);
     checkAsset(game.moon_scene(width, height, plants.byteLength, mobile), "океан");
-    copyBytes(game, atlas);
-    checkAsset(game.moon_font(atlas.byteLength), "интерфейс");
+    copyBytes(game, atlas.metrics);
+    const atlasView = gpu.textureViews.create(atlas.view);
+    checkAsset(game.moon_font(atlas.metrics.byteLength, atlasView), "интерфейс");
 }
 
 export function readString(game, pointer) {
@@ -395,7 +433,7 @@ export async function loadEngine(width, height, progress, fail, lost, checking, 
             handle, bgra, timestamps, manifest.vertices.size, manifest.indices.size,
         );
         checkAsset(opened, "WebGPU");
-        await loadScene(game, assets, width, height, light);
+        await loadScene(game, gpu, device, assets, width, height, light);
         const error = await device.popErrorScope();
         if (interrupted || error) {
             throw interrupted ?? error;

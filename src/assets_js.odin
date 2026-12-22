@@ -111,15 +111,14 @@ moon_mesh :: proc "c" (index, size: int) -> bool {
 }
 
 @(export)
-moon_material :: proc "c" (index, size: int) -> bool {
+moon_material :: proc "c" (index: int, view: w.TextureView) -> bool {
 	context = runtime.default_context()
 	r := &web.renderer
-	if index < 0 || index >= len(r.materials) || size < 8 || size > len(assets.staging) {
+	if index < 0 || index >= len(r.materials) || view == nil || r.materials[index] != nil {
 		return false
 	}
-	dimensions := (^ [2]u32)(raw_data(assets.staging))^
-	r.materials[index] = gpu.upload_material(r, dimensions, assets.staging[8:size])
-	return r.materials[index] != nil
+	r.materials[index] = view
+	return true
 }
 
 @(export)
@@ -174,14 +173,19 @@ moon_quality :: proc "c" (mobile: bool, width, height: u32) -> bool {
 }
 
 @(export)
-moon_font :: proc "c" (size: int) -> bool {
+moon_font :: proc "c" (size: int, atlas: w.TextureView) -> bool {
 	context = runtime.default_context()
 	defer {
 		delete(assets.staging)
 		assets.staging = nil
 	}
+	if atlas == nil {
+		return false
+	}
+	defer w.TextureViewRelease(atlas)
 	if size <= 0 || size > len(assets.staging) {
 		return false
 	}
-	return gpu.upload_overlay(&web.renderer, assets.staging[:size])
+	_, _, end := gpu.read_overlay_metrics(&web.renderer, assets.staging[:size])
+	return size == end && gpu.bind_overlay(&web.renderer, atlas)
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
+# dependencies = ["pillow==12.2.0"]
 # ///
 """Package only runtime assets. Every payload can be served by a static HTTP server."""
 
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 from prepare import install
+from web_images import Region, pack_image
 
 WEB = Path("build/web")
 RAW = Path("build/web-raw")
@@ -39,6 +41,8 @@ class Asset(TypedDict):
     download: int
     integrity: str
     encoding: str
+    header: NotRequired[int]
+    regions: NotRequired[list[Region]]
     block_bytes: NotRequired[int]
     blocks: NotRequired[list[str]]
 
@@ -100,6 +104,12 @@ def publish(name: str, data: bytes, encoding: str) -> tuple[str, Asset]:
 def package(path: Path) -> tuple[str, Asset]:
     if path.suffix == ".wav":
         return publish(path.name, opus(path), "opus")
+    if path.name.startswith("material-") or path.suffix == ".atlas":
+        image, header, regions = pack_image(path)
+        name, entry = publish(path.name, image, "webp")
+        entry["header"] = header
+        entry["regions"] = regions
+        return name, entry
     return publish(path.name, path.read_bytes(), "gzip")
 
 
