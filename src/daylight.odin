@@ -12,6 +12,9 @@ Sky_Clock :: struct {
 }
 
 solar_phase :: proc(g: ^Game, offset: f32 = 0) -> f32 {
+	if g.rest.active {
+		return sleep_phase(g, offset)
+	}
 	clock := g.sky
 	time := f32((g.tick + clock.offset) % DAY_TICKS) + offset
 	if g.tick < clock.until {

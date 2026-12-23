@@ -538,6 +538,48 @@ def check_city(page: Page) -> None:
     page.click("#play")
 
 
+def check_bedtime(page: Page) -> None:
+    keyboard = page.keyboard
+    keyboard.press("r")
+    keyboard.press("Tab")
+    keyboard.press("ArrowUp")
+    keyboard.press("Enter")
+    page.wait_for_function("moonCheck.state().pin === 11")
+    for key, axis, end in (("a", 0, -15.05), ("w", 2, -7.46)):
+        keyboard.down(key)
+        try:
+            page.wait_for_function(
+                "([i,end]) => moonCheck.state().position[i] < end", arg=[axis, end]
+            )
+        finally:
+            keyboard.up(key)
+        frames(page, 14)
+    before = state(page)
+    page.screenshot(path=OUTPUT / "bedroom.png")
+    keyboard.press("e")
+    page.wait_for_function(
+        "moonCheck.state().resting && moonCheck.state().solar_phase >= .5"
+    )
+    page.screenshot(path=OUTPUT / "asleep.png")
+    keyboard.press("Escape")
+    page.wait_for_selector("#play")
+    frozen = state(page)["tick"]
+    frames(page, 8)
+    expect(state(page)["tick"] == frozen, "Sleep continued on pause")
+    page.click("#play")
+    page.wait_for_function("!moonCheck.state().resting")
+    morning = state(page)
+    expect(0.8 <= morning["solar_phase"] < 0.82, "Lumi did not wake in the morning")
+    expect(morning["pin"] == 0, "Home pin stayed set")
+    for field in ("pearls", "lanterns", "lights"):
+        expect(morning[field] == before[field], f"Rest changed {field}")
+    page.screenshot(path=OUTPUT / "morning.png")
+    hold(page, "s", 26)
+    expect(
+        state(page)["position"][2] > morning["position"][2] + 0.7, "Cannot leave bed"
+    )
+
+
 def check_read_only(page: Page) -> None:
     # A different tab changed the journal. Make a discovery and confirm
     # that the old tab cannot overwrite the more recent value.
@@ -1016,6 +1058,7 @@ def check_game(
     check_second_story(page)
     check_journal(page)
     check_city(page)
+    check_bedtime(page)
     check_read_only(page)
     check_outer_duet(page)
     scenes = {

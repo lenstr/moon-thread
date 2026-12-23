@@ -89,6 +89,13 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 		atlas_key(g, key)
 		return .None
 	}
+	if g.rest.active {
+		#partial switch key {
+		case .ESCAPE, .E, .RETURN, .M, .F, .R, .H, .TAB, .P, .F3:
+		case:
+			return .None
+		}
+	}
 	if g.lens.phase != .Closed {
 		#partial switch key {
 		case .R, .TAB, .P, .F3:

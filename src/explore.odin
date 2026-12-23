@@ -55,6 +55,7 @@ BEACON_PIN :: SITES + 1
 FREE_PIN :: BEACON_PIN + 1
 ANIMAL_PIN :: FREE_PIN + 1
 CITY_PIN :: ANIMAL_PIN + 1
+BED_PIN :: CITY_PIN + 1
 SONAR_TICKS :: 246
 DASH_TICKS :: 28
 
@@ -178,6 +179,9 @@ site_goal :: proc(g: ^Game, site: Site) -> V3 {
 }
 
 destination :: proc(g: ^Game) -> V3 {
+	if g.pin == BED_PIN {
+		return bedroom_goal(g)
+	}
 	if g.pin == CITY_PIN {
 		return city_goal(g)
 	}
@@ -522,7 +526,7 @@ swim_velocity :: proc(g: ^Game, input: Input, move: V3) -> V3 {
 	}
 	// Lift swimmers following the thread over the raised promenade.
 	// Explicit depth controls always win.
-	if g.pin == CITY_PIN && move.x < 0 && move.y == 0 && abs(g.player.z) < 4 &&
+	if (g.pin == CITY_PIN || g.pin == BED_PIN) && move.x < 0 && move.y == 0 && abs(g.player.z) < 4 &&
 	   g.player.x > -14 && g.player.x < 0 && g.player.y > -1 {
 		flow.y += clamp((chart.city.lamps[0].y - g.player.y) * 3, 0, 10) * (-move.x)
 	}
@@ -545,12 +549,21 @@ edge_current :: proc(p, velocity: V3) -> V3 {
 }
 
 prompt :: proc(g: ^Game) -> int {
+	if g.rest.active {
+		return sleep_caption(g)
+	}
 	switch g.phase {
 	case .Waking:
 		return 1
 	case .Answer:
 		return 2
 	case .Swim, .Beacon, .Home:
+	}
+	if g.banner == 180 && g.tick < g.until_tick {
+		return g.banner
+	}
+	if by_bed(g) {
+		return 176
 	}
 	if lamp := nearby_lantern(g); lamp >= 0 {
 		return 167 + lamp

@@ -162,7 +162,7 @@ export function connectTouch(game, press, playing) {
     }
 
     function update(flags) {
-        if (!mobile || !playing() || flags.Atlas || flags.Lens) {
+        if (!mobile || !playing() || flags.Atlas || flags.Lens || flags.Resting) {
             if (!pad.hidden) {
                 clear();
                 pad.hidden = true;

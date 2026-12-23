@@ -46,6 +46,7 @@ struct Frame {
     singer_style: vec4f,
     sky: Daylight,
     lamps: array<vec4f, 3>,
+    bedtime: vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -268,6 +269,15 @@ fn plant_rotation(instance: u32) -> mat3x3f {
 // skinning and sprite calculations out of the largest mobile vertex pass.
 fn reef_position(v: Vertex) -> vec3f {
     var p = v.p;
+    if (v.data.x == 4. && v.data.z < 0. && f.bedtime.w > 0.) {
+        // The quilt rises over her waist as she settles. Its stitched hem
+        // stays pinned at the sides and her tail is free to move.
+        let local = p - f.bedtime.xyz;
+        let fold = (1. - smoothstep(.18, .81, abs(local.z))) *
+                   (1. - smoothstep(.025, .86, abs(local.x + .16)));
+        let tuck = smoothstep(.73, 1., f.bedtime.w);
+        p.y += fold * tuck * (.53 + .018 * sin(f.eye_time.w * 2.4));
+    }
     let weight = v.data.y;
     let t = f.eye_time.w;
     if (weight > 0) {
@@ -314,7 +324,8 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
     }
     if (id == 1 && weight == -1.) {
         let q = (abs(p.x) - .138) / .06;
-        p.y = mix(p.y, .061 + (p.y - .061) * .06 + .009 * q * q, blink(t));
+        let closed = max(blink(t), smoothstep(.47, .90, f.bedtime.w));
+        p.y = mix(p.y, .061 + (p.y - .061) * .06 + .009 * q * q, closed);
     }
     if (id == FISH) {
         let pose = f.school_position[instance];
@@ -966,6 +977,12 @@ fn material_detail(v: Surface) -> MaterialDetail {
             color += vec3f(.15, .16, .19) * scallop;
             grain += .21 * scallop;
         }
+    } else if (material == 4 && v.data.w == 0.) {
+        // The bedspread follows a world-space stitch grid on the curved
+        // mattress. Its thread is dyed independently of Lumi's outfit.
+        let fabric = textureSampleGrad(knit, linear_filter, v.p.xz * .65, dx.xz * .65, dy.xz * .65);
+        grain = fabric.g;
+        color = vec3f(.42 + grain * 1.65);
     } else if (material == 4) {
         let yarn = textureSampleGrad(knit, linear_filter, v.uv, du, dv).rgb;
         grain = yarn.g;
@@ -1037,6 +1054,11 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let falloff = (.141 + f.star.w * .34) / (.15 + dot(delta,delta));
     let lamp = vec3f(1.76,.74,.31) * falloff * f.sky.reef.w;
     irradiance += lamp * (.085 + max(0.,dot(normalize(delta),n)));
+    if (f.bedtime.w > 0.) {
+        let moon = f.bedtime.xyz + vec3f(-2.56, .59, 1.) - p;
+        let warm = (.32 + max(0.,dot(normalize(moon), n))) / (.75 + dot(moon, moon));
+        irradiance += vec3f(2.6, .86, .28) * warm * f.bedtime.w;
+    }
     if (f.gifts.z > .5) {
         let deep = smoothstep(0., 25., -f.hero.y);
         let reach = 1. - smoothstep(.5, 16., length(delta));
@@ -1118,6 +1140,9 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
         }
     }
     if (material == 4) {
+        if (id == 0) {
+            lit += albedo * vec3f(.72, .46, .74);
+        }
         let sheen = pow(1. - clamp(dot(view,n), 0., 1.), 2.3);
         lit += vec3f(1.,.45,.32)*rim*.38;
         lit += vec3f(.75,.27,.39) * sheen * (.21 + light * shadow);
@@ -1152,7 +1177,7 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
         let eyelid = smoothstep(.50, .92, blink(t + .613 * id));
         lit = mix(lit, vec3f(.047, .014, .06), eyelid);
     } else if (id == 1 && v.data.y == -1.) {
-        let eyelid = smoothstep(.50, .92, blink(t));
+        let eyelid = smoothstep(.50, .92, max(blink(t), f.bedtime.w));
         lit = mix(lit, vec3f(.06, .018, .05), eyelid);
     } else if (id == 1 && v.data.y == -2. && material == 7) {
         // The skirt shades most of the tail. Let its nacre catch light

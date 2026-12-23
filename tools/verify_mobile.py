@@ -470,6 +470,47 @@ def check_city_touch(page: Page) -> None:
     resize(page, 320, 568)
 
 
+def check_bedtime_touch(page: Page) -> None:
+    resize(page, 390, 844)
+    page.tap("#play")
+    page.wait_for_selector("#stick")
+    tap = page.touchscreen.tap
+    tap(32, 32)
+    page.wait_for_function("moonCheck.state().map_open")
+    frames(page, 3)
+    tap(37, 546)
+    frames(page, 3)
+    snapshot(page, "bedroom-atlas")
+    tap(195, 650)
+    page.wait_for_function("moonCheck.state().pin === 11")
+    page.wait_for_selector("#stick")
+    x, y = center(page, "#stick")
+    finger = Fingers(page)
+    for dx, dy, axis, stop in ((-54, 0, 0, -14.5), (0, -54, 2, -7.34)):
+        finger.send("Start", (x, y))
+        finger.send("Move", (x + dx, y + dy))
+        page.wait_for_function(
+            "([i,x]) => moonCheck.state().position[i] < x", arg=[axis, stop]
+        )
+        finger.send("End")
+        ticks(page, 22)
+    snapshot(page, "bedroom")
+    page.tap("#cast")
+    page.wait_for_function(
+        "moonCheck.state().resting && moonCheck.state().solar_phase >= .5"
+    )
+    page.wait_for_selector("#touch", state="hidden")
+    snapshot(page, "asleep")
+    asleep = state(page)["tick"]
+    tap(195, 86)
+    page.wait_for_function("!moonCheck.state().resting")
+    page.wait_for_selector("#stick")
+    expect(state(page)["tick"] - asleep < 246, "Sunrise tap did not shorten sleep")
+    expect(state(page)["solar_phase"] >= 0.8, "Missing sunrise")
+    snapshot(page, "morning")
+    resize(page, 320, 568)
+
+
 def check_first_ride(page: Page) -> None:
     page.evaluate("key => localStorage.removeItem(key)", TEST_BOOK)
     page.reload()
@@ -633,6 +674,7 @@ def run(url: str) -> None:
             check_atlas(page)
             check_mobile_menus(page)
             check_city_touch(page)
+            check_bedtime_touch(page)
             check_first_ride(page)
             check_unlocks(page)
             check_insets(page)

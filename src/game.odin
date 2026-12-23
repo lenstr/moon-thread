@@ -44,6 +44,7 @@ Events :: bit_set[Sound]
 Game :: struct {
 	tick:        int,
 	sky:         Sky_Clock,
+	rest:        Rest,
 	phase:       Phase,
 	player:      V3,
 	velocity:    V3,
@@ -139,6 +140,10 @@ cast_spell :: proc(g: ^Game) {
 		g.voice_tick = g.tick + 53
 		g.repeat_tick = g.tick + 255
 	case .Swim, .Beacon, .Home:
+		if by_bed(g) {
+			begin_rest(g)
+			return
+		}
 		g.spell_ready = g.tick + 18
 		pulse(g)
 		spell_near_site(g)
@@ -167,6 +172,11 @@ tick :: proc(g: ^Game, input: Input) {
 		return
 	}
 	g.tick += 1
+	if g.rest.active {
+		rest_tick(g, input.action)
+		swim_school(g)
+		return
+	}
 	if g.tick == g.sky.until {
 		g.sky.offset = (g.sky.offset + g.sky.skip) % DAY_TICKS
 		g.sky.skip = 0
@@ -223,6 +233,9 @@ tick :: proc(g: ^Game, input: Input) {
 	}
 	if input.action {
 		cast_spell(g)
+		if g.rest.active {
+			return
+		}
 	}
 	explore(g)
 	update_mermaids(g)

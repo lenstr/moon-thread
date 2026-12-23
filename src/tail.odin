@@ -41,6 +41,7 @@ pose_tail :: proc(f: ^Frame, stroke: Stroke = {}) {
 	// bending plane turns aft and the flukes spread horizontally.
 	bearing := math.lerp(.36 + .10 * math.sin(time * 1.86), 1.48, swim)
 	bearing = math.lerp(bearing, .65, ride)
+	bearing = math.lerp(bearing, -1.32, f.bedtime.w)
 	side, back := math.cos(bearing), math.sin(bearing)
 	outward := V3{side, 0, back}
 	lateral := V3{-back, 0, side}
@@ -57,6 +58,7 @@ pose_tail :: proc(f: ^Frame, stroke: Stroke = {}) {
 		kick := .73 * trunk + .20 * fan + (.54 + .23 * dash) * beat * distance
 		bend := math.lerp(curl, kick, swim)
 		bend = math.lerp(bend, 2.20 * trunk - .20 * fan + .07 * wave * distance, ride)
+		bend = math.lerp(bend, .46 * trunk + .28 * fan + .045 * wave, f.bedtime.w)
 		s, c := math.sin(bend), math.cos(bend)
 		direction := outward * s - up * c
 		if i > 0 {

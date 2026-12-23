@@ -9,6 +9,7 @@ from math import cos, exp, hypot, pi, sin, sqrt, tau
 from pathlib import Path
 
 import city
+import cottage
 import districts
 import grove
 import reef as r
@@ -806,6 +807,7 @@ def outer_banks() -> None:
 
 def pearl_city() -> None:
     city.build(CHART["city"])
+    cottage.build(CHART["city"]["bed"])
 
 
 def main():

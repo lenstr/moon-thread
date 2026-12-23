@@ -4,6 +4,7 @@ import la "core:math/linalg"
 
 LANTERNS :: 3
 City :: struct {
+	bed: V3,
 	lamps: [LANTERNS]V3,
 	palace, singers: V3,
 }

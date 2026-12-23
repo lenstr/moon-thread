@@ -34,6 +34,7 @@ SEA: Vec = (0.18, 0.98, 0.89)
 
 
 class City(TypedDict):
+    bed: Vec
     lamps: list[Vec]
     singers: Vec
     palace: Vec
@@ -405,9 +406,14 @@ def avenue() -> None:
             (-44, 21.3, 0.6, 2.1, 5.3, TURQUOISE),
             (-59, 18.3, 0.25, 2.64, 8.5, IRIS),
         ):
+            if side < 0 and x == -18:
+                # The open house faces the first lantern from this side.
+                continue
             tint = mix(color, ROSE if side < 0 else TURQUOISE, 0.19)
             home((x, base, side * z), size, h, tint, 1 if x > -26 else 2)
         for i in range(10):
+            if side < 0 and i == 0:
+                continue
             x = -14.6 - i * 2.7
             p = (x, 2.1, side * 3.65)
             turned(

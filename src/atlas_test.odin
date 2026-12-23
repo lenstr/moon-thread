@@ -46,6 +46,8 @@ atlas_symbols_lead_to_their_depth :: proc(t: ^testing.T) {
 		p := landmark_position(i)
 		select_chart_point(&g, atlas_point(p))
 		testing.expect(t, g.pin == landmark_pin(i))
+		select_chart_point(&g, landmark_icon(i))
+		testing.expect(t, g.pin == landmark_pin(i))
 	}
 }
 
@@ -60,6 +62,8 @@ dial_coordinates_match_points_at_any_scale :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, la.length(pearl_icon(3) - atlas_point(BEACON)) > 21)
+	testing.expect(t, la.length(pearl_icon(2) - landmark_icon(BED_ROW)) > 21)
+	testing.expect(t, la.length(landmark_icon(1) - landmark_icon(BED_ROW)) > 23)
 }
 
 @(test)
@@ -96,8 +100,7 @@ map_controls_match_the_dial_on_phone_and_desktop :: proc(t: ^testing.T) {
 		}
 		for row in 1 ..= len(LANDMARKS) {
 			g.map_open = true
-			site := landmark_position(row)
-			pt := dial_point(s.dial, atlas_point(site))
+			pt := dial_point(s.dial, landmark_icon(row))
 			interface_click(&s, &session, 2 * pt, 2 * pixels)
 			testing.expect(t, !g.map_open && g.pin == landmark_pin(row))
 		}

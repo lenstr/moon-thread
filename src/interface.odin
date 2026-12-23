@@ -17,7 +17,7 @@ SHADOW   :: gpu.Ink{0, 11, 37, 102}
 
 UI_Action :: enum {
 	None, Atlas, Pause, Magic, Dash, Ride, Colour, Clear, Dismiss, Previous, Next, Travel,
-	Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon, City,
+	Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon, Bedroom, City,
 	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
 	Lens, Answer_1, Answer_2, Answer_3,
 	Wildlife, Animal_1, Animal_2, Animal_3, Animal_4, Animal_5,
@@ -331,6 +331,11 @@ draw_interface :: proc(s: ^Screen, r: ^gpu.Renderer, g: ^Game, f: ^Frame, opt: O
 		draw_question(s, &g.lens)
 	} else if g.map_open {
 		draw_atlas(s, g)
+	} else if g.rest.active {
+		round_button(s, .Pause, .Pause, s.right - 34, s.top + 34, 46)
+		if opt.hud {
+			draw_prompt(s, int(f.state.z))
+		}
 	} else if g.story.actor != 0 && opt.debug == 0 {
 		if opt.hud {
 			instruments(s, g, f)
@@ -384,7 +389,7 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 			atlas_key(g, .ESCAPE)
 		case .Clear:
 			atlas_key(g, .X)
-		case .Garden, .Rings, .Turtles, .Wreck, .Chimes, .Spiral, .Beacon, .City:
+		case .Garden, .Rings, .Turtles, .Wreck, .Chimes, .Spiral, .Beacon, .Bedroom, .City:
 			g.selection = int(target) - int(UI_Action.Garden) + 1
 			set_course(g, landmark_pin(g.selection))
 		case .None:

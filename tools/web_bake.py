@@ -33,6 +33,7 @@ BAKE_SOURCES = (
     "mermaids",
     "choirs",
     "city",
+    "bedtime",
     "scene",
     "school",
     "secrets",

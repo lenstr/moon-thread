@@ -62,6 +62,27 @@ survey_dive :: proc(g: ^Game, id: Animal) -> bool {
 	return true
 }
 
+// From the shell follow the first block, turn through the open arch and
+// use the same wand action as a player. No teleport or journal writes.
+bedroom_step :: proc(g: ^Game, metrics: ^Performance = nil) {
+	if g.tick == 0 {
+		set_course(g, BED_PIN)
+	}
+	if g.tick < 80 || g.rest.active || g.pin == 0 {
+		step(g, {action = g.tick == 68}, false, metrics)
+		return
+	}
+	target := bedroom_goal(g)
+	delta := target - g.player
+	input := steer(g, delta, 0, .09, 5.2, 11.6)
+	if g.tick < 145 {
+		input.move = {0, .48, 0}
+	}
+	input.zoom = g.radius - 2.14
+	input.action = by_bed(g) && la.length(delta) < .7
+	step(g, input, false, metrics)
+}
+
 // The street doubles as a reproducible route from the shell. Approach
 // every light using normal input and wait to see the windows wake up.
 city_step :: proc(g: ^Game, metrics: ^Performance = nil) {

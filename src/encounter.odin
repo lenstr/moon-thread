@@ -158,7 +158,12 @@ remember_animal :: proc(g: ^Game, actor: int) {
 // Sample at a fixed 10 Hz regardless of the display or interpolated renders.
 notice_animal :: proc(g: ^Game, width, height: u32) {
 	if width == 0 || height == 0 || g.tick % 6 != 0 ||
-	   g.phase == .Waking || g.map_open || g.lens.phase != .Closed {
+	   g.phase == .Waking || g.rest.active || g.map_open || g.lens.phase != .Closed {
+		return
+	}
+	// Keep the bedside clear of the companion ray's story card.
+	if by_bed(g) {
+		g.encounter = {}
 		return
 	}
 	f: Frame

@@ -47,6 +47,7 @@ Frame :: struct {
 	singer_style: V4,
 	sky: Daylight,
 	lamps: [LANTERNS]V4,
+	bedtime: V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -169,6 +170,10 @@ populate_frame :: proc(
 		f.model[JELLY_START + i] = transform(jelly_pos(i, t), k + t * 0.14, 0.13 * math.cos(k + t), size)
 	}
 	prepare_exploration(f, g)
+	f.bedtime = {}
+	if g.rest.active {
+		pose_rest(f, g, width, height, offset)
+	}
 	pose_tail(f, g.stroke)
 	for fish, i in g.school.fish {
 		f.school_position[i].xyz = fish.position

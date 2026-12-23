@@ -23,6 +23,7 @@ LANDMARKS := [CITY_ROW]Landmark{
 	{"Поющие источники", "Повторите мелодию", .Chimes},
 	{"Дом наутилуса", "Замрите и послушайте", .Spiral},
 	{"Обсерватория", "Зажгите маяк тремя огнями", .Beacon},
+	{"Домик Люми", "Усните на кроватке до утра", .Moon},
 	{"Город русалок", "Зажгите три жемчужины", .Palace},
 }
 
@@ -35,6 +36,9 @@ dial_pick :: proc(dial: Dial, pt: [2]f32) -> [2]f32 {
 }
 
 landmark_status :: proc(g: ^Game, i: int) -> (found, lit: bool) {
+	if i + 1 == BED_ROW {
+		return true, false
+	}
 	if i + 1 == CITY_ROW {
 		count := tally(g.lanterns[:])
 		return count > 0, count == LANTERNS
@@ -113,8 +117,7 @@ draw_dial :: proc(s: ^Screen, g: ^Game) {
 		gpu.picture(p, .Pin, target.x, target.y - 10, 25, ROSE)
 	}
 	for site, i in LANDMARKS {
-		pos := landmark_position(i + 1)
-		pt := dial_point(dial, atlas_point(pos))
+		pt := dial_point(dial, landmark_icon(i + 1))
 		found, lit := landmark_status(g, i)
 		selected := i + 1 == g.selection
 		r := max(6.5, scale * 12)

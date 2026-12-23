@@ -61,6 +61,8 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			opt.day_cycle = true
 		case "--city":
 			opt.city = true
+		case "--bedroom":
+			opt.bedroom = true
 		case "--stats":
 			opt.stats = true
 		case "--replay":
@@ -139,7 +141,10 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	if opt.day_cycle && (opt.record < 2 || opt.lens > 0) {
 		return
 	}
-	if opt.city && (!opt.headless || opt.replay || opt.lens > 0 || opt.duet > 0 ||
+	if opt.city && opt.bedroom {
+		return
+	}
+	if (opt.city || opt.bedroom) && (!opt.headless || opt.replay || opt.lens > 0 || opt.duet > 0 ||
 	   opt.observe > 0 || opt.day_cycle || opt.menu.page != .Dive) {
 		return
 	}
@@ -163,6 +168,10 @@ capture_dive :: proc(opt: Options) -> Game {
 // In a recorded lens round, try one distractor, then the correct card.
 // Interactive dives never receive a scripted answer.
 capture_step :: proc(g: ^Game, opt: Options, metrics: ^Performance = nil) {
+	if opt.bedroom {
+		bedroom_step(g, metrics)
+		return
+	}
 	if opt.city {
 		city_step(g, metrics)
 		return
@@ -563,7 +572,7 @@ main :: proc() {
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
 		fmt.eprintln("  [--record=N [--day-cycle]]")
 		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50|--story=1..50]")
-		fmt.eprintf("  [--duet=1..%d|--city]\n", CHOIRS)
+		fmt.eprintf("  [--duet=1..%d|--city|--bedroom]\n", CHOIRS)
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}

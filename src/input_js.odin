@@ -12,7 +12,7 @@ Key :: enum {
 // Publish the order once. Only the bit mask crosses the Wasm boundary
 // on subsequent frames, including when a new ability becomes available.
 Interface_Flag :: enum {
-	Atlas, Hud, Replay, Riding, Yarn, Lens,
+	Atlas, Hud, Replay, Riding, Yarn, Lens, Resting,
 }
 
 @(export)
@@ -34,6 +34,9 @@ moon_flags :: proc "c" () -> u32 {
 	}
 	if g.riding {
 		flags += {.Riding}
+	}
+	if g.rest.active {
+		flags += {.Resting}
 	}
 	if tally(g.dyes[:]) > 0 {
 		flags += {.Yarn}

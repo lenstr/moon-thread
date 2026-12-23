@@ -17,7 +17,7 @@ Options :: struct {
 	inspect, deep, wander, show_map, trace, stats: bool,
 	eye, target: V3,
 	window_frames, record: int,
-	day_cycle, city: bool,
+	day_cycle, city, bedroom: bool,
 }
 
 Scratch :: struct {

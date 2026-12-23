@@ -6,19 +6,34 @@ import la "core:math/linalg"
 MAP_CENTER :: [2]f32{388, 343}
 MAP_RADIUS :: f32(246)
 
-// Keep the existing free and wildlife pin identifiers. Only the list
-// of destinations gets an eighth row.
-CITY_ROW :: BEACON_PIN + 1
+// Keep the old pin identifiers independent of the order in the atlas.
+BED_ROW :: BEACON_PIN + 1
+CITY_ROW :: BED_ROW + 1
 
 landmark_pin :: proc(row: int) -> int {
+	if row == BED_ROW {
+		return BED_PIN
+	}
 	return CITY_PIN if row == CITY_ROW else row
 }
 
 landmark_position :: proc(row: int) -> V3 {
+	if row == BED_ROW {
+		return chart.city.bed
+	}
 	if row == CITY_ROW {
 		return chart.city.palace
 	}
 	return BEACON if row == BEACON_PIN else site_center(Site(row - 1))
+}
+
+landmark_icon :: proc(row: int) -> [2]f32 {
+	point := atlas_point(landmark_position(row))
+	if row == BED_ROW {
+		// Keep the crescent clear of the jellyfish and the gate at the shell.
+		point += {-6, 10}
+	}
+	return point
 }
 
 atlas_point :: proc(p: V3) -> [2]f32 {
@@ -36,6 +51,9 @@ pearl_icon :: proc(index: int) -> [2]f32 {
 }
 
 course_icon :: proc(g: ^Game, goal: V3) -> [2]f32 {
+	if g.pin == BED_PIN {
+		return landmark_icon(BED_ROW)
+	}
 	if g.pin == CITY_PIN {
 		return atlas_point(chart.city.palace)
 	}
@@ -106,6 +124,8 @@ set_course :: proc(g: ^Game, pin: int) {
 		notify(g, 48, 96)
 	} else if pin == CITY_PIN {
 		notify(g, 173, 144)
+	} else if pin == BED_PIN {
+		notify(g, 175, 186)
 	} else {
 		notify(g, 39, 144)
 	}
@@ -118,8 +138,7 @@ select_chart_point :: proc(g: ^Game, p: [2]f32) {
 	}
 	closest, best := f32(13), 0
 	for i in 1 ..= len(LANDMARKS) {
-		pos := landmark_position(i)
-		d := la.length(p - atlas_point(pos))
+		d := la.length(p - landmark_icon(i))
 		if d < closest {
 			best, closest = i, d
 		}
