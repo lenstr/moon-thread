@@ -13,18 +13,11 @@ ready_output = "http://127.0.0.1:4182/"
 run = "uv run --script tools/prepare.py"
 
 [tasks.assets]
-run = [
-    "uv run --script tools/ocean.py",
-    "uv run --script tools/characters.py",
-    "uv run --script tools/fish.py",
-    "uv run --script tools/turtle.py",
-    "uv run --script tools/manta.py",
-    "uv run --script tools/mermaids.py",
-    "uv run --script tools/fauna.py",
-    "uv run --script tools/whale.py",
-    "uv run --script tools/leviathan.py",
-    "uv run --script tools/hud.py",
-]
+run = "uv run --script tools/assets.py"
+
+[tasks.dev-build]
+depends = ["setup", "assets"]
+run = "uv run --script tools/build.py dev-build"
 
 [tasks.build]
 depends = ["setup", "assets"]
@@ -35,8 +28,8 @@ depends = ["setup", "assets"]
 run = "uv run --script tools/build.py test"
 
 [tasks.dev]
-depends = ["build"]
-run = "build/moon"
+depends = ["dev-build"]
+run = "build/moon-dev"
 
 [tasks.test-gpu]
 depends = ["setup"]
