@@ -63,6 +63,8 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			opt.city = true
 		case "--bedroom":
 			opt.bedroom = true
+		case "--swim":
+			opt.swim = true
 		case "--stats":
 			opt.stats = true
 		case "--replay":
@@ -141,10 +143,10 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	if opt.day_cycle && (opt.record < 2 || opt.lens > 0) {
 		return
 	}
-	if opt.city && opt.bedroom {
+	if int(opt.city) + int(opt.bedroom) + int(opt.swim) > 1 {
 		return
 	}
-	if (opt.city || opt.bedroom) && (!opt.headless || opt.replay || opt.lens > 0 || opt.duet > 0 ||
+	if (opt.city || opt.bedroom || opt.swim) && (!opt.headless || opt.replay || opt.lens > 0 || opt.duet > 0 ||
 	   opt.observe > 0 || opt.day_cycle || opt.menu.page != .Dive) {
 		return
 	}
@@ -168,6 +170,10 @@ capture_dive :: proc(opt: Options) -> Game {
 // In a recorded lens round, try one distractor, then the correct card.
 // Interactive dives never receive a scripted answer.
 capture_step :: proc(g: ^Game, opt: Options, metrics: ^Performance = nil) {
+	if opt.swim {
+		step(g, swim_manoeuvres(g.tick), false, metrics)
+		return
+	}
 	if opt.bedroom {
 		bedroom_step(g, metrics)
 		return
@@ -271,6 +277,14 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		leg, old := g.demo.leg, g.book
 		measure := opt.frame - i <= history
 		capture_step(&g, opt, metrics if measure else nil)
+		if opt.trace && opt.swim {
+			ray := animal_position(&g, .Ray)
+			fmt.eprintf(
+				"swim %d %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",
+				g.tick, g.player.x, g.player.y, g.player.z, g.velocity.x, g.velocity.y, g.velocity.z,
+				g.heading, ray.x, ray.y, ray.z,
+			)
+		}
 		if measure && i + 1 < opt.frame && !render(r, &g, opt, scratch) {
 			return false
 		}
@@ -572,7 +586,7 @@ main :: proc() {
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
 		fmt.eprintln("  [--record=N [--day-cycle]]")
 		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50|--story=1..50]")
-		fmt.eprintf("  [--duet=1..%d|--city|--bedroom]\n", CHOIRS)
+		fmt.eprintf("  [--duet=1..%d|--city|--bedroom|--swim]\n", CHOIRS)
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}

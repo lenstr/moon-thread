@@ -80,7 +80,8 @@ trench_route :: proc(g: ^Game) -> Waypoint {
 		return {{83, 13, -130}, 11.6, true}
 	case 10:
 		if !g.lit[.Wreck] {
-			return {site_goal(g, .Wreck), 5.7, false}
+			// Leave room for the glide between dashes through the wreck.
+			return {site_goal(g, .Wreck), 4.55, false}
 		}
 		g.demo.leg += 1
 		fallthrough

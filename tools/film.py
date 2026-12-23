@@ -21,6 +21,7 @@ def main() -> None:
     route.add_argument("--wander", action="store_true")
     route.add_argument("--city", action="store_true")
     route.add_argument("--bedroom", action="store_true")
+    route.add_argument("--swim", action="store_true")
     route.add_argument("--lens", type=int, choices=range(1, 51), metavar="1..50")
     route.add_argument("--story", type=int, choices=range(1, 51), metavar="1..50")
     route.add_argument("--duet", type=int, choices=range(1, 22), metavar="1..21")
@@ -38,6 +39,8 @@ def main() -> None:
             args.frames = 1050
         if args.bedroom:
             args.frames = 840
+        if args.swim:
+            args.frames = 816
         if args.lens:
             args.frames = 420
         if args.story:
@@ -55,7 +58,9 @@ def main() -> None:
         "--height=1080",
         f"--record={args.frames}",
     ]
-    if args.bedroom:
+    if args.swim:
+        game.append("--swim")
+    elif args.bedroom:
         game.append("--bedroom")
     elif args.city:
         game.append("--city")

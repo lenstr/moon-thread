@@ -47,6 +47,8 @@ struct Frame {
     sky: Daylight,
     lamps: array<vec4f, 3>,
     bedtime: vec4f,
+    wings: vec4f,
+    swimmer: vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -303,6 +305,28 @@ fn vs_reef_shadow(v: Vertex) -> @builtin(position) vec4f {
     return f.light_clip * vec4f(reef_position(v), 1);
 }
 
+// Rigid groups from characters.py. Rotate normals around the same axes
+// as the surface. Both eyes blink inside the head frame.
+fn lumi_pose(point: vec3f, group: f32, origin: f32) -> vec3f {
+    let pose = f.swimmer * (1. - f.bedtime.w);
+    var p = point;
+    if (group == -3. || group == -1.) {
+        let neck = vec3f(0., -.132, .0) * origin;
+        p -= neck;
+        p = vec3f(p.x, rotate_plane(pose.y) * p.yz);
+        let gaze = rotate_plane(-pose.x) * p.xz;
+        p = neck + vec3f(gaze.x, p.y, gaze.y);
+    } else if (group == -4.) {
+        let shoulder = vec2f(-.13, .001) * origin;
+        let arm = shoulder + rotate_plane(-pose.z) * (p.xz - shoulder);
+        p = vec3f(arm.x, p.y, arm.y);
+    } else if (group == -5.) {
+        let shoulder = vec2f(.13, -.222) * origin;
+        p = vec3f(shoulder + rotate_plane(pose.w) * (p.xy - shoulder), p.z);
+    }
+    return p;
+}
+
 fn deform(v: Vertex, instance: u32) -> vec3f {
     var p = v.p;
     let t = f.eye_time.w;
@@ -363,8 +387,15 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         if (id < 3) {
             p.y += weight * 0.105 * sin(p.z * 5.2 - t * 3.8);
             p.x += weight * 0.069 * cos(p.z * 4.0 - t * 2.45);
+            let drag = weight * (1. - f.bedtime.w);
+            p.x += drag * (.67 * f.swimmer.y - .58 * f.swimmer.x);
+            p.z += drag * (.85 * f.swimmer.y + .47 * f.swimmer.x);
         } else if (id == 3) {
-            p.y += weight * 0.145 * sin(p.z * 6.1 - t * 4.9);
+            let beat = select(t * 4.9, f.wings.x, f.wings.w > 0.);
+            let sweep = beat - p.z * 5.3 - abs(p.x) * 1.8;
+            let stroke = (.141 + .067 * f.wings.z) * sin(sweep);
+            p.y += weight * (stroke - .17 * p.x * f.wings.y);
+            p.x += smoothstep(.22, .76, p.z) * (.11 * sin(beat - 6. * p.z) - .32 * f.wings.y);
         } else if (id < 22) {
             p.x += weight * 0.14 * sin(v.p.y * 2.6 + t * 1.5 + id);
             p.z += weight * 0.11 * cos(v.p.y * 3.4 + t * 1.3 + id);
@@ -376,6 +407,7 @@ fn deform(v: Vertex, instance: u32) -> vec3f {
         p.x += .048 * sin(t * 2.46) * smoothstep(.48, .85, p.y);
         let hem = smoothstep(.41, .615, -p.y) * (1. - smoothstep(.625, .67, -p.y));
         p.y += .012 * hem * sin(t * 4.1 + p.x * 11. + p.z * 8.);
+        p = lumi_pose(p, weight, 1.);
     }
     if (id >= 4 && id < 22) {
         let breath = sin(t * 2.1 + id);
@@ -687,7 +719,11 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
                 return out;
             }
         } else {
-            out.n = normalize((f.model[u32(v.data.w)] * vec4f(v.n, 0)).xyz);
+            var n = v.n;
+            if (v.data.w == 1.) {
+                n = lumi_pose(n, v.data.y, 0.);
+            }
+            out.n = normalize((f.model[u32(v.data.w)] * vec4f(n, 0)).xyz);
         }
     }
     out.clip = f.world_clip * vec4f(out.p, 1);

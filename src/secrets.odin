@@ -58,6 +58,7 @@ hidden_response :: proc(g: ^Game) {
 		g.yaw = math.atan2(-dir.x, -dir.y)
 		g.pitch = .18
 		g.heading = g.yaw
+		g.stroke = {phase = g.stroke.phase}
 		g.passage_tick = g.tick
 		if g.escorting {
 			g.child_pos = g.player + V3{0, 0.6, 2}

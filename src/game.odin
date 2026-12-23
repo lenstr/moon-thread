@@ -69,12 +69,14 @@ Game :: struct {
 	lens:        Lens,
 	events:      Events,
 	school:      School,
+	ray:         Companion,
 }
 
 wakeup :: proc() -> Game {
 	g := Game{
 		player = {-0.42, 1.3, 0},
 		heading = -2.52,
+		ray = {position = {1.02, 1.24, .52}, yaw = -3.65},
 		radius = 3.8,
 		pitch = 0.115,
 		repeat_tick = 40,
@@ -172,6 +174,7 @@ tick :: proc(g: ^Game, input: Input) {
 		return
 	}
 	g.tick += 1
+	defer advance_companion(g)
 	if g.rest.active {
 		rest_tick(g, input.action)
 		swim_school(g)
@@ -215,8 +218,7 @@ tick :: proc(g: ^Game, input: Input) {
 	}
 	g.mount = clamp(g.mount + (TICK * 3.5 if g.riding else -TICK * 3.5), 0, 1)
 	target_speed := edge_current(g.player, swim_velocity(g, input, move))
-	response := f32(0.61) if g.dash > 0 else f32(0.14)
-	g.velocity += (target_speed - g.velocity) * response
+	steer_swimmer(g, target_speed, move)
 	// Smaller steps keep a dash from tunnelling through the 25 cm collision cells.
 	steps := max(1, int(math.ceil(la.length(g.velocity) * TICK / 0.175)))
 	for _ in 0 ..< steps {
@@ -240,11 +242,6 @@ tick :: proc(g: ^Game, input: Input) {
 	explore(g)
 	update_mermaids(g)
 	advance_stroke(g)
-	if la.length(move.xz) > 0.05 || (g.phase == .Swim && g.tick - g.swim_tick < 96) {
-		goal: f32 = math.atan2(-move.x, -move.z) if la.length(move.xz) > 0.05 else 0
-		d := goal - g.heading
-		g.heading += math.atan2(math.sin(d), math.cos(d)) * 0.12
-	}
 }
 
 advance :: proc(g: ^Game, dt: f32) {

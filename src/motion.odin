@@ -30,15 +30,27 @@ sample_motion :: proc(m: ^Motion, g: ^Game, fraction: f32) -> (view: ^Game, offs
 	b^ = g^
 	b.player = math.lerp(a.player, g.player, fraction)
 	b.velocity = math.lerp(a.velocity, g.velocity, fraction)
+	b.ray.position = math.lerp(a.ray.position, g.ray.position, fraction)
+	b.ray.velocity = math.lerp(a.ray.velocity, g.ray.velocity, fraction)
+	b.ray.yaw = math.lerp(a.ray.yaw, g.ray.yaw, fraction)
+	b.ray.pitch = math.lerp(a.ray.pitch, g.ray.pitch, fraction)
+	b.ray.bank = math.lerp(a.ray.bank, g.ray.bank, fraction)
+	beat := g.ray.beat
+	if beat < a.ray.beat {
+		beat += 2 * math.PI
+	}
+	b.ray.beat = math.lerp(a.ray.beat, beat, fraction)
 	phase := g.stroke.phase
 	if phase < a.stroke.phase {
 		phase += 2 * math.PI
 	}
-	b.stroke = {
-		strength = math.lerp(a.stroke.strength, g.stroke.strength, fraction),
-		phase = math.lerp(a.stroke.phase, phase, fraction),
-		pitch = math.lerp(a.stroke.pitch, g.stroke.pitch, fraction),
-	}
+	b.stroke.strength = math.lerp(a.stroke.strength, g.stroke.strength, fraction)
+	b.stroke.phase = math.lerp(a.stroke.phase, phase, fraction)
+	b.stroke.pitch = math.lerp(a.stroke.pitch, g.stroke.pitch, fraction)
+	b.stroke.bank = math.lerp(a.stroke.bank, g.stroke.bank, fraction)
+	b.stroke.lead = math.lerp(a.stroke.lead, g.stroke.lead, fraction)
+	b.stroke.sweep = math.lerp(a.stroke.sweep, g.stroke.sweep, fraction)
+	b.stroke.drift = math.lerp(a.stroke.drift, g.stroke.drift, fraction)
 	b.heading = math.lerp(a.heading, g.heading, fraction)
 	b.yaw = math.lerp(a.yaw, g.yaw, fraction)
 	b.pitch = math.lerp(a.pitch, g.pitch, fraction)

@@ -48,6 +48,8 @@ Frame :: struct {
 	sky: Daylight,
 	lamps: [LANTERNS]V4,
 	bedtime: V4,
+	wings: V4,
+	swimmer: V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -92,6 +94,9 @@ populate_frame :: proc(
 	}
 	waking := g.phase == .Waking || g.phase == .Answer
 	sway := 0.048 * math.sin(t * 1.65)
+	stroke := &g.stroke
+	power := stroke.strength * (1 - ease(g.mount))
+	sway += .066 * power * math.sin(stroke.phase - 1.15)
 	p := g.player
 	// Float above the pearl rim while the tail uncurls for the first stroke.
 	cradle := ease((3.8 - la.length(g.player.xz)) / 2)
@@ -116,30 +121,36 @@ populate_frame :: proc(
 	f.model[LEVIATHAN] = transform(deep, drift, pitch)
 	riding_pitch := clamp(.027 * g.velocity.y, -.29, .29)
 	tilt := math.lerp(g.stroke.pitch, riding_pitch - .31, ease(g.mount))
-	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
+	roll := stroke.bank * (1 - .66 * g.mount) + .089 * power * math.sin(stroke.phase + .62)
+	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7)) *
+	                la.matrix4_rotate_f32(roll, {0, 0, 1})
 	place_manta(f, g, p, t, riding_pitch)
 	place_mermaids(f, g, t, offset)
 	place_lanterns(f, g, offset)
 	f.accents.w = f32(gpu.ray_spacing(width, height, mobile))
-	f.model[STAFF] = f.model[HERO]
 	pickup := ease((f32(g.tick - g.pickup_tick) + offset) / 38) if g.pickup_tick > 0 else f32(0)
+	// The right hand and wand share the same pivot as lumi_pose.
+	lift := pickup * (.16 * power * math.sin(stroke.phase + .92) - .32 * roll)
+	f.swimmer = {
+		stroke.lead, -.44 * tilt * power,
+		power * (.40 + .45 * math.sin(stroke.phase - .9)) + .54 * stroke.bank, lift,
+	}
+	shoulder := V3{.13, -.222, .001}
+	f.model[STAFF] = f.model[HERO] * la.matrix4_translate_f32(shoulder) *
+	                 la.matrix4_rotate_f32(lift, {0, 0, 1}) * la.matrix4_translate_f32(-shoulder)
 	if pickup < 1 {
-		hand := (f.model[HERO] * V4{STAR.x, STAR.y, STAR.z, 1}).xyz
+		hand := (f.model[STAFF] * V4{STAR.x, STAR.y, STAR.z, 1}).xyz
 		pos := WAND + (hand - WAND) * pickup
 		pos.y += 0.70 * math.sin(pickup * math.PI)
 		yaw := 1.25 + pickup * (g.heading + 2 * math.PI - 1.25)
-		f.model[STAFF] = transform(pos, yaw, -0.18 * (1 - pickup) + tilt * pickup)
+		f.model[STAFF] = transform(pos, yaw, -0.18 * (1 - pickup) + tilt * pickup) *
+		                 la.matrix4_rotate_f32((roll + lift) * pickup, {0, 0, 1})
 		f.model[STAFF] *= la.matrix4_translate_f32(-STAR)
 	}
-	ray := ray_position(p, side, back, swim, t)
-	ray = ray_at_encounter(g, ray, side)
-	ray_yaw := -3.65 * (1 - swim) + g.heading * swim
-	if g.guide.tracked == .Ray && g.guide.arrival > g.tick {
-		left := f32(g.guide.arrival - g.tick) - offset
-		greet := ease((ENCOUNTER_TICKS - left) / 39) * ease(left / 54)
-		ray_yaw += 2.92 * greet
-	}
-	f.model[RAY] = transform(ray, ray_yaw + math.sin(t * 1.9) * 0.17, 0.065 * math.sin(t * 3.2), 1.04)
+	ray := &g.ray
+	f.model[RAY] = transform(ray.position, ray.yaw, ray.pitch, 1.04) *
+	               la.matrix4_rotate_f32(ray.bank, {0, 0, 1})
+	f.wings = {ray.beat, ray.bank, ease(la.length(ray.velocity) / 10), 1}
 	mother := chart.mother + V3{1.8 * math.sin(.32*t), .56 * math.sin(.81*t), .94 * math.sin(.51*t)}
 	f.model[TURTLE] = transform(mother, 2.26 + .43 * math.sin(.32*t), .09 * math.cos(t), 2.35)
 	f.model[HATCHLING] = transform(g.child_pos, g.child_yaw, -.12 + .085 * math.sin(2*t), .85)

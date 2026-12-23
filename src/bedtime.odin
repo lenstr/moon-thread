@@ -45,6 +45,7 @@ begin_rest :: proc(g: ^Game) {
 	g.riding = false
 	g.dash = 0
 	g.velocity = {}
+	g.stroke.turn = 0
 	g.lift, g.pulse, g.sonar = 0, 0, 0
 	g.until_tick = g.tick
 	if g.pin == BED_PIN {
@@ -83,6 +84,9 @@ sleep_caption :: proc(g: ^Game) -> int {
 
 rest_tick :: proc(g: ^Game, action: bool) {
 	g.mount = max(0, g.mount - 3.5 * TICK)
+	g.stroke.bank *= .86
+	g.stroke.sweep *= .86
+	g.stroke.lead *= .86
 	advance_stroke(g)
 	g.rest.age += 1
 	if action && g.rest.age >= SETTLE && g.rest.age < DAWN_START {
@@ -142,7 +146,4 @@ pose_rest :: proc(f: ^Frame, g: ^Game, width, height: u32, offset: f32) {
 	f.model[STAFF] = transform(star, yaw, tilt) * la.matrix4_translate_f32(-STAR)
 	f.star.xyz = star
 	f.travel.w *= 1 - amount
-	f.model[RAY][0,3] = math.lerp(f.model[RAY][0,3], bed.x + 1.62, amount)
-	f.model[RAY][1,3] = math.lerp(f.model[RAY][1,3], bed.y + 1.47 + .09 * breath, amount)
-	f.model[RAY][2,3] = math.lerp(f.model[RAY][2,3], bed.z - .84, amount)
 }

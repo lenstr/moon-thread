@@ -107,6 +107,10 @@ follow_camera :: proc(
 	distance := min(g.radius * scale * (1 + narrow * .27 + intro * .36), 13.5)
 	lateral := (.26 + swim * .92) * (1 - .85 * narrow)
 	offset := side * lateral + V3{0, .21 + .78 * swim, 0}
+	// Follow the centre of the glide. Limit the lateral displacement on
+	// narrow displays and keep the player's chosen horizon level.
+	drift := g.stroke.drift * swim
+	offset -= drift - side * (la.dot(side, drift) * narrow * .68)
 	shoulder := min(1, distance / 4.8 + (1 - swim) * .32)
 	aim := line_of_sight(g.player, g.player + shoulder * offset, .19)
 	facing := math.cos(g.pitch) * back + V3{0, math.sin(g.pitch), 0}

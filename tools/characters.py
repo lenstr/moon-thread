@@ -101,9 +101,12 @@ LIGHT = Paint(0xFFE395, 3, glow=2.0)
 GLINT = Paint(0xFFF3EF, 3, glow=1.5)
 KNIT = Paint(0xFFF5FA, 4)
 EYE = Paint(0x12223D, 5)
-# Negative weights mark Lumi's eyelids and the rings of her mermaid tail.
+# Rigid groups in lumi_pose. Tail sections have their own skinning pass.
 BLINK = -1.0
 TAIL = -2.0
+HEAD = -3.0
+LEFT_ARM = -4.0
+WAND_ARM = -5.0
 
 
 class Mesh:
@@ -724,12 +727,13 @@ def body(mesh: Mesh) -> None:
     mesh.bead((0, -0.328, 0), (0.192, 0.222, 0.169), ROSE, 26)
     petal_skirt(mesh)
     for side in (-1, 1):
+        joint = LEFT_ARM if side < 0 else WAND_ARM
         palm = (0.363, -0.285, -0.184) if side > 0 else (-0.393, -0.366, 0.02)
         arm = arch((side * 0.13, -0.222, 0.001), (side * 0.268, -0.26, -0.035), palm)
-        mesh.tube(arm, lambda t: 0.094 - 0.039 * t, KNIT, 12, 14)
-        mesh.bead(arm(0.76), 0.080, GOLD, 12)
-        mesh.bead(palm, (0.085, 0.092, 0.083), SKIN, 18)
-        mesh.bead(add(palm, (-0.041 * side, 0.041, -0.032)), 0.043, SKIN)
+        mesh.tube(arm, lambda t: 0.094 - 0.039 * t, KNIT, 12, 14, motion=joint)
+        mesh.bead(arm(0.76), 0.080, GOLD, 12, motion=joint)
+        mesh.bead(palm, (0.085, 0.092, 0.083), SKIN, 18, motion=joint)
+        mesh.bead(add(palm, (-0.041 * side, 0.041, -0.032)), 0.043, SKIN, motion=joint)
 
     def cape(u: float, v: float) -> Vec:
         angle = u * tau
@@ -846,7 +850,13 @@ def wand(mesh: Mesh) -> None:
 
 def sorceress() -> Mesh:
     mesh = Mesh()
-    for part in (face, gills, witch_hat, body, veil, wand):
+    for part in (face, gills, witch_hat):
+        part(mesh)
+    # Freckles, gills and hat jewels turn together. Keep the blink marker.
+    for weight in range(13, len(mesh.vertices), 16):
+        if mesh.vertices[weight] == 0:
+            mesh.vertices[weight] = HEAD
+    for part in (body, veil, wand):
         part(mesh)
     return mesh
 

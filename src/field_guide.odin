@@ -20,13 +20,6 @@ Field_Guide :: struct {
 	arrival: int,
 }
 
-ray_position :: proc(p, side, back: V3, swim, t: f32) -> V3 {
-	bob := .14 * math.sin(t * 2.55)
-	shore := V3{1.02, 1.24 + bob, .52}
-	alongside := p + side * 1.48 + V3{0, bob - .29, 0} - back * (.70 + .7 * math.sin(t*.9))
-	return shore + swim * (alongside - shore)
-}
-
 // Make space for the animal as the player approaches. Ease the companion
 // back to the shoulder after the meeting, staying above the seabed.
 ray_at_encounter :: proc(g: ^Game, pos, side: V3) -> V3 {
@@ -54,12 +47,7 @@ animal_position :: proc(g: ^Game, id: Animal) -> V3 {
 	case .Turtle:
 		return g.child_pos
 	case .Ray:
-		swim := f32(0)
-		if g.phase != .Waking && g.phase != .Answer {
-			swim = ease(f32(g.tick - g.swim_tick) / 80)
-		}
-		c, s := math.cos(g.yaw), math.sin(g.yaw)
-		return ray_position(g.player, {c, 0, -s}, {s, 0, c}, swim, t)
+		return g.ray.position
 	case .Manta:
 		if g.mount > 0 {
 			return g.player - V3{0, SADDLE_HEIGHT, 0}

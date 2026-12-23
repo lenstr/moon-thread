@@ -62,6 +62,33 @@ survey_dive :: proc(g: ^Game, id: Animal) -> bool {
 	return true
 }
 
+// Fixed input, independent of the resulting trajectory. The camera pans
+// during the last coast so camera-relative motion is easy to spot.
+swim_manoeuvres :: proc(age: int) -> Input {
+	input := Input{action = age == 68, zoom = 1.56 if age == 160 else 0}
+	switch {
+	case age < 82:
+	case age < 174:
+		input.move = {0, 1, -.62}
+	case age < 249:
+		input.move = {0, 0, -1}
+	case age < 321:
+		input.move = {1, 0, 0}
+	case age < 399:
+		input.move = {-1, 0, 0}
+	case age < 487:
+	case age < 547:
+		input.move = {1, -.53, -1}
+		input.fast = true
+	case age < 603:
+		input.move = {1, .6, 0}
+		input.dash = age == 555
+	case age < 697:
+		input.look.x = .024
+	}
+	return input
+}
+
 // From the shell follow the first block, turn through the open arch and
 // use the same wand action as a player. No teleport or journal writes.
 bedroom_step :: proc(g: ^Game, metrics: ^Performance = nil) {
