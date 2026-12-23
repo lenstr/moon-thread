@@ -4,14 +4,18 @@ import "core:fmt"
 import "core:math"
 import "gpu"
 
-draw_lens_button :: proc(s: ^Screen, x, y, side: f32) {
+draw_dive_button :: proc(
+	s: ^Screen, x, y, side: f32, action: UI_Action, icon: gpu.Icon,
+	key: string, accent: gpu.Ink, active := false,
+) {
 	box := Box{x - side * .5, y - side * .5, side, side}
-	s.hits[.Lens] = box
-	plate(s, box, side * .5, {10, 55, 87, 243}, GOLD)
-	gpu.picture(s.panel, .Lens, x, y, .70 * side)
+	s.hits[action] = box
+	fill := accent if active else gpu.Ink{10, 55, 87, 243}
+	plate(s, box, side * .5, fill, accent)
+	gpu.picture(s.panel, icon, x, y, .70 * side, INK if active else PEARL)
 	if side >= 54 {
 		gpu.panel_rect(s.panel, x - 11, y - side * .5 - 17, 22, 21, INK, 7)
-		label(s, "L", x, y - side * .5 - 7, 14, GOLD, 0, true)
+		label(s, key, x, y - side * .5 - 7, 14, accent, 0, true)
 	}
 }
 

@@ -166,6 +166,10 @@ lens_and_cards_fit_the_view_and_use_the_visible_hit_boxes :: proc(t: ^testing.T)
 		populate_frame(&f, &s.game, r.width, r.height, 0, true)
 		draw_interface(&screen, &r, &s.game, &f, s.options)
 		button := screen.hits[.Lens]
+		ride := screen.hits[.Manta_Button]
+		testing.expect(t, ride.w >= 44 && ride.y + ride.h < button.y)
+		called, _ := interface_at(&screen, &s, {ride.x + 14, ride.y + 14})
+		testing.expect(t, called && s.input.ride)
 		handled, _ := interface_at(&screen, &s, {button.x + 12, button.y + 12})
 		testing.expect(t, handled && s.game.lens.phase == .Arriving)
 		for _ in 0 ..< 100 {

@@ -173,11 +173,11 @@ export function connectTouch(game, press, playing) {
         visible(pause, !flags.Hud);
         visible(leaveTour, flags.Replay);
         visible(lens, !flags.Replay);
-        visible(ride, flags.Ride && !flags.Replay);
+        visible(ride, !flags.Replay);
         visible(yarn, flags.Yarn && !flags.Replay);
         if (ride.getAttribute("aria-pressed") !== String(flags.Riding)) {
             ride.setAttribute("aria-pressed", String(flags.Riding));
-            ride.setAttribute("aria-label", flags.Riding ? "Сойти с манты" : "Позвать манту");
+            ride.setAttribute("aria-label", flags.Riding ? "Сойти с манты" : "Позвать ската-манту");
         }
     }
 

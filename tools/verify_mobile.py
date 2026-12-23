@@ -439,6 +439,45 @@ def check_mobile_menus(page: Page) -> None:
     expect(not state(page)["replay"] and state(page)["pin"] == 8, "Lost manual dive")
 
 
+def check_first_ride(page: Page) -> None:
+    page.evaluate("key => localStorage.removeItem(key)", TEST_BOOK)
+    page.reload()
+    wait_for_game(page)
+    page.tap("#play")
+    page.wait_for_selector("#ride")
+    expect(not state(page)["manta"], "Fresh dive already knows the manta")
+    page.tap("#ride")
+    page.wait_for_function(
+        "moonCheck.state().riding && moonCheck.state().phase === 'Swim'"
+    )
+    ticks(page, 85)
+    expect(state(page)["animal"] != "Скат", "The companion badge covers the rider")
+    for w, h in ((390, 844), (320, 568), (568, 320), (640, 280), (844, 390)):
+        resize(page, w, h)
+        check_bounds(page, "#stick, #touch button")
+        x, y = center(page, "#ride")
+        lens_x, lens_y = center(page, "#lens")
+        expect(
+            x > w / 2 and math.hypot(x - lens_x, y - lens_y) < 90,
+            "Manta left the arrows",
+        )
+        expect(
+            page.get_attribute("#ride", "aria-pressed") == "true", "No riding indicator"
+        )
+        snapshot(page, f"first-ride-{w}")
+    page.tap("#lens")
+    page.wait_for_selector("#ride", state="hidden")
+    page.keyboard.press("Escape")
+    page.tap("#ride")
+    page.wait_for_function("!moonCheck.state().riding")
+    page.tap("#ride")
+    page.wait_for_function("moonCheck.state().riding")
+    page.reload()
+    wait_for_game(page)
+    expect(state(page)["manta"] and not state(page)["riding"], "Incorrect saved ride")
+    resize(page, 320, 568)
+
+
 def check_unlocks(page: Page) -> None:
     # The disposable check journal provides earned skills without requiring
     # someone to swim the entire outer world for every orientation.
@@ -553,6 +592,7 @@ def run(url: str) -> None:
             check_field_guide(page)
             check_atlas(page)
             check_mobile_menus(page)
+            check_first_ride(page)
             check_unlocks(page)
             check_insets(page)
             if offline_release:

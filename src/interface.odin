@@ -21,7 +21,7 @@ UI_Action :: enum {
 	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
 	Lens, Answer_1, Answer_2, Answer_3,
 	Wildlife, Animal_1, Animal_2, Animal_3, Animal_4, Animal_5,
-	Listen,
+	Listen, Manta_Button,
 }
 
 Viewport :: struct {
@@ -179,7 +179,9 @@ instruments :: proc(s: ^Screen, g: ^Game, frame: ^Frame) {
 	}
 	round_button(s, .Pause, .Pause, right, y, side)
 	if !s.touch {
-		draw_lens_button(s, right, s.bottom - margin - side * .5, side)
+		bottom := s.bottom - margin - side * .5
+		draw_dive_button(s, right, bottom, side, .Lens, .Lens, "L", GOLD)
+		draw_dive_button(s, right, bottom - side - 24, side, .Manta_Button, .Manta, "V", MINT, g.riding)
 	}
 }
 
@@ -385,7 +387,7 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 		return true, press_key(session, .E, false, false)
 	case .Dash:
 		return true, press_key(session, .Q, false, false)
-	case .Ride:
+	case .Ride, .Manta_Button:
 		return true, press_key(session, .V, false, false)
 	case .Colour:
 		return true, press_key(session, .T, false, false)

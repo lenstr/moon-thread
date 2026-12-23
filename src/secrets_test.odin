@@ -5,14 +5,11 @@ package main
 import "core:testing"
 
 @(test)
-manta_responds_only_after_a_visit :: proc(t: ^testing.T) {
+manta_answers_the_first_move_and_returns_after_dismount :: proc(t: ^testing.T) {
 	g := wakeup()
-	g.phase = .Swim
 	tick(&g, {ride = true})
-	testing.expect(t, !g.manta_bond && !g.riding && g.banner == 155)
-
-	g.player = chart.manta
-	tick(&g, {ride = true})
+	testing.expect(t, g.phase == .Swim && g.pickup_tick == 1 && g.swim_tick == 1)
+	testing.expect(t, g.banner == 144 && !g.met[int(Animal.Manta)])
 	testing.expect(t, g.riding && g.manta_bond && g.mount > 0 && g.mount < 1)
 	for _ in 0 ..< 20 {
 		tick(&g, {})

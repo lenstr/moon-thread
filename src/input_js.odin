@@ -1,7 +1,6 @@
 package main
 
 import "base:runtime"
-import la "core:math/linalg"
 
 // The names match the SDL scancodes used by the shared input handler.
 // Send the enum names once so the JS host never relies on their ordinals.
@@ -13,7 +12,7 @@ Key :: enum {
 // Publish the order once. Only the bit mask crosses the Wasm boundary
 // on subsequent frames, including when a new ability becomes available.
 Interface_Flag :: enum {
-	Atlas, Hud, Replay, Ride, Riding, Yarn, Lens,
+	Atlas, Hud, Replay, Riding, Yarn, Lens,
 }
 
 @(export)
@@ -32,9 +31,6 @@ moon_flags :: proc "c" () -> u32 {
 	}
 	if web.options.replay {
 		flags += {.Replay}
-	}
-	if g.manta_bond || la.length(g.player - chart.manta) < 8.5 {
-		flags += {.Ride}
 	}
 	if g.riding {
 		flags += {.Riding}

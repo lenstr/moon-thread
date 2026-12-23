@@ -119,9 +119,10 @@ focus_animal :: proc(g: ^Game, f: ^Frame, wild: ^gpu.Wild_Poses) -> int {
 			score -= 4
 		} else if actor == RAY {
 			// A companion at the shoulder should never drown out a reef
-			// resident, or carry a permanent label through the entire dive.
+			// resident or hide the mount on a narrow screen. The atlas
+			// can still deliberately select the little ray while riding.
 			leaving := la.length(g.player.xz) > 3.5
-			if g.met[int(id)] && g.tick > g.encounter.celebrate_until && leaving {
+			if g.riding || g.met[int(id)] && g.tick > g.encounter.celebrate_until && leaving {
 				continue
 			}
 			score += 3

@@ -125,20 +125,23 @@ play_harp :: proc(g: ^Game) {
 }
 
 call_manta :: proc(g: ^Game) {
-	if g.phase == .Waking || g.phase == .Answer {
-		return
+	// A ride can be the very first move. Pick up the wand exactly as
+	// swimming out of the shell would, without skipping the dive state.
+	if g.phase == .Waking {
+		g.phase = .Answer
+		g.pickup_tick = g.tick
+	}
+	if g.phase == .Answer {
+		cast_spell(g)
 	}
 	if g.riding {
 		g.riding = false
 		notify(g, 145, 117)
-	} else if g.manta_bond || la.length(g.player - chart.manta) < 8.5 {
+	} else {
 		g.manta_bond = true
 		g.riding = true
 		g.events += {.Root, .Third, .Fifth}
 		notify(g, 144, 178)
-	} else {
-		notify(g, 155, 175)
-		return
 	}
 	pulse(g)
 }

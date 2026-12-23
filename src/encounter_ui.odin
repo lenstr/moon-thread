@@ -39,7 +39,10 @@ draw_encounter :: proc(s: ^Screen, g: ^Game, f: ^Frame, wild: ^gpu.Wild_Poses) {
 	top := s.top + (118 if s.touch else 98)
 	bottom := s.bottom - (158 if s.touch else 114)
 	if short {
-		top, bottom = s.top + 61, s.bottom - 65
+		// On touch screens the action prompt takes up to two lines
+		// under the depth meter, even in landscape.
+		top = s.top + (124 if s.touch else 61)
+		bottom = s.bottom - 65
 	}
 	x := clamp(at.x, s.left + 10 + w * .5, s.right - 10 - w * .5)
 	y := at.y - gap - h - 15
@@ -54,6 +57,11 @@ draw_encounter :: proc(s: ^Screen, g: ^Game, f: ^Frame, wild: ^gpu.Wild_Poses) {
 		y = below
 	}
 	y = clamp(y, top, max(top, bottom - h))
+	if short && s.touch && y + h > s.bottom - 210 {
+		// Keep the interactive name between the two thumb zones.
+		padding := min(158, (s.right - s.left - w) * .5)
+		x = clamp(x, s.left + padding + w * .5, s.right - padding - w * .5)
+	}
 	box := Box{x - w * .5, y, w, h}
 	s.hits[.Listen] = box
 	target := clamp(gap, 24, 76)
