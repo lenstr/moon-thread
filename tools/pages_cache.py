@@ -4,6 +4,7 @@ import hashlib
 import tomllib
 from pathlib import Path
 
+from generate_assets import MODELS, TOOLS, imports
 from web_bake import BAKE_SOURCES
 
 
@@ -28,9 +29,14 @@ def toolchain() -> str:
 def resources() -> str:
     # This key decides when to *save* a fresh snapshot. On restore the
     # incremental builder checks every input and output, even on exact hits.
-    paths = [path for path in Path("assets").rglob("*") if path.is_file()]
-    paths.extend(Path("tools").glob("*.py"))
-    paths.extend(Path("src", name + ".odin") for name in BAKE_SOURCES)
+    paths = {
+        path
+        for path in Path("assets").rglob("*")
+        if path.is_file() and path.suffix not in {".mesh", ".atlas"}
+    }
+    for name in (*MODELS, "hud", "web_build"):
+        paths.update(imports(TOOLS / f"{name}.py"))
+    paths.update(Path("src", name + ".odin") for name in BAKE_SOURCES)
     digest = hashlib.sha256()
     for path in sorted(paths):
         digest.update(str(path).encode() + b"\0")
