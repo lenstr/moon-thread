@@ -134,6 +134,7 @@ def verify_app(app: Path, binary: Path) -> None:
         ("hud", "--replay", 117),
         ("mermaids", "--replay", 355),
         ("ice-duet", "--duet=4", 89),
+        ("palace", "--duet=21", 89),
         ("night", "--replay", 7200),
         ("lens", "--lens=1", 105),
         ("sea-dragon", "--lens=30", 105),

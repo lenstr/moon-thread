@@ -42,10 +42,10 @@ atlas_symbols_lead_to_their_depth :: proc(t: ^testing.T) {
 			check(t, &g, atlas_point(p), p)
 		}
 	}
-	for i in 1 ..= BEACON_PIN {
-		p := BEACON if i == BEACON_PIN else site_center(Site(i - 1))
+	for i in 1 ..= len(LANDMARKS) {
+		p := landmark_position(i)
 		select_chart_point(&g, atlas_point(p))
-		testing.expect(t, g.pin == i)
+		testing.expect(t, g.pin == landmark_pin(i))
 	}
 }
 
@@ -94,12 +94,12 @@ map_controls_match_the_dial_on_phone_and_desktop :: proc(t: ^testing.T) {
 				}
 			}
 		}
-		for pin in 1 ..= BEACON_PIN {
+		for row in 1 ..= len(LANDMARKS) {
 			g.map_open = true
-			site := BEACON if pin == BEACON_PIN else site_center(Site(pin - 1))
+			site := landmark_position(row)
 			pt := dial_point(s.dial, atlas_point(site))
 			interface_click(&s, &session, 2 * pt, 2 * pixels)
-			testing.expect(t, !g.map_open && g.pin == pin)
+			testing.expect(t, !g.map_open && g.pin == landmark_pin(row))
 		}
 		r.overlay.count = 0
 	}

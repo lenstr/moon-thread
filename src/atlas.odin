@@ -6,6 +6,21 @@ import la "core:math/linalg"
 MAP_CENTER :: [2]f32{388, 343}
 MAP_RADIUS :: f32(246)
 
+// Keep the existing free and wildlife pin identifiers. Only the list
+// of destinations gets an eighth row.
+CITY_ROW :: BEACON_PIN + 1
+
+landmark_pin :: proc(row: int) -> int {
+	return CITY_PIN if row == CITY_ROW else row
+}
+
+landmark_position :: proc(row: int) -> V3 {
+	if row == CITY_ROW {
+		return chart.city.palace
+	}
+	return BEACON if row == BEACON_PIN else site_center(Site(row - 1))
+}
+
 atlas_point :: proc(p: V3) -> [2]f32 {
 	return MAP_CENTER + (p.xz - SEA_CENTER) * (MAP_RADIUS / SEA_RADIUS)
 }
@@ -21,6 +36,9 @@ pearl_icon :: proc(index: int) -> [2]f32 {
 }
 
 course_icon :: proc(g: ^Game, goal: V3) -> [2]f32 {
+	if g.pin == CITY_PIN {
+		return atlas_point(chart.city.palace)
+	}
 	if g.pin == FREE_PIN {
 		if g.marked_depth {
 			for pearl, i in chart.pearls {
@@ -86,6 +104,8 @@ set_course :: proc(g: ^Game, pin: int) {
 	g.pin = pin
 	if pin == 0 {
 		notify(g, 48, 96)
+	} else if pin == CITY_PIN {
+		notify(g, 173, 144)
 	} else {
 		notify(g, 39, 144)
 	}
@@ -97,8 +117,8 @@ select_chart_point :: proc(g: ^Game, p: [2]f32) {
 		return
 	}
 	closest, best := f32(13), 0
-	for i in 1 ..= BEACON_PIN {
-		pos := BEACON if i == BEACON_PIN else site_center(Site(i - 1))
+	for i in 1 ..= len(LANDMARKS) {
+		pos := landmark_position(i)
 		d := la.length(p - atlas_point(pos))
 		if d < closest {
 			best, closest = i, d
@@ -106,7 +126,7 @@ select_chart_point :: proc(g: ^Game, p: [2]f32) {
 	}
 	if best != 0 {
 		g.selection = best
-		set_course(g, best)
+		set_course(g, landmark_pin(best))
 		return
 	}
 	g.marker, g.marked_depth = atlas_target(g, p)
@@ -130,11 +150,11 @@ atlas_key :: proc(g: ^Game, key: Key) {
 	case .TAB, .ESCAPE:
 		g.map_open = false
 	case .UP, .LEFT, .W, .A:
-		g.selection = (g.selection + BEACON_PIN - 2) % BEACON_PIN + 1
+		g.selection = (g.selection + len(LANDMARKS) - 2) % len(LANDMARKS) + 1
 	case .DOWN, .RIGHT, .S, .D:
-		g.selection = g.selection % BEACON_PIN + 1
+		g.selection = g.selection % len(LANDMARKS) + 1
 	case .E, .RETURN:
-		set_course(g, g.selection)
+		set_course(g, landmark_pin(g.selection))
 	case .X:
 		set_course(g, 0)
 	}

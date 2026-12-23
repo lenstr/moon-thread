@@ -45,6 +45,7 @@ struct Frame {
     tail: array<TailRing, 13>,
     singer_style: vec4f,
     sky: Daylight,
+    lamps: array<vec4f, 3>,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -447,6 +448,13 @@ fn sprite(v: Vertex) -> vec3f {
         let origin = mix(f.star.xyz, f.pulse.xyz, age);
         p = origin + radius * vec3f(axis.x, height, axis.y) + vec3f(0, age * age, 0);
         size = (.013 + .072 * fract(seed * .3091)) * f.pulse.w;
+    } else if (kind == 33) {
+        let lit = f.lamps[u32(v.data.y)].w;
+        let age = fract(t * .29 + seed * .617);
+        let angle = seed * 2.4 + age * 4.7;
+        let radius = .72 + age * (1.3 + .82 * sin(seed));
+        p += vec3f(radius * cos(angle), 4.8 * age, radius * sin(angle));
+        size = (.028 + .073 * fract(seed * .32)) * sin(age * 3.14159) * lit;
     } else if (kind == 17) {
         let age = fract(seed * .57243 + t * .179);
         let turn = seed * 2.4 + age * 4.3;
@@ -714,6 +722,12 @@ fn plankton(v: Surface, d: f32) -> vec4f {
         let aura = .36 * halo * (.72 + .28 * wave) + gleam * (.44 + .55 * scan);
         let halo_ring = exp(-squared((r-.31)*51.)) * (.44 + .4 * wave);
         return vec4f(tint + vec3f(2.6,2.,1.62) * core, cut * min(1., core + aura + halo_ring));
+    }
+    if (k == 33) {
+        let rim = exp(-squared((r - .7) * 8.));
+        let glint = exp(-squared(distance(v.uv, vec2f(-.34, .43)) * 5.));
+        let color = mix(vec3f(.21, 1.39, 1.7), vec3f(2.4, 1.06, .23), wave);
+        return vec4f(color + glint * 2., (.16 * halo + .58 * rim + glint) * smoothstep(.5, 2., d));
     }
     if (k == 32) {
         let color = select(vec3f(.42, 3.78, 2.99), vec3f(4.52, .75, 2.46), v.data.y > .5);
@@ -1035,6 +1049,18 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let gleam = pow(max(0., dot(reflect(-f.sky.source.xyz,n),view)),68.);
     var lit = albedo * irradiance;
     let alpha = v.tint.a;
+    if (id == 0 && material == 0) {
+        let nacre = .5 + .5 * cos(vec3f(1.4, 3.9, 5.8) + 6. * dot(n, view) + .43 * p.y);
+        lit += albedo * (vec3f(.28, .26, .49) + nacre * .16);
+        lit += .25 * rim + .43 * gleam + .24 * pow(gloss, 42.);
+        for (var i = 0; i < 3; i++) {
+            let lamp = f.lamps[i];
+            let to_lamp = lamp.xyz - p;
+            let facing = max(0., dot(n, normalize(to_lamp)));
+            let spill = lamp.w * (.24 + facing) / (1. + .11 * dot(to_lamp, to_lamp));
+            lit += albedo * vec3f(2.4, 1.01, .28) * spill;
+        }
+    }
     lit += vec3f(.068,.225,.69) * f.sky.reef.rgb * rim * (.16 + 1.45 * light * shadow);
     if (hero) {
         lit += vec3f(.88,.39,.39) * rim * (.12 + 1.45 * face);
@@ -1075,6 +1101,18 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
         let lighthouse = id == 0 && distance(p, vec3f(3,5,-36)) < 3.4;
         let power = select(1., select(.25, 2.9, f.hero.w > 3.5), lighthouse);
         lit += albedo * max(v.data.z,1.5) * power;
+        if (id == 0 && v.data.z < 0.) {
+            // A wave of light runs from the pearl to its assigned windows.
+            let code = u32(round(-v.data.z)) - 1u;
+            let lamp = f.lamps[code % 3u];
+            let delay = min(.78, distance(p, lamp.xyz) * .037);
+            let on = smoothstep(delay, delay + .21, lamp.w);
+            let flicker = .5 + .5 * sin(3.6 * t + p.y);
+            let resting = vec3f(.007, .057, .14) + .24 * rim + .04 * albedo;
+            let pearl = vec3f(.25, 1.02, 1.45) * (.58 + flicker) + .78 * rim;
+            let awake = albedo * (3.4 + flicker * .52) + vec3f(.44, .16, .025);
+            lit = mix(select(resting, pearl, code >= 3u), awake, on);
+        }
         if (id==2) {
             lit += vec3f(1.9,.45,.2) * (1.+3.*f.pulse.w);
         }

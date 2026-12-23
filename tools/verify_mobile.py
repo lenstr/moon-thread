@@ -441,6 +441,35 @@ def check_mobile_menus(page: Page) -> None:
     expect(not state(page)["replay"] and state(page)["pin"] == 8, "Lost manual dive")
 
 
+def check_city_touch(page: Page) -> None:
+    page.evaluate("key => localStorage.removeItem(key)", TEST_BOOK)
+    resize(page, 390, 844)
+    page.reload()
+    wait_for_game(page)
+    page.tap("#play")
+    page.wait_for_selector("#stick")
+    page.touchscreen.tap(32, 32)
+    page.wait_for_function("moonCheck.state().map_open")
+    frames(page, 3)
+    snapshot(page, "city-map")
+    page.touchscreen.tap(195, 650)
+    page.wait_for_function("moonCheck.state().pin === 10")
+    page.wait_for_selector("#stick")
+    x, y = center(page, "#stick")
+    finger = Fingers(page)
+    finger.send("Start", (x, y))
+    finger.send("Move", (x - 54, y))
+    page.wait_for_function("moonCheck.state().position[0] < -15.6")
+    finger.send("End")
+    ticks(page, 22)
+    page.tap("#cast")
+    page.wait_for_function("moonCheck.state().lanterns === 1")
+    page.reload()
+    wait_for_game(page)
+    expect(state(page)["lanterns"] == 1, "The first street went dark")
+    resize(page, 320, 568)
+
+
 def check_first_ride(page: Page) -> None:
     page.evaluate("key => localStorage.removeItem(key)", TEST_BOOK)
     page.reload()
@@ -603,6 +632,7 @@ def run(url: str) -> None:
             check_field_guide(page)
             check_atlas(page)
             check_mobile_menus(page)
+            check_city_touch(page)
             check_first_ride(page)
             check_unlocks(page)
             check_insets(page)

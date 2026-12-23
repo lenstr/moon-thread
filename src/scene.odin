@@ -46,6 +46,7 @@ Frame :: struct {
 	tail: [TAIL_RINGS]Tail_Ring,
 	singer_style: V4,
 	sky: Daylight,
+	lamps: [LANTERNS]V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -117,6 +118,7 @@ populate_frame :: proc(
 	f.model[HERO] = transform(p, g.heading, tilt + 0.045 * math.sin(t * 1.7))
 	place_manta(f, g, p, t, riding_pitch)
 	place_mermaids(f, g, t, offset)
+	place_lanterns(f, g, offset)
 	f.accents.w = f32(gpu.ray_spacing(width, height, mobile))
 	f.model[STAFF] = f.model[HERO]
 	pickup := ease((f32(g.tick - g.pickup_tick) + offset) / 38) if g.pickup_tick > 0 else f32(0)

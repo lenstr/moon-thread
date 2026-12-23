@@ -130,4 +130,12 @@
     <circle cx="12" cy="12" r="5.6" fill="#ffca59" stroke="#fff1a1" stroke-width="1.5"/>
     <path d="M12 1v2.1M12 20.9V23M1 12h2.1m17.8 0H23M4.2 4.2l1.5 1.5m12.6 12.6 1.5 1.5M4.2 19.8l1.5-1.5M18.3 5.7l1.5-1.5" stroke="#ffe8a3" stroke-width="2.1"/>
   </symbol>
+  <symbol id="palace" viewBox="0 0 24 24">
+    <path d="M2 21V10L5 5l3 5v11m8 0V10l3-5 3 5v11" fill="#33ced2" stroke="#ffe0a2" stroke-width="1.25"/>
+    <path d="M6 21V10h12v11Z" fill="#f3b1db" stroke="#ffedac" stroke-width="1.2"/>
+    <path d="M6 10Q5 6 12 3q7 3 6 7Z" fill="#bc7ded" stroke="#fff1d2" stroke-width="1.2"/>
+    <circle cx="12" cy="2.6" r="1.9" fill="#fffbed" stroke="none"/>
+    <path d="M9.5 21v-5q0-2 2.5-3 2.5 1 2.5 3v5" fill="#173568" stroke="none"/>
+    <path d="M2 21h20" stroke="#ffe59e"/>
+  </symbol>
 </svg>

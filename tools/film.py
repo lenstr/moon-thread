@@ -19,9 +19,10 @@ def main() -> None:
     route = parser.add_mutually_exclusive_group()
     route.add_argument("--deep", action="store_true")
     route.add_argument("--wander", action="store_true")
+    route.add_argument("--city", action="store_true")
     route.add_argument("--lens", type=int, choices=range(1, 51), metavar="1..50")
     route.add_argument("--story", type=int, choices=range(1, 51), metavar="1..50")
-    route.add_argument("--duet", type=int, choices=range(1, 21), metavar="1..20")
+    route.add_argument("--duet", type=int, choices=range(1, 22), metavar="1..21")
     route.add_argument(
         "--day-cycle", action="store_true", help="Show a full day over the lagoon"
     )
@@ -32,6 +33,8 @@ def main() -> None:
         args.frames = 5460 if args.deep else 3900
         if args.wander:
             args.frames = 5400
+        if args.city:
+            args.frames = 1050
         if args.lens:
             args.frames = 420
         if args.story:
@@ -49,7 +52,9 @@ def main() -> None:
         "--height=1080",
         f"--record={args.frames}",
     ]
-    if args.day_cycle:
+    if args.city:
+        game.append("--city")
+    elif args.day_cycle:
         game.extend(["--day-cycle", "--replay", "--camera=1,3,-4,0,6.6,-14"])
     elif args.story:
         game.append(f"--story={args.story}")
@@ -63,7 +68,13 @@ def main() -> None:
         game.append("--wander")
     if args.lens:
         game.append(f"--lens={args.lens}")
-    if not args.hud and not args.lens and not args.story and not args.duet:
+    if (
+        not args.hud
+        and not args.lens
+        and not args.story
+        and not args.duet
+        and not args.city
+    ):
         game.append("--no-hud")
     common = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
     with TemporaryDirectory(dir="build") as directory:

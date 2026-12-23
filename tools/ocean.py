@@ -8,6 +8,7 @@ import json
 from math import cos, exp, hypot, pi, sin, sqrt, tau
 from pathlib import Path
 
+import city
 import districts
 import grove
 import reef as r
@@ -803,6 +804,10 @@ def outer_banks() -> None:
     districts.build(CHART["districts"])
 
 
+def pearl_city() -> None:
+    city.build(CHART["city"])
+
+
 def main():
     sections = {
         r.lagoon: "reef-lagoon",
@@ -811,6 +816,7 @@ def main():
         wild_reef: "reef-wild",
         crystal_cave: "reef-cavern",
         outer_banks: "reef-banks",
+        pearl_city: "reef-city",
     }
     for part in (
         r.lagoon,
@@ -827,6 +833,7 @@ def main():
         singing_harp,
         crystal_cave,
         outer_banks,
+        pearl_city,
     ):
         part()
         if part in sections:

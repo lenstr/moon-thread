@@ -78,7 +78,7 @@ wakeup :: proc() -> Game {
 		pitch = 0.115,
 		repeat_tick = 40,
 		duet = {yaw = {-math.PI, -math.PI}},
-		voyage = {child_pos = chart.child, selection = BEACON_PIN},
+		voyage = {child_pos = chart.child, selection = CITY_ROW},
 	}
 	seed_school(&g.school)
 	return g

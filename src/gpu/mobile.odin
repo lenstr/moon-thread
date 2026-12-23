@@ -3,7 +3,10 @@ package gpu
 // The web baker splits the existing index ranges without duplicating any
 // vertices. The two sides of a cutaway boundary must never share a batch.
 BATCH_TRIANGLES :: 1024
-MAX_BATCHES :: 4096
+// Match the triangle budget in tools/reef.py. A cell can also end
+// with one partial batch on each side of its cutaway boundary.
+MAX_REEF_TRIANGLES :: 5_200_000
+MAX_BATCHES :: MAX_REEF_TRIANGLES / BATCH_TRIANGLES + 2 * CELL_COUNT
 MAX_FISH :: 384
 
 Reef_Batch :: struct {

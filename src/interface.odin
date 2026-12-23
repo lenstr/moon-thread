@@ -17,7 +17,7 @@ SHADOW   :: gpu.Ink{0, 11, 37, 102}
 
 UI_Action :: enum {
 	None, Atlas, Pause, Magic, Dash, Ride, Colour, Clear, Dismiss, Previous, Next, Travel,
-	Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon,
+	Garden, Rings, Turtles, Wreck, Chimes, Spiral, Beacon, City,
 	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
 	Lens, Answer_1, Answer_2, Answer_3,
 	Wildlife, Animal_1, Animal_2, Animal_3, Animal_4, Animal_5,
@@ -384,9 +384,9 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 			atlas_key(g, .ESCAPE)
 		case .Clear:
 			atlas_key(g, .X)
-		case .Garden, .Rings, .Turtles, .Wreck, .Chimes, .Spiral, .Beacon:
+		case .Garden, .Rings, .Turtles, .Wreck, .Chimes, .Spiral, .Beacon, .City:
 			g.selection = int(target) - int(UI_Action.Garden) + 1
-			set_course(g, g.selection)
+			set_course(g, landmark_pin(g.selection))
 		case .None:
 			if s.dial.radius > 0 {
 				select_chart_point(g, dial_pick(s.dial, at))

@@ -19,7 +19,8 @@ INNER_CHOIRS := [?]V3{
 	{-9, 5, -89},    // above the trench
 }
 
-CHOIRS :: 1 + len(District) + len(INNER_CHOIRS)
+PALACE_CHOIR :: 1 + len(District) + len(INNER_CHOIRS)
+CHOIRS :: PALACE_CHOIR + 1
 Choir :: struct {
 	center, along: V3,
 	homes: [SINGERS]V3,
@@ -39,6 +40,14 @@ prepare_choirs :: proc() {
 			pair.dye = {1, 0}
 			continue
 		}
+		if i == PALACE_CHOIR {
+			pair.center = chart.city.singers
+			pair.along = {0, 0, 1}
+			pair.homes = {pair.center + 2.15 * pair.along, pair.center - 2.15 * pair.along}
+			pair.tempo, pair.phase = .72, 1.65
+			pair.dye = {math.cos(f32(.8)), math.sin(f32(.8))}
+			continue
+		}
 		if i <= len(District) {
 			center := chart.districts[i - 1]
 			outward, _ := bank_axes(center)
@@ -50,10 +59,10 @@ prepare_choirs :: proc() {
 		pair.along = along
 		span := 1.65 + .13 * f32(i % 4)
 		pair.homes = {pair.center + span * along, pair.center - span * along}
-		pair.tempo = .77 + .025 * f32((7 * i) % CHOIRS)
+		pair.tempo = .77 + .025 * f32((7 * i) % PALACE_CHOIR)
 		pair.phase = f32(i) * 2.4
 		// Turn the two original palettes in opposite directions.
-		angle := f32((7 * i) % CHOIRS) * (2 * math.PI / CHOIRS)
+		angle := f32((7 * i) % PALACE_CHOIR) * (2 * math.PI / PALACE_CHOIR)
 		pair.dye = {math.cos(angle), math.sin(angle)}
 	}
 	for &pair, i in choirs {

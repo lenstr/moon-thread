@@ -15,6 +15,7 @@ SONG := [NOTES]int{2, 0, 1}
 Chart :: struct {
 	moons: [STITCHES]V3,
 	mermaids: [SINGERS]V3,
+	city: City,
 	districts: [len(District)]V3,
 	gates: [GATE_COUNT]V3,
 	child, mother: V3,
@@ -53,6 +54,7 @@ SITES :: len(Site)
 BEACON_PIN :: SITES + 1
 FREE_PIN :: BEACON_PIN + 1
 ANIMAL_PIN :: FREE_PIN + 1
+CITY_PIN :: ANIMAL_PIN + 1
 SONAR_TICKS :: 246
 DASH_TICKS :: 28
 
@@ -72,6 +74,7 @@ Journal :: struct {
 	dyes: [WEAVERS]bool,
 	color: int,
 	met: [len(Animal)]bool,
+	lanterns: [LANTERNS]bool,
 }
 
 Expedition :: struct {
@@ -99,6 +102,7 @@ Expedition :: struct {
 	guide: Field_Guide,
 	banner: int,
 	until_tick: int,
+	ignited: [LANTERNS]int,
 }
 
 tally :: proc(places: []bool) -> int {
@@ -174,6 +178,9 @@ site_goal :: proc(g: ^Game, site: Site) -> V3 {
 }
 
 destination :: proc(g: ^Game) -> V3 {
+	if g.pin == CITY_PIN {
+		return city_goal(g)
+	}
 	if g.pin == ANIMAL_PIN {
 		return animal_position(g, g.guide.tracked)
 	}
@@ -370,6 +377,10 @@ explore :: proc(g: ^Game) {
 	if g.pin == ANIMAL_PIN {
 		check_animal_arrival(g)
 	}
+	if g.pin == CITY_PIN && tally(g.lanterns[:]) == LANTERNS &&
+	   la.length(g.player - chart.city.lamps[2]) < 4 {
+		g.pin = 0
+	}
 	for &found, site in g.found {
 		if !found && la.length(site_goal(g, site) - g.player) < 20 {
 			found = true
@@ -389,6 +400,10 @@ explore :: proc(g: ^Game) {
 
 spell_near_site :: proc(g: ^Game) {
 	g.sonar = sonar_duration(g)
+	if lamp := nearby_lantern(g); lamp >= 0 {
+		light_lantern(g, lamp)
+		return
+	}
 	if g.phase == .Beacon && la.length(g.player - BEACON) < 6.1 {
 		g.phase = .Home
 		g.home_tick = g.tick
@@ -505,6 +520,12 @@ swim_velocity :: proc(g: ^Game, input: Input, move: V3) -> V3 {
 		strength := f32(1.38) if g.deep_song else f32(1)
 		return g.direction * (strength * (16 + 9 * ease(f32(g.dash) / DASH_TICKS)))
 	}
+	// Lift swimmers following the thread over the raised promenade.
+	// Explicit depth controls always win.
+	if g.pin == CITY_PIN && move.x < 0 && move.y == 0 && abs(g.player.z) < 4 &&
+	   g.player.x > -14 && g.player.x < 0 && g.player.y > -1 {
+		flow.y += clamp((chart.city.lamps[0].y - g.player.y) * 3, 0, 10) * (-move.x)
+	}
 	return move * speed + flow
 }
 
@@ -530,6 +551,9 @@ prompt :: proc(g: ^Game) -> int {
 	case .Answer:
 		return 2
 	case .Swim, .Beacon, .Home:
+	}
+	if lamp := nearby_lantern(g); lamp >= 0 {
+		return 167 + lamp
 	}
 	d := la.length(g.player - BEACON)
 	if d < 6.1 && g.phase == .Beacon {

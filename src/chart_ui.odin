@@ -15,7 +15,7 @@ Landmark :: struct {
 	icon: gpu.Icon,
 }
 
-LANDMARKS := [BEACON_PIN]Landmark{
+LANDMARKS := [CITY_ROW]Landmark{
 	{"Сад лунных медуз", "Сплетите три огонька", .Garden},
 	{"Кольца прилива", "Пройдите пять арок", .Rings},
 	{"Коралловые лилии", "Помогите черепашонку", .Turtles},
@@ -23,6 +23,7 @@ LANDMARKS := [BEACON_PIN]Landmark{
 	{"Поющие источники", "Повторите мелодию", .Chimes},
 	{"Дом наутилуса", "Замрите и послушайте", .Spiral},
 	{"Обсерватория", "Зажгите маяк тремя огнями", .Beacon},
+	{"Город русалок", "Зажгите три жемчужины", .Palace},
 }
 
 dial_point :: proc(dial: Dial, pt: [2]f32) -> [2]f32 {
@@ -34,10 +35,28 @@ dial_pick :: proc(dial: Dial, pt: [2]f32) -> [2]f32 {
 }
 
 landmark_status :: proc(g: ^Game, i: int) -> (found, lit: bool) {
+	if i + 1 == CITY_ROW {
+		count := tally(g.lanterns[:])
+		return count > 0, count == LANTERNS
+	}
 	if i == SITES {
 		return true, g.beacon_lit
 	}
 	return g.found[Site(i)], g.lit[Site(i)]
+}
+
+landmark_hint :: proc(g: ^Game, row: int, lit: bool) -> string {
+	if row == CITY_ROW {
+		hints := [?]string{
+			"Зажгите три жемчужины", "Горит 1 из 3 огней",
+			"Горят 2 из 3 огней", "Все три огня горят",
+		}
+		return hints[tally(g.lanterns[:])]
+	}
+	if lit {
+		return "Маяк зажжён" if row == BEACON_PIN else "Огонь зажжён"
+	}
+	return LANDMARKS[row-1].hint
 }
 
 draw_dial :: proc(s: ^Screen, g: ^Game) {
@@ -94,7 +113,7 @@ draw_dial :: proc(s: ^Screen, g: ^Game) {
 		gpu.picture(p, .Pin, target.x, target.y - 10, 25, ROSE)
 	}
 	for site, i in LANDMARKS {
-		pos := BEACON if i == SITES else site_center(Site(i))
+		pos := landmark_position(i + 1)
 		pt := dial_point(dial, atlas_point(pos))
 		found, lit := landmark_status(g, i)
 		selected := i + 1 == g.selection
@@ -140,12 +159,9 @@ atlas_row :: proc(s: ^Screen, g: ^Game, i: int, box: Box) {
 	}
 	gpu.picture(p, site.icon, box.x + 31, y, 38)
 	label(s, site.title, box.x + 61, y - 10, 18, GOLD if selected else PEARL, box.w - 110)
-	hint := site.hint
-	if lit {
-		hint = "Маяк зажжён" if i == SITES else "Огонь зажжён"
-	}
+	hint := landmark_hint(g, i + 1, lit)
 	label(s, hint, box.x + 61, y + 11, 14, MINT if lit else SEAFOAM, box.w - 110)
-	symbol: gpu.Icon = .Star if lit else .Pin if g.pin == i + 1 else .Next
+	symbol: gpu.Icon = .Star if lit else .Pin if g.pin == landmark_pin(i + 1) else .Next
 	gpu.picture(p, symbol, box.x + box.w - 25, y, 22, GOLD if lit else MINT if found else SEAFOAM)
 }
 
@@ -222,13 +238,10 @@ atlas_compact :: proc(s: ^Screen, g: ^Game, box: Box) {
 	round_button(s, .Previous, .Back, column.x + 31, cy, 44)
 	round_button(s, .Next, .Next, column.x + column.w - 31, cy, 44)
 	label(s, site.title, cx, cy - 10, 18, PEARL, column.w - 120, true)
-	status := site.hint
-	if lit {
-		status = "Маяк зажжён" if g.selection == BEACON_PIN else "Огонь зажжён"
-	}
+	status := landmark_hint(g, g.selection, lit)
 	label(s, status, cx, cy + 10, 13, MINT if lit else SEAFOAM, column.w - 115, true)
 	if available >= 282 {
-		target := BEACON if g.selection == BEACON_PIN else site_center(Site(g.selection - 1))
+		target := landmark_position(g.selection)
 		buf: [96]u8
 		distance := int(math.round(la.length(g.player - target)))
 		depth := int(math.round(SURFACE_Y - target.y))
@@ -299,8 +312,8 @@ draw_atlas :: proc(s: ^Screen, g: ^Game) {
 	atlas_header(s, g, heading, false)
 	star_chain(s, col + 19, y + 87, 21, lights(g))
 	label(s, "Для маяка нужны три огня", col + 153, y + 87, 15, SEAFOAM)
-	row_height := (h - 214) / 7
-	for i in 0 ..< BEACON_PIN {
+	row_height := (h - 214) / len(LANDMARKS)
+	for i in 0 ..< len(LANDMARKS) {
 		atlas_row(s, g, i, {col, y + 109 + f32(i)*row_height, rw, row_height - 3})
 	}
 	draw_gifts(s, g, col, y + h - 82, rw)

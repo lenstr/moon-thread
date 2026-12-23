@@ -59,6 +59,8 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			opt.trace = true
 		case "--day-cycle":
 			opt.day_cycle = true
+		case "--city":
+			opt.city = true
 		case "--stats":
 			opt.stats = true
 		case "--replay":
@@ -137,6 +139,10 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	if opt.day_cycle && (opt.record < 2 || opt.lens > 0) {
 		return
 	}
+	if opt.city && (!opt.headless || opt.replay || opt.lens > 0 || opt.duet > 0 ||
+	   opt.observe > 0 || opt.day_cycle || opt.menu.page != .Dive) {
+		return
+	}
 	if opt.shot != nil && (string(opt.shot) == "-" || !opt.headless && opt.window_frames == 0) {
 		return
 	}
@@ -156,8 +162,12 @@ capture_dive :: proc(opt: Options) -> Game {
 
 // In a recorded lens round, try one distractor, then the correct card.
 // Interactive dives never receive a scripted answer.
-capture_step :: proc(g: ^Game, replay: bool, metrics: ^Performance = nil) {
-	if replay && g.lens.phase == .Asking && (g.lens.ticks == 144 || g.lens.ticks == 240) {
+capture_step :: proc(g: ^Game, opt: Options, metrics: ^Performance = nil) {
+	if opt.city {
+		city_step(g, metrics)
+		return
+	}
+	if opt.replay && g.lens.phase == .Asking && (g.lens.ticks == 144 || g.lens.ticks == 240) {
 		choose_correct := g.lens.ticks == 240
 		for animal, i in g.lens.choices {
 			if (animal == g.lens.animal) == choose_correct {
@@ -166,7 +176,7 @@ capture_step :: proc(g: ^Game, replay: bool, metrics: ^Performance = nil) {
 			}
 		}
 	}
-	step(g, {}, replay, metrics)
+	step(g, {}, opt.replay, metrics)
 }
 
 // Export the same fixed-step simulation and mixer without a sound device.
@@ -188,7 +198,7 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	}
 	SAMPLES :: 44100 / 60
 	for i in 0 ..< opt.frame + opt.record {
-		capture_step(&g, opt.replay)
+		capture_step(&g, opt)
 		sync_story(&m, &g)
 		play_events(&m, g.events)
 		g.events = {}
@@ -251,7 +261,7 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 	for i in 0 ..< opt.frame {
 		leg, old := g.demo.leg, g.book
 		measure := opt.frame - i <= history
-		capture_step(&g, opt.replay, metrics if measure else nil)
+		capture_step(&g, opt, metrics if measure else nil)
 		if measure && i + 1 < opt.frame && !render(r, &g, opt, scratch) {
 			return false
 		}
@@ -285,7 +295,7 @@ offline :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		has_times = gpu.profile_next_frame(r)
 		start := sdl.GetTicksNS()
 		for _ in 0 ..< opt.bench {
-			capture_step(&g, opt.replay, metrics)
+			capture_step(&g, opt, metrics)
 			if !render(r, &g, opt, scratch) {
 				return false
 			}
@@ -553,7 +563,7 @@ main :: proc() {
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
 		fmt.eprintln("  [--record=N [--day-cycle]]")
 		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50|--story=1..50]")
-		fmt.eprintf("  [--duet=1..%d]\n", CHOIRS)
+		fmt.eprintf("  [--duet=1..%d|--city]\n", CHOIRS)
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}

@@ -497,6 +497,47 @@ def check_journal(page: Page) -> None:
     expect(state(page)["met"] == count, "Demo changed the discovery count")
 
 
+def check_city(page: Page) -> None:
+    """Follow the selected thread from the shell without setting world coordinates."""
+    keyboard = page.keyboard
+    keyboard.press("r")
+    keyboard.press("Tab")
+    page.wait_for_function("moonCheck.state().map_open")
+    frames(page, 3)
+    page.screenshot(path=OUTPUT / "city-map.png")
+    page.mouse.click(815, 516)
+    page.wait_for_function("moonCheck.state().pin === 10")
+    before = state(page)
+    page.mouse.move(840, 315)
+    page.mouse.down()
+    page.mouse.move(447, 315, steps=9)
+    page.mouse.up()
+    keyboard.press("n")
+    for i, stop in enumerate((-15.5, -28, -46.1), 1):
+        keyboard.down("w")
+        try:
+            page.wait_for_function("x => moonCheck.state().position[0] < x", arg=stop)
+        finally:
+            keyboard.up("w")
+        keyboard.press("e")
+        page.wait_for_function("n => moonCheck.state().lanterns === n", arg=i)
+        page.wait_for_function(
+            "t => moonCheck.state().tick >= t", arg=state(page)["tick"] + 80
+        )
+        page.screenshot(path=OUTPUT / f"city-{i}.png")
+    final = state(page)
+    expect(final["pin"] == 0 and final["duet_start"] > 0, "Missing palace duet")
+    expect(final["lights"] == before["lights"], "Lanterns counted as beacon lights")
+    page.reload()
+    wait_for_game(page)
+    restored = state(page)
+    expect(
+        restored["writable"] and restored["lanterns"] == 3, "City went dark on reload"
+    )
+    expect(restored["pearls"] == before["pearls"], "Lost the previous journal")
+    page.click("#play")
+
+
 def check_read_only(page: Page) -> None:
     # A different tab changed the journal. Make a discovery and confirm
     # that the old tab cannot overwrite the more recent value.
@@ -974,6 +1015,7 @@ def check_game(
     stats = check_panel(page)
     check_second_story(page)
     check_journal(page)
+    check_city(page)
     check_read_only(page)
     check_outer_duet(page)
     scenes = {

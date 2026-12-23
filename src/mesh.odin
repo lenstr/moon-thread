@@ -12,7 +12,8 @@ index_reef :: proc(reef: Mesh) {
 	index_floor(reef.vertices)
 	for i := 0; i < len(reef.solid); i += 3 {
 		a := reef.vertices[reef.solid[i]]
-		if a.data.x != 8 {
+		// In the static reef, material 0 is the city's glazed masonry.
+		if a.data.x != 8 && a.data.x != 0 {
 			continue
 		}
 		b := reef.vertices[reef.solid[i+1]]
@@ -144,6 +145,11 @@ assemble :: proc(b: ^Builder, world: ^gpu.Landscape, ocean, actors: []byte) -> b
 	}
 	for i in 0 ..< 1560 {
 		quad(b, 31, {SEA_CENTER.x, 0, SEA_CENTER.y}, SEA_RADIUS, f32(i))
+	}
+	for p, i in chart.city.lamps {
+		for j in 0 ..< 96 {
+			quad(b, 33, p, f32(i), f32(j))
+		}
 	}
 	for i in 0 ..< WEAVERS {
 		for j in 0 ..< 440 {

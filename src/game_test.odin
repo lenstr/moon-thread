@@ -541,7 +541,7 @@ ocean_boundaries_and_camera :: proc(t: ^testing.T) {
 		testing.expect(t, g.player.y >= floor_y(g.player) + .86)
 	}
 	frame: Frame
-	occluded, buried, invalid := 0, 0, 0
+	occluded, invalid := 0, 0
 	for p in chart.pearls {
 		g.player = p
 		for i in 0 ..< 48 {
@@ -549,13 +549,14 @@ ocean_boundaries_and_camera :: proc(t: ^testing.T) {
 			g.pitch = f32((i / 16) - 1) * .85
 			populate_frame(&frame, &g, 1920, 1080, 0, true)
 			eye := frame.eye_time.xyz
-			buried += int(blocked(eye) || eye.y < floor_y(eye))
+			testing.expectf(t, !blocked(eye) && eye.y >= floor_y(eye),
+			                "Camera %v buried at pearl %v, view %d", eye, p, i)
 			invalid += int(math.is_nan(frame.world_clip[0, 0]))
 			occluded += int(la.length(line_of_sight(p, eye, 0) - eye) > .05)
 		}
 	}
-	testing.expectf(t, invalid == 0 && buried == 0 && occluded == 0,
-	                "Camera at pearls: invalid=%d buried=%d occluded=%d", invalid, buried, occluded)
+	testing.expectf(t, invalid == 0 && occluded == 0,
+	                "Camera at pearls: invalid=%d occluded=%d", invalid, occluded)
 }
 
 @(test)

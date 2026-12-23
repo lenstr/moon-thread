@@ -62,9 +62,48 @@ survey_dive :: proc(g: ^Game, id: Animal) -> bool {
 	return true
 }
 
+// The street doubles as a reproducible route from the shell. Approach
+// every light using normal input and wait to see the windows wake up.
+city_step :: proc(g: ^Game, metrics: ^Performance = nil) {
+	if g.tick == 0 {
+		set_course(g, CITY_PIN)
+	}
+	if g.tick == 160 {
+		switch_light(g)
+	}
+	count := tally(g.lanterns[:])
+	if g.tick < 80 || count == LANTERNS {
+		step(g, {action = g.tick == 68}, false, metrics)
+		return
+	}
+	goal := chart.city.lamps[count]
+	goal.x += 2.45
+	goal.z = 0
+	goal.y += .35
+	delta := goal - g.player
+	pitch := f32(-.10) if count < 2 else .025
+	input := steer(g, delta, math.PI / 2, pitch, 5.6, 11.6)
+	input.zoom = g.radius - 2.52
+	if g.tick < 145 {
+		input.move = {0, .51, 0}
+	} else if count > 0 && g.tick - g.ignited[count-1] < 94 {
+		input.move = {}
+	} else if la.length(delta) < .64 {
+		input.action = true
+	}
+	step(g, input, false, metrics)
+}
+
 // Approach a pair through open water, using the same collision checks and
 // wand as a manual dive. Face the entrance so both partners stay visible.
 survey_duet :: proc(g: ^Game, index: int) -> bool {
+	if index == PALACE_CHOIR {
+		for g.tick < 1200 && g.duet.start == 0 {
+			g.events = {}
+			city_step(g)
+		}
+		return g.duet.start == g.tick && g.duet.choir == index && tally(g.lanterns[:]) == LANTERNS
+	}
 	pair := &choirs[index]
 	for g.tick < 226 {
 		step(g, {action = g.tick == 72}, false)

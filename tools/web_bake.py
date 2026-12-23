@@ -32,6 +32,7 @@ BAKE_SOURCES = (
     "fauna",
     "mermaids",
     "choirs",
+    "city",
     "scene",
     "school",
     "secrets",
