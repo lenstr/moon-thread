@@ -43,6 +43,7 @@ Events :: bit_set[Sound]
 
 Game :: struct {
 	tick:        int,
+	sky:         Sky_Clock,
 	phase:       Phase,
 	player:      V3,
 	velocity:    V3,
@@ -166,6 +167,10 @@ tick :: proc(g: ^Game, input: Input) {
 		return
 	}
 	g.tick += 1
+	if g.tick == g.sky.until {
+		g.sky.offset = (g.sky.offset + g.sky.skip) % DAY_TICKS
+		g.sky.skip = 0
+	}
 	if g.story.actor != 0 && g.tick >= g.story.end {
 		g.story = {}
 	}

@@ -22,6 +22,9 @@ def main() -> None:
     route.add_argument("--lens", type=int, choices=range(1, 51), metavar="1..50")
     route.add_argument("--story", type=int, choices=range(1, 51), metavar="1..50")
     route.add_argument("--duet", type=int, choices=range(1, 21), metavar="1..20")
+    route.add_argument(
+        "--day-cycle", action="store_true", help="Show a full day over the lagoon"
+    )
     parser.add_argument("--frames", type=int)
     parser.add_argument("--output", type=Path, default=Path("build/moon-thread.mp4"))
     args = parser.parse_args()
@@ -35,6 +38,8 @@ def main() -> None:
             args.frames = 660
         if args.duet:
             args.frames = 240
+        if args.day_cycle:
+            args.frames = 900
     if not 60 <= args.frames <= 100000:
         parser.error("Choose between 60 and 100000 frames")
     game = [
@@ -44,7 +49,9 @@ def main() -> None:
         "--height=1080",
         f"--record={args.frames}",
     ]
-    if args.story:
+    if args.day_cycle:
+        game.extend(["--day-cycle", "--replay", "--camera=1,3,-4,0,6.6,-14"])
+    elif args.story:
         game.append(f"--story={args.story}")
     elif args.duet:
         game.append(f"--duet={args.duet}")

@@ -57,6 +57,8 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			change_menu(&opt.menu, .Routes)
 		case "--trace":
 			opt.trace = true
+		case "--day-cycle":
+			opt.day_cycle = true
 		case "--stats":
 			opt.stats = true
 		case "--replay":
@@ -132,6 +134,9 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil || opt.stats) {
 		return
 	}
+	if opt.day_cycle && (opt.record < 2 || opt.lens > 0) {
+		return
+	}
 	if opt.shot != nil && (string(opt.shot) == "-" || !opt.headless && opt.window_frames == 0) {
 		return
 	}
@@ -190,6 +195,12 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 		mix_samples(&m, SAMPLES)
 		if i < opt.frame {
 			continue
+		}
+		if opt.day_cycle {
+			// Time-lapse only the light. The camera, music and ocean
+			// keep their ordinary 60 Hz rhythm throughout the recording.
+			at := (i - opt.frame) * DAY_TICKS / (opt.record - 1)
+			g.sky.offset = at - g.tick
 		}
 		pcm := mem.slice_to_bytes(m.out[:SAMPLES])
 		n, write_error := os.write(file, pcm)
@@ -540,6 +551,7 @@ main :: proc() {
 	if !ok {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
+		fmt.eprintln("  [--record=N [--day-cycle]]")
 		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50|--story=1..50]")
 		fmt.eprintf("  [--duet=1..%d]\n", CHOIRS)
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")

@@ -132,6 +132,8 @@ press_key :: proc(s: ^Session, key: Key, shift, alt: bool) -> Host_Action {
 		}
 	case .V:
 		s.input.ride = true
+	case .N:
+		switch_light(g)
 	case .R:
 		leave_demo(s)
 		s.options.replay = false

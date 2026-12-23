@@ -454,6 +454,15 @@ def check_first_ride(page: Page) -> None:
     )
     ticks(page, 85)
     expect(state(page)["animal"] != "Скат", "The companion badge covers the rider")
+    # On a narrow phone the moon has its own slot between pearls and depth.
+    page.touchscreen.tap(169, 32)
+    page.wait_for_function("moonCheck.state().solar_phase >= .5")
+    expect(state(page)["riding"], "Night interrupted the ride")
+    snapshot(page, "night-320")
+    resize(page, 390, 844)
+    page.touchscreen.tap(209, 32)
+    page.wait_for_function("moonCheck.state().solar_phase < .02")
+    expect(state(page)["riding"], "Sunrise interrupted the ride")
     for w, h in ((390, 844), (320, 568), (568, 320), (640, 280), (844, 390)):
         resize(page, w, h)
         check_bounds(page, "#stick, #touch button")

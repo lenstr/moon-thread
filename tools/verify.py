@@ -150,6 +150,7 @@ def main() -> None:
         ("family", 2920, "Swim", 3, 2),
         ("beacon", 3500, "Beacon", 3, 3),
         ("home", 3890, "Home", 3, 3),
+        ("moonlight", 7200, "Home", 3, 3),
     ]
     for name, tick, phase, count, lights in scenes:
         state = shot(name, tick, "--no-hud")

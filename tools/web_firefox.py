@@ -84,6 +84,11 @@ def check_dive(driver: WebDriver) -> dict[str, Any]:
     driver.save_screenshot(str(OUTPUT / "firefox-story.png"))
     key(driver, "b")
     wait.until(lambda _: js("return moonCheck.audio().narrator === 0"))
+    key(driver, "n")
+    wait.until(lambda _: js("return moonCheck.state().solar_phase >= .5"))
+    driver.save_screenshot(str(OUTPUT / "firefox-moon.png"))
+    key(driver, "n")
+    wait.until(lambda _: js("return moonCheck.state().solar_phase < .02"))
     key(driver, "e")
     wait.until(lambda _: js("return moonCheck.state().phase === 'Swim'"))
     wait.until(lambda _: js("return moonCheck.audio().starts[4] === 1"))
@@ -194,6 +199,7 @@ def check_firefox(url: str, profile: bool, power: bool) -> dict[str, Any]:
         for route, tick, name in [
             (0, 355, "mermaids"),
             (0, 3900, "home"),
+            (0, 7200, "midnight"),
             (1, 5450, "deep-home"),
             (2, 5400, "gifts"),
         ]:

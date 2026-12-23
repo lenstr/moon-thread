@@ -22,7 +22,8 @@ lens_frame :: proc(
 	eye := V3{0, 10.2, -4}
 	plane := eye - V3{0, 0, 5}
 	make_camera(f, eye, plane, width, height, 2 * math.atan(span / 5), t + 2.4)
-	f.light_clip = shadow_camera(plane)
+	f.sky = daylight(solar_phase(g))
+	f.light_clip = shadow_camera(plane, f.sky.source.xyz)
 	f.model[0] = transform({}, 0)
 	f.atlas.w = f32(g.color)
 	f.accents.w = f32(gpu.ray_spacing(width, height, mobile))

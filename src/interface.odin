@@ -21,7 +21,7 @@ UI_Action :: enum {
 	Start, Guide, Routes, Lagoon, Trench, Wander, Restore, Home, Sound, Fullscreen, Visibility, Capture, Quit,
 	Lens, Answer_1, Answer_2, Answer_3,
 	Wildlife, Animal_1, Animal_2, Animal_3, Animal_4, Animal_5,
-	Listen, Manta_Button,
+	Listen, Manta_Button, Switch_Light,
 }
 
 Viewport :: struct {
@@ -135,12 +135,13 @@ instruments :: proc(s: ^Screen, g: ^Game, frame: ^Frame) {
 	right := s.right - margin - side * .5
 	p := s.panel
 	buf: [32]u8
+	slim := width < 368
 	pearls_text := fmt.bprintf(buf[:], "%d / %d", int(frame.travel.x), PEARLS)
 	if compact {
-		plate(s, {left - 3, y - 21, 129, 42}, 18)
-		star_chain(s, left + 31, y - 8, 15, lights(g))
-		gpu.picture(p, .Pearl, left + 39, y + 9, 19)
-		label(s, pearls_text, left + 54, y + 8, 13)
+		plate(s, {left - 3, y - 21, 112 if slim else 129, 42}, 18)
+		star_chain(s, left + 31, y - 8, 13 if slim else 15, lights(g))
+		gpu.picture(p, .Pearl, left + 35, y + 9, 19)
+		label(s, pearls_text, left + 49, y + 8, 13)
 	} else {
 		plate(s, {left - 2, y - 24, 268, 48}, 23)
 		star_chain(s, left + 46, y, 22, lights(g))
@@ -161,10 +162,16 @@ instruments :: proc(s: ^Screen, g: ^Game, frame: ^Frame) {
 	depth := int(max(0, math.round(SURFACE_Y - g.player.y)))
 	depth_text := fmt.bprintf(buf[:], "%d м", depth)
 	rw := f32(116) if compact else 172
+	if slim {
+		rw = 91
+	}
 	rh := f32(42) if compact else 48
 	plate(s, {right - rw, y - rh * .5, rw + 3, rh}, rh * .5)
-	gpu.picture(p, .Wave, right - rw + 20, y, 19 if compact else 23, MINT)
-	label(s, depth_text, right - rw + 34, y, 14 if compact else 18, PEARL, 39 if compact else 46)
+	if !slim {
+		gpu.picture(p, .Wave, right - rw + 20, y, 19 if compact else 23, MINT)
+	}
+	depth_x := right - rw + (10 if slim else 34)
+	label(s, depth_text, depth_x, y, 14 if compact else 18, PEARL, 39 if compact else 46)
 	charges := 1 + int(frame.travel.x >= 3)
 	for i in 0 ..< charges {
 		x, py := right - 52 - f32(i) * 17, y
@@ -178,6 +185,19 @@ instruments :: proc(s: ^Screen, g: ^Game, frame: ^Frame) {
 		gpu.picture(p, .Bolt, x, py, 15 if compact else 21, ink)
 	}
 	round_button(s, .Pause, .Pause, right, y, side)
+	light_x := right - rw - side * .5 - (5 if slim else 10)
+	icon := gpu.Icon.Sun if is_night(g) else gpu.Icon.Moon
+	if s.touch {
+		round_button(s, .Switch_Light, icon, light_x, y, side, true)
+	} else {
+		draw_dive_button(s, light_x, y, side, .Switch_Light, icon, "N", GOLD)
+	}
+	if g.tick < g.sky.until {
+		progress := 1 - f32(g.sky.until - g.tick) / SKIP_TICKS
+		angle := 2 * math.PI * progress
+		radius := side * .47
+		gpu.picture(p, .Star, light_x + radius * math.sin(angle), y - radius * math.cos(angle), 14, GOLD)
+	}
 	if !s.touch {
 		bottom := s.bottom - margin - side * .5
 		draw_dive_button(s, right, bottom, side, .Lens, .Lens, "L", GOLD)
@@ -383,6 +403,8 @@ interface_at :: proc(s: ^Screen, session: ^Session, at: [2]f32) -> (handled: boo
 		return true, press_key(session, .TAB, false, false)
 	case .Pause:
 		return true, .Pause
+	case .Switch_Light:
+		return true, press_key(session, .N, false, false)
 	case .Magic:
 		return true, press_key(session, .E, false, false)
 	case .Dash:

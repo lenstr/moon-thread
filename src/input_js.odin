@@ -6,7 +6,7 @@ import "base:runtime"
 // Send the enum names once so the JS host never relies on their ordinals.
 Key :: enum {
 	TAB, ESCAPE, UP, LEFT, DOWN, RIGHT, W, A, S, D, RETURN, E, X,
-	SPACE, C, LSHIFT, RSHIFT, Q, T, V, R, F, H, M, F1, F2, F3, F4, P, L, _1, _2, _3, B,
+	SPACE, C, LSHIFT, RSHIFT, Q, T, V, R, F, H, M, F1, F2, F3, F4, P, L, _1, _2, _3, B, N,
 }
 
 // Publish the order once. Only the bit mask crosses the Wasm boundary

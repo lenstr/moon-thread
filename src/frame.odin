@@ -17,6 +17,7 @@ Options :: struct {
 	inspect, deep, wander, show_map, trace, stats: bool,
 	eye, target: V3,
 	window_frames, record: int,
+	day_cycle: bool,
 }
 
 Scratch :: struct {
@@ -76,7 +77,7 @@ render :: proc(
 	}
 	if camera.inspect {
 		make_camera(frame, camera.eye, camera.target, r.width, r.height, .90, frame.eye_time.w)
-		frame.light_clip = shadow_camera(camera.target)
+		frame.light_clip = shadow_camera(camera.target, frame.sky.source.xyz)
 	}
 	gpu.prepare_view(
 		r, frame.world_clip, frame.light_clip, frame.eye_time.xyz,

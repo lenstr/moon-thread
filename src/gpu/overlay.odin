@@ -27,6 +27,7 @@ Icon :: enum {
 	Play, Pause, Back, Close, Map, Volume, Muted, Full, Window, Keys, Routes, Compass,
 	Wave, Bolt, Rise, Dive, Star, Glow, Arrow, Check, Pin, Pin_Off, Manta, Yarn, Home,
 	Camera, Eye, Eye_Off, Help, Next, Reset, Quit, Install, Refresh, Menu, Lens,
+	Moon, Sun,
 }
 ICON_BASE :: 0x460
 

@@ -536,6 +536,18 @@ def check_outer_duet(page: Page) -> None:
     keyboard.press("r")
     keyboard.press("v")
     page.wait_for_function("moonCheck.state().riding")
+    page.mouse.click(966, 49)
+    page.wait_for_function("moonCheck.state().solar_phase >= .5")
+    page.screenshot(path=OUTPUT / "moon-ride.png")
+    keyboard.press("Escape")
+    page.wait_for_selector("#play")
+    paused = state(page)["solar_phase"]
+    frames(page, 6)
+    expect(state(page)["solar_phase"] == paused, "Sky moved while paused")
+    page.click("#play")
+    keyboard.press("n")
+    page.wait_for_function("moonCheck.state().solar_phase < .02")
+    expect(state(page)["riding"], "Dawn interrupted the ride")
     page.mouse.move(1020, 350)
     page.mouse.down()
     page.mouse.move(235, 350, steps=8)
@@ -969,6 +981,7 @@ def check_game(
         "mermaids": capture_scene(page, "mermaids", 0, 355, hud=True),
         "whale": capture_scene(page, "whale", 0, 600),
         "home": capture_scene(page, "home", 0, 3900),
+        "midnight": capture_scene(page, "midnight", 0, 7200),
         "trench": capture_scene(page, "trench", 1, 2750),
         "deep-home": capture_scene(page, "deep-home", 1, 5450),
         "passage": capture_scene(page, "passage", 2, 2480),

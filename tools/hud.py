@@ -20,6 +20,9 @@ EM = 48
 ICON_BASE = 0x460
 WIDTH = 2048
 HEIGHT = 1536
+# Reserve the last four 64 px cells beside the Cyrillic glyphs for small
+# controls. This keeps the existing 6 × 6 grid and texture dimensions.
+LETTER_CELLS = 24 * 8 - 4
 
 
 class Atlas:
@@ -63,6 +66,8 @@ def letters(atlas: Atlas) -> None:
     alphabet = "".join(chr(i) for i in range(32, 127))
     alphabet += "".join(chr(i) for i in range(ord("А"), ord("я") + 1))
     alphabet += "Ёё×·"
+    if len(alphabet) > LETTER_CELLS:
+        raise ValueError("The letter grid in the shared atlas is full")
     for index, character in enumerate(alphabet):
         left, top, right, bottom = map(int, font.getbbox(character, anchor="ls"))
         size = right - left + 6, bottom - top + 6
@@ -100,11 +105,12 @@ def illustrations(atlas: Atlas) -> None:
 def controls(atlas: Atlas) -> None:
     source = (UI / "symbols.svg").read_text()
     symbols = ElementTree.fromstring(source)
-    if len(symbols) > 36:
-        raise ValueError("The 6 × 6 control grid in the shared atlas is full")
+    if len(symbols) > 36 + 4:
+        raise ValueError("The control grid in the shared atlas is full")
     for i, symbol in enumerate(symbols):
         name = symbol.attrib["id"]
-        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"
+        size = 72 if i < 36 else 56
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}"
             viewBox="0 0 24 24" fill="none" color="white" stroke="white"
             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             {source}
@@ -114,9 +120,12 @@ def controls(atlas: Atlas) -> None:
         with Image.open(io.BytesIO(data)) as icon:
             if not icon.getbbox():
                 raise ValueError(f"Empty symbol {name}")
-            atlas.insert(
-                ICON_BASE + 11 + i, icon, 1540 + (i % 6) * 84, 1028 + (i // 6) * 84
-            )
+            if i < 36:
+                x, y = 1540 + (i % 6) * 84, 1028 + (i // 6) * 84
+            else:
+                cell = LETTER_CELLS + i - 36
+                x, y = 4 + cell % 24 * 64, 1028 + cell // 24 * 64
+            atlas.insert(ICON_BASE + 11 + i, icon, x, y)
 
 
 def main() -> None:

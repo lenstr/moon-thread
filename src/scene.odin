@@ -45,6 +45,7 @@ Frame :: struct {
 	lens: V4,
 	tail: [TAIL_RINGS]Tail_Ring,
 	singer_style: V4,
+	sky: Daylight,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 
@@ -101,7 +102,8 @@ populate_frame :: proc(
 	swim := ease((f32(g.tick - g.swim_tick) + offset) / 80) if !waking else f32(0)
 	finale := ease((f32(g.tick - g.home_tick) + offset) / 152) if g.phase == .Home else f32(0)
 	follow_camera(f, g, side, back, swim, finale, width, height, t)
-	f.light_clip = shadow_camera(p)
+	f.sky = daylight(solar_phase(g, offset))
+	f.light_clip = shadow_camera(p, f.sky.source.xyz)
 	f.model[0] = la.matrix4_translate_f32({})
 	// A wide loop over the valley, well above the smaller fish.
 	whale_angle := (t - 9.65) * 0.147
@@ -268,9 +270,9 @@ prepare_exploration :: proc(f: ^Frame, g: ^Game) {
 	}
 }
 
-shadow_camera :: proc(p: V3) -> Mat4 {
+shadow_camera :: proc(p, direction: V3) -> Mat4 {
 	center := p + V3{0, 0, -4}
-	sun := center + V3{0.353, 0.842, -0.408} * 42
+	sun := center + direction * 42
 	ortho: Mat4
 	ortho[0, 0] = 1.0 / 14
 	ortho[1, 1] = 1.0 / 14

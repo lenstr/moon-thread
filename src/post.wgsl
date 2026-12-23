@@ -102,11 +102,11 @@ fn shafts(direction: vec3f, distance_to_surface: f32, jitter: f32) -> f32 {
     let span = min(RAY_LENGTH, distance_to_surface);
     let t = f.eye_time.w;
     var sum = 0.;
-    let phase = .11 + 1.08 * pow(max(dot(direction,SUN),0.),3.);
+    let phase = .11 + 1.08 * pow(max(dot(direction,f.sky.source.xyz),0.),3.);
     for (var i = 0; i < RAY_STEPS; i++) {
         let d = span * (f32(i) + .46 + .08 * jitter) / f32(RAY_STEPS);
         let p = f.eye_time.xyz + d*direction;
-        let plane = p.xz - p.y * SUN.xz / SUN.y;
+        let plane = p.xz - p.y * f.sky.source.xz / f.sky.source.y;
         let pattern = noise2(plane * vec2f(1.34,.32) + vec2f(.065,-.074)*t);
         let band = smoothstep(.58,.91,pattern);
         let l = f.light_clip * vec4f(p,1.);
@@ -241,7 +241,8 @@ fn fs_post(@builtin(position) p: vec4f) -> @location(0) vec4f {
     // Sample the shafts at the same refracted point as colour and depth.
     // An unwarped ray leaves a second silhouette under the magnifier.
     let ray_pixel = select(p.xy, uv * size, sharp);
-    var haze = water_light() * vec3f(.048,.43,.98) * water_scattering(ray_pixel, depth, jitter, size);
+    let shaft_color = f.sky.beam.rgb * vec3f(.253, .581, 1.043);
+    var haze = water_light() * shaft_color * water_scattering(ray_pixel, depth, jitter, size);
     if (f.goal.w > 0. && f.atlas.x == 0.) {
         haze += beacon_light(camera_ray(uv, size), depth, jitter);
     }

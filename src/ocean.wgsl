@@ -4,6 +4,14 @@ struct TailRing {
     depth: vec4f,
 }
 
+struct Daylight {
+    source: vec4f,
+    surface: vec4f,
+    horizon: vec4f,
+    beam: vec4f,
+    reef: vec4f,
+}
+
 struct Frame {
     world_clip: mat4x4f,
     eye_time: vec4f,
@@ -36,6 +44,7 @@ struct Frame {
     lens: vec4f,
     tail: array<TailRing, 13>,
     singer_style: vec4f,
+    sky: Daylight,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -677,7 +686,9 @@ fn plankton(v: Surface, d: f32) -> vec4f {
     let wave = 0.5 + 0.5 * sin(t * 2.3 + v.data.z * 75.);
     let halo = squared(max(0., 1.0 - r));
     if (k == 12) {
-        let tint = mix(vec3f(.35,.68,1.), vec3f(1.,.88,.60), wave);
+        let day = mix(vec3f(.35,.68,1.), vec3f(1.,.88,.60), wave);
+        let plankton_light = mix(vec3f(.09,.47,1.35), vec3f(.31,1.7,1.35), wave);
+        let tint = mix(day, plankton_light, f.sky.source.w);
         return vec4f(tint * 2.9, halo * (wave * .92 + .28) * smoothstep(.7, 2.4, d) * exp(-.040*d));
     }
     if (k == 22 || k == 23) {
@@ -801,8 +812,6 @@ fn caustic(p: vec2f, time: f32) -> f32 {
     return exp(-focus*10.) + .33*exp(-focus*2.);
 }
 
-const SUN = vec3f(.353, .842, -.408);
-
 fn visibility(p: vec3f, n: vec3f) -> f32 {
     let l = f.light_clip * vec4f(p + n * .013, 1.);
     let uv = l.xy * vec2f(.5, -.5) + .5;
@@ -842,18 +851,20 @@ fn water_light() -> vec3f {
 }
 
 fn deep_color(dir: vec3f) -> vec3f {
-    let towards_light = pow(max(dot(dir, SUN), 0.), 10.);
+    let towards_light = pow(max(dot(dir, f.sky.source.xyz), 0.), 10.);
     let sky = smoothstep(-.30, .86, dir.y);
-    let water = mix(vec3f(.002, .018, .112), vec3f(.022, .36, .86), sky);
-    return (water + vec3f(.19, .74, .94) * towards_light) * water_light();
+    let water = mix(f.sky.horizon.rgb, f.sky.surface.rgb, sky);
+    return (water + f.sky.beam.rgb * towards_light) * water_light();
 }
 
 fn ocean(color: vec3f, dir: vec3f, d: f32) -> vec3f {
     let extinction = vec3f(.033, .023, .017) * max(d - 3., 0.) + .000087 * d * d;
     let trans = exp(-extinction);
     let horizon = exp(-abs(dir.y + .05) * 4.);
-    let veil = deep_color(dir) + water_light() * vec3f(.008, .067, .163) * horizon * smoothstep(9., 53., d);
-    return mix(color * trans + veil * (1. - trans), deep_color(dir), smoothstep(126., 219., d));
+    let far = deep_color(dir);
+    let tint = vec3f(.008, .067, .163) * f.sky.horizon.w + vec3f(.16, .026, .019) * f.sky.surface.w;
+    let veil = far + water_light() * tint * horizon * smoothstep(9., 53., d);
+    return mix(color * trans + veil * (1. - trans), far, smoothstep(126., 219., d));
 }
 
 fn finish_material(
@@ -863,7 +874,7 @@ fn finish_material(
     var lit = light;
     let night = smoothstep(6., 58., -p.y);
     if (!hero && dist > 17.) {
-        lit += .16 * albedo * (1. - night) * smoothstep(17., 44., dist);
+        lit += .16 * albedo * f.sky.horizon.w * (1. - night) * smoothstep(17., 44., dist);
     }
     let ring = abs(distance(f.pulse.xyz, p) - 7. * (1. - f.pulse.w));
     lit += vec3f(6., 2.55, .65) * exp(-ring * 18.) * f.pulse.w;
@@ -887,7 +898,7 @@ fn shade_jelly(v: Surface, view: vec3f, dist: f32, n: vec3f, albedo: vec3f) -> v
     let id = round(v.data.w);
     let rim = pow(1. - clamp(dot(n, view), 0., 1.), 3.);
     let pulse = .5 + .5 * sin(id + t * 2.1);
-    let glow = v.data.z * (.58 + .36 * pulse);
+    let glow = v.data.z * (.58 + .36 * pulse) * (1. + .40 * f.sky.source.w);
     let jelly = vec3f(1.28, .51, 1.26);
     var lit = albedo * (glow * jelly + rim * 1.35 + .10) + vec3f(.47, .33, 1.1) * rim;
     if (id >= 4 && id < 7 && f.linked[u32(id) - 4u] > 0.) {
@@ -985,11 +996,11 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
                singer(id) || wild_animal(id) || id == LENS ||
                (f.lens.z > 0. && (id == WHALE || id == FISH));
     let shadow = visibility(p,n);
-    let light = max(0., dot(n,SUN));
+    let light = max(0., dot(n,f.sky.source.xyz));
     let rim = pow(1.-clamp(dot(n,view), 0., 1.), 3.);
     let key = normalize(vec3f(.65, .71, .21));
     let face = max(0., dot(n, key) * .88 + .12);
-    let mask = caustic(p.xz - p.y * SUN.xz / SUN.y, t * .5);
+    let mask = caustic(p.xz - p.y * f.sky.source.xz / f.sky.source.y, t * .5);
     let ambient = mix(vec3f(.019,.018,.065), vec3f(.082,.20,.43), n.y*.5+.5);
     let direct = vec3f(.37, .88, 1.76) * shadow * light;
     let night = smoothstep(6., 58., -p.y);
@@ -997,15 +1008,20 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     var irradiance = ambient + direct * (.69 + mask*2.35);
     irradiance *= mix(vec3f(1.24,1.08,1.02), vec3f(.14,.08,.23), night);
     irradiance += vec3f(.12,.17,.22) * (1. - night) * (.42 + .58 * shallows);
+    // At depth the remaining light mostly comes from the reef itself.
+    // Avoid applying the full lunar falloff on top of deep extinction.
+    let reef_light = mix(f.sky.reef.rgb, vec3f(1.), .72 * night);
+    irradiance *= reef_light;
     if (hero) {
         let reflected = vec3f(.20, .061, .105) * pow(max(0., -n.y), 2.);
         let fill = vec3f(.124,.087,.13) + ambient * .56 + reflected;
         irradiance = fill + vec3f(.80,.68,.59) * face * (.51 + .49*shadow);
-        irradiance += vec3f(.80,1.33,2.1) * light * shadow * (.82 + .52*mask);
+        let key_tint = mix(vec3f(1.), f.sky.reef.rgb, .54);
+        irradiance += vec3f(.80,1.33,2.1) * key_tint * light * shadow * (.82 + .52*mask);
     }
     let delta = f.star.xyz - p;
     let falloff = (.141 + f.star.w * .34) / (.15 + dot(delta,delta));
-    let lamp = vec3f(1.76,.74,.31)*falloff;
+    let lamp = vec3f(1.76,.74,.31) * falloff * f.sky.reef.w;
     irradiance += lamp * (.085 + max(0.,dot(normalize(delta),n)));
     if (f.gifts.z > .5) {
         let deep = smoothstep(0., 25., -f.hero.y);
@@ -1016,16 +1032,16 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     let warmth = f.goal.w * 25. / (2. + dot(beacon, beacon));
     irradiance += vec3f(1.6,.57,.23) * warmth * (.17 + max(0.,dot(n,normalize(beacon))));
     let gloss = max(0., dot(reflect(-key,n),view));
-    let gleam = pow(max(0., dot(reflect(-SUN,n),view)),68.);
+    let gleam = pow(max(0., dot(reflect(-f.sky.source.xyz,n),view)),68.);
     var lit = albedo * irradiance;
     let alpha = v.tint.a;
-    lit += vec3f(.068,.225,.69) * rim * (.16 + 1.45 * light * shadow);
+    lit += vec3f(.068,.225,.69) * f.sky.reef.rgb * rim * (.16 + 1.45 * light * shadow);
     if (hero) {
         lit += vec3f(.88,.39,.39) * rim * (.12 + 1.45 * face);
     }
     lit += (0.25 * gleam * shadow + .055*pow(gloss, 16.)) * vec3f(.6,.9,1.);
     if (id == FISH) {
-        let glint = pow(max(0., dot(n, normalize(view + SUN))), 28.);
+        let glint = pow(max(0., dot(n, normalize(view + f.sky.source.xyz))), 28.);
         lit += .25 * albedo + (.26 + .72 * mask) * rim * vec3f(.21,.79,.91);
         lit += vec3f(1.28,1.53,1.72) * glint;
     }
@@ -1035,7 +1051,7 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     }
     if (hero && material == 0) {
         // Warm light leaking through the thin gills and soft cheek edges.
-        let wrap = pow(clamp(.62 + .38 * dot(-n,SUN), 0., 1.), 3.);
+        let wrap = pow(clamp(.62 + .38 * dot(-n,f.sky.source.xyz), 0., 1.), 3.);
         let fibre = hash12(v.uv * 16384.);
         lit += albedo * (vec3f(.33,.145,.12) * wrap + vec3f(.18,.17,.22) * face);
         lit += vec3f(1.24,.47,.23) * rim * (.25 + .42*light);
@@ -1080,7 +1096,7 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
         lit *= 1. - .43*exp(-2.2*dot(under,under));
     }
     if (material==10) {
-        lit += albedo * ((.43 + .79*rim) * (1. - .62 * night));
+        lit += albedo * reef_light * ((.43 + .79*rim) * (1. - .62 * night));
     }
     if (id == LEVIATHAN && f.state.x == 0.) {
         let fog = 1. - exp(-.019 * max(0., dist - 6.));
@@ -1108,6 +1124,38 @@ fn shade(v: Surface, view: vec3f, dist: f32, detail: MaterialDetail) -> vec4f {
     return finish_material(p, view, dist, n, albedo, lit, alpha, hero);
 }
 
+// A window through the moving water. The light stays at infinity while
+// the waves passing between the camera and the sky refract its outline.
+fn surface_lights(dir: vec3f, distortion: vec2f, glint: f32) -> vec3f {
+    let moon = f.sky.source.w;
+    let source = f.sky.source.xyz;
+    let side = normalize(vec3f(-source.z, 0., source.x));
+    let up = cross(side, source);
+    let offset = (distortion - .5) * vec2f(.009, .015);
+    let disc = vec2f(dot(dir, side), dot(dir, up)) + offset;
+    let radius = length(disc);
+    let edge = 1. - smoothstep(.074, .081, radius);
+    let cut = smoothstep(.059, .066, length(disc - vec2f(.03, .025)));
+    let sun = mix(vec3f(2.6, 3.2, 2.3), vec3f(4.4, 2.1, .53), f.sky.surface.w);
+    let silver = vec3f(1.7, 3.5, 4.) * cut;
+    let halo = f.sky.beam.rgb * (.52 + .42 * glint) * exp(-radius * 10.);
+    let facing = max(dot(dir, source), 0.);
+    let disc_light = (sun * f.sky.beam.w + silver * moon) * edge + halo;
+    var light = disc_light * facing;
+    if (moon > 0.) {
+        // Project a sparse field of stars onto the sky, independent of
+        // camera translation. Their reflections flicker with the caustics.
+        let grid = (dir.xz / (1. + dir.y) + offset * .19) * 28.;
+        let cell = floor(grid);
+        let seed = hash12(cell);
+        let point = fract(grid) - .2 - .6 * vec2f(seed, hash12(cell + 17.));
+        let sparkle = 1. - smoothstep(.009, .063, length(point));
+        let stars = sparkle * smoothstep(.64, .93, seed) * (.54 + glint);
+        light += vec3f(1.16, 1.92, 2.7) * moon * stars;
+    }
+    return light * smoothstep(.20, .39, dir.y) * smoothstep(-34., 3., f.eye_time.y);
+}
+
 @fragment
 fn fs_main(v: Surface) -> @location(0) vec4f {
     let detail = material_detail(v);
@@ -1124,10 +1172,12 @@ fn fs_main(v: Surface) -> @location(0) vec4f {
             let bent = at_surface + distort * 1.86;
             let caustics = caustic(bent * .62, f.eye_time.w * .58);
             let dapple = noise2(at_surface * vec2f(.28, .63) + f.eye_time.w * .11);
-            let rays = pow(max(dot(direction, SUN), 0.), 3.);
+            let rays = pow(max(dot(direction, f.sky.source.xyz), 0.), 3.);
             let spikes = noise2(bent * vec2f(.7, 1.41) + shift);
             let ripples = .035 + .51 * caustics * dapple * spikes;
-            sky += water_light() * vec3f(.47, 1.25, 1.75) * ripples * smoothstep(.24, .81, direction.y) * (.25 + rays);
+            let foam = f.sky.beam.rgb * vec3f(2.47, 1.69, 1.86);
+            sky += water_light() * foam * ripples * smoothstep(.24, .81, direction.y) * (.25 + rays);
+            sky += surface_lights(direction, distort, caustics);
         }
         return vec4f(sky, 1.);
     }
