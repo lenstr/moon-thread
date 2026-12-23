@@ -3,6 +3,12 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    # Filter before entering concurrency so docs can't cancel a pending release.
+    paths-ignore:
+      - 'docs/**'
+      - 'references/**'
+      - 'README.md'
+      - 'AGENTS.md'
   workflow_dispatch:
 
 permissions:
@@ -16,24 +22,66 @@ jobs:
   build:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    env:
-      DOCKER_BUILD_RECORD_UPLOAD: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Check the game and build the web release
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+          sparse-checkout: |
+            assets
+            pwa
+            src
+            tools
+            web
+      - name: Identify tools and resource inputs
+        id: keys
+        run: python3 tools/pages_cache.py >> "$GITHUB_OUTPUT"
+      - name: Restore Docker tools
+        id: image
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          context: .
-          platforms: linux/amd64
-          outputs: type=local,dest=build
-          provenance: mode=min
-          cache-from: type=gha,scope=moon-thread-amd64
-          cache-to: type=gha,scope=moon-thread-amd64,mode=max
-          # Reuse the toolchain but always run the CPU tests and package the game.
-          no-cache-filters: game
+          path: tools.tar
+          key: tools-amd64-${{ steps.keys.outputs.tools }}
+      - name: Build Docker tools
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          docker build --target tools --tag moon-tools .
+          docker save --output tools.tar moon-tools
+      - name: Load Docker tools
+        if: steps.image.outputs.cache-hit == 'true'
+        run: docker load --input tools.tar
+      - name: Restore generated resources
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            assets/*.mesh
+            assets/*.atlas
+            build/steps.json
+            build/reef
+            build/bake-web
+            build/web-raw
+            build/web-shared
+            build/web-metadata
+          key: assets-${{ steps.keys.outputs.tools }}-${{ steps.keys.outputs.resources }}
+          restore-keys: |
+            assets-${{ steps.keys.outputs.tools }}-
+      - name: Test and package the current checkout offline
+        run: |
+          mkdir -p build
+          docker run --rm --network none --pull never \
+            -e MISE_OFFLINE=1 -e UV_OFFLINE=1 \
+            -v "$PWD/mise.toml:/game/mise.toml:ro" \
+            -v "$PWD/tools:/game/tools:ro" \
+            -v "$PWD/src:/game/src:ro" \
+            -v "$PWD/web:/game/web:ro" \
+            -v "$PWD/pwa:/game/pwa:ro" \
+            -v "$PWD/assets:/game/assets" \
+            -v "$PWD/build:/game/build" \
+            moon-tools sh -ec '
+              mise trust
+              mise run setup ::: assets
+              mise run --skip-deps test ::: web-release
+              mise run --skip-deps pages
+            '
       - name: Verify the exported site against the offline manifest
         run: python3 tools/check_pages.py build/pages
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
