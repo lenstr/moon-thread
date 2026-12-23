@@ -11,7 +11,7 @@ Options :: struct {
 	width, height: u32,
 	viewport: Viewport,
 	menu: Menu,
-	frame, bench, debug, lens, observe: int,
+	frame, bench, debug, lens, observe, duet: int,
 	shot, snapshot: cstring,
 	replay, headless, hud, silence, story: bool,
 	inspect, deep, wander, show_map, trace, stats: bool,

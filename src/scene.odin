@@ -44,6 +44,7 @@ Frame :: struct {
 	duet: V4,
 	lens: V4,
 	tail: [TAIL_RINGS]Tail_Ring,
+	singer_style: V4,
 }
 #assert(size_of(Frame) <= gpu.UNIFORM_BYTES)
 

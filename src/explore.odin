@@ -38,6 +38,7 @@ load_chart :: proc "contextless" () {
 	data := #load("../assets/chart.json")
 	err := json.unmarshal(data, &chart)
 	assert(err == nil)
+	prepare_choirs()
 }
 
 Site :: enum {

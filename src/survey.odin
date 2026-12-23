@@ -61,3 +61,49 @@ survey_dive :: proc(g: ^Game, id: Animal) -> bool {
 	}
 	return true
 }
+
+// Approach a pair through open water, using the same collision checks and
+// wand as a manual dive. Face the entrance so both partners stay visible.
+survey_duet :: proc(g: ^Game, index: int) -> bool {
+	pair := &choirs[index]
+	for g.tick < 226 {
+		step(g, {action = g.tick == 72}, false)
+		g.events = {}
+	}
+	if index != 0 {
+		outward, _ := bank_axes(pair.center)
+		goal := pair.center - 3.65 * outward - V3{0, .48, 0}
+		yaw := math.atan2(-outward.x, -outward.z)
+		high := f32(22)
+		// Descend outside the crystal cave and swim under its roof.
+		entrance := goal
+		if la.length(pair.center - chart.cavern) < 16 {
+			entrance = chart.cavern + V3{0, 0, 25}
+		}
+		stops := [?]V3{
+			{g.player.x, high, g.player.z},
+			{entrance.x, high, entrance.z},
+			entrance, goal,
+		}
+		for target, i in stops {
+			radius := f32(.47) if i == len(stops) - 1 else f32(1.3)
+			for la.length(target - g.player) > radius {
+				if g.tick >= 2600 {
+					return false
+				}
+				delta := target - g.player
+				speed := min(11.6, 1.65 + la.length(delta) * 1.73)
+				input := steer(g, delta, yaw + .19, .035, speed, 11.6)
+				input.zoom = g.radius - 2.45
+				step(g, input, false)
+				g.events = {}
+			}
+		}
+	}
+	for _ in 0 ..< 40 {
+		step(g, {}, false)
+		g.events = {}
+	}
+	step(g, {action = true}, false)
+	return g.duet.start == g.tick && g.duet.choir == index
+}

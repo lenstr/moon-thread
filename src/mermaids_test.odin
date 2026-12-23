@@ -104,3 +104,64 @@ both_mermaids_are_visible_on_the_way_out_of_the_shell :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+every_choir_can_be_reached_and_sings_on_cue :: proc(t: ^testing.T) {
+	if !load_test_reef(t) {
+		return
+	}
+	for &pair, i in choirs {
+		g := wakeup()
+		reached := survey_duet(&g, i)
+		if !testing.expectf(t, reached, "Choir %d at %v stopped at %v, tick %d", i+1, pair.center, g.player, g.tick) {
+			continue
+		}
+		testing.expect(t, .Root in g.events && g.recharge == {})
+		for _ in 0 ..< 89 {
+			step(&g, {}, false)
+		}
+		f: Frame
+		populate_frame(&f, &g, 1216, 684, 0, true)
+		testing.expect(t, f.duet.w == 1 && f.singer_style.xy == pair.dye)
+		testing.expect(t, f.singer_style.z == pair.tempo && f.singer_style.w == pair.phase)
+		for home, j in pair.homes {
+			testing.expectf(t, home.y > floor_y(home) + 1.48, "Choir %d is too low at %v", i+1, home)
+			for h in 0 ..< 12 {
+				p := singer_at(&pair, j, f32(h))
+				for height in ([?]f32{-.73, 0, .61, 1.05, 1.52, 2.03}) {
+					point := p + V3{0, height, 0}
+					testing.expectf(t, !blocked(point), "Choir %d intersects reef at %v", i+1, point)
+				}
+			}
+			head := f.model[SINGER_START + j] * V4{0, .605, -.055, 1}
+			seen := line_of_sight(f.eye_time.xyz, head.xyz, 0)
+			testing.expectf(t, la.length(seen - head.xyz) < .1,
+			                "Choir %d hidden from %v by %v", i+1, f.eye_time.xyz, seen)
+			clip := f.world_clip * head
+			in_frame := clip.w > 0 && abs(clip.x) < .9 * clip.w && abs(clip.y) < .9 * clip.w
+			testing.expectf(t, in_frame, "Choir %d off screen", i+1)
+		}
+		for previous in choirs[:i] {
+			testing.expect(t, previous.dye != pair.dye && previous.tempo != pair.tempo)
+			testing.expect(t, la.length(previous.center - pair.center) >= pair.reach + previous.reach - .01)
+		}
+	}
+}
+
+@(test)
+a_distant_pair_never_inherits_a_song :: proc(t: ^testing.T) {
+	g := wakeup()
+	g.phase = .Swim
+	g.tick = 100
+	g.player = chart.mermaids[0]
+	start_duet(&g)
+	book := g.book
+	g.tick += DUET_BEAT
+	g.player = choirs[1].center
+	update_mermaids(&g)
+	testing.expect(t, g.duet.choir == 1 && g.duet.start == 0 && g.events == {})
+	testing.expect(t, g.until_tick <= g.tick && g.book == book)
+	f: Frame
+	populate_frame(&f, &g, 1200, 675, 0, true)
+	testing.expect(t, f.duet == {})
+}

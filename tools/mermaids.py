@@ -48,17 +48,22 @@ class Singer:
     iris: Paint
 
 
+def dye(color: int) -> Paint:
+    # Negative emission marks dyed vertices in the matte material.
+    return Paint(color, glow=-1)
+
+
 CORA = Singer(
     name="cora",
     side=1,
     skin=Paint(0xFFD8B6),
     cheeks=Paint(0xFB7B77),
-    hair=Paint(0xCB3F56),
-    streak=Paint(0xFF8152),
-    tips=Paint(0xFFBE70),
+    hair=dye(0xCB3F56),
+    streak=dye(0xFF8152),
+    tips=dye(0xFFBE70),
     scales=Paint(0x0B9C9D, 7),
     fins=Paint(0x7DF7D2, 7),
-    sleeve=Paint(0x237884),
+    sleeve=dye(0x237884),
     iris=Paint(0x107993, 5),
 )
 LILA = Singer(
@@ -66,12 +71,12 @@ LILA = Singer(
     side=-1,
     skin=Paint(0xD28C68),
     cheeks=Paint(0xBF4F57),
-    hair=Paint(0x422D8A),
-    streak=Paint(0x8452CA),
-    tips=Paint(0xE994FC),
+    hair=dye(0x422D8A),
+    streak=dye(0x8452CA),
+    tips=dye(0xE994FC),
     scales=Paint(0xA13AAE, 7),
     fins=Paint(0xFF95D0, 7),
-    sleeve=Paint(0x7E4497),
+    sleeve=dye(0x7E4497),
     iris=Paint(0x7240A8, 5),
 )
 

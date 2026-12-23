@@ -35,6 +35,7 @@ struct Frame {
     duet: vec4f,
     lens: vec4f,
     tail: array<TailRing, 13>,
+    singer_style: vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(1) var linear_filter: sampler;
@@ -128,6 +129,20 @@ fn tail_skin(v: Vertex) -> Vertex {
     return Vertex((model * vec4f(p, 1)).xyz, (model * vec4f(n, 0)).xyz, v.uv, v.tint, v.data);
 }
 
+// Rotate just the dyed strands, tunics and scales around the neutral axis.
+// Preserve the original value gradients, skin, jewellery and facial details.
+fn singer_color(v: Vertex) -> vec4f {
+    let dye = f.singer_style.xy;
+    if (dye.x == 1. || (v.data.z >= 0. && v.data.x != 7.)) {
+        return v.tint;
+    }
+    let axis = vec3f(.57735027);
+    let c = v.tint.rgb;
+    let sine = select(dye.y, -dye.y, v.data.w == LILA);
+    let turned = c * dye.x + cross(axis, c) * sine + axis * dot(axis, c) * (1. - dye.x);
+    return vec4f(clamp(turned, vec3f(.015), vec3f(1.)), v.tint.a);
+}
+
 // Keep eyes and sleeves together, including the highlights and bracelets.
 // The same skinning feeds the colour and shadow passes.
 fn mermaid_skin(v: Vertex) -> Vertex {
@@ -136,7 +151,8 @@ fn mermaid_skin(v: Vertex) -> Vertex {
     let t = f.eye_time.w;
     let index = u32(v.data.w);
     let model = f.model[index];
-    let clock = t + select(1.3, 3.42, v.data.w == LILA);
+    let local_time = t * f.singer_style.z + f.singer_style.w;
+    let clock = local_time + select(1.3, 3.42, v.data.w == LILA);
     let accent = select(f.duet.x, f.duet.y, v.data.w == LILA);
     let weight = v.data.y;
     if (weight == -1.) {
@@ -617,6 +633,7 @@ fn vs_main(v: Vertex, @builtin(instance_index) index: u32) -> Surface {
         let animated = mermaid_skin(v);
         out.p = animated.p;
         out.n = animated.n;
+        out.tint = singer_color(v);
     } else {
         if (v.data.w == MANTA && f.gifts.y > 0. && distance(f.hero.xyz, f.eye_time.xyz) < 1.65) {
             out.clip = vec4f(0, 0, 2, 1);

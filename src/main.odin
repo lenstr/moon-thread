@@ -73,12 +73,17 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 			}
 			opt.shot = strings.clone_to_cstring(value, context.temp_allocator)
 		case "--width", "--height", "--frame", "--window-frames", "--record", "--bench", "--debug",
-		     "--lens", "--observe", "--story":
+		     "--lens", "--observe", "--story", "--duet":
 			n, ok := strconv.parse_int(value, 10)
 			if !ok || n < 0 || n > 100000 {
 				return
 			}
 			switch key {
+			case "--duet":
+				if n < 1 || n > CHOIRS {
+					return
+				}
+				opt.duet = n
 			case "--lens", "--observe", "--story":
 				if n < 1 || n > len(Animal) {
 					return
@@ -118,6 +123,10 @@ parse_options :: proc() -> (opt: Options, valid: bool) {
 		return
 	}
 	if opt.story && opt.show_map {
+		return
+	}
+	if opt.duet != 0 && (!opt.headless || opt.show_map || opt.lens != 0 ||
+	   opt.observe != 0 || opt.replay || opt.menu.page != .Dive) {
 		return
 	}
 	if opt.record > 0 && (!opt.headless || opt.bench != 0 || opt.shot != nil || opt.stats) {
@@ -192,6 +201,9 @@ record :: proc(r: ^gpu.Renderer, opt: Options, scratch: ^Scratch) -> bool {
 }
 
 prepare_encounter :: proc(g: ^Game, opt: Options) -> bool {
+	if opt.duet != 0 {
+		return survey_duet(g, opt.duet - 1)
+	}
 	if opt.observe == 0 {
 		return true
 	}
@@ -529,6 +541,7 @@ main :: proc() {
 		fmt.eprintln("Usage: moon [--headless] [--replay] [--frame=N] [--shot=path.png] [--bench=N]")
 		fmt.eprintln("  [--width=N --height=N] [--debug=0..4] [--no-hud] [--silent] [--camera=x,y,z,x,y,z]")
 		fmt.eprintln("  [--title|--pause|--guide|--routes|--lens=1..50|--observe=1..50|--story=1..50]")
+		fmt.eprintf("  [--duet=1..%d]\n", CHOIRS)
 		fmt.eprintln("  [--deep|--wander] [--map] [--trace] [--stats] [--window-frames=N] [--record=N]")
 		os.exit(2)
 	}

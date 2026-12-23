@@ -530,6 +530,48 @@ def check_read_only(page: Page) -> None:
     )
 
 
+def check_outer_duet(page: Page) -> None:
+    """Ride south to the Amber Shoals using only the ordinary controls."""
+    keyboard = page.keyboard
+    keyboard.press("r")
+    keyboard.press("v")
+    page.wait_for_function("moonCheck.state().riding")
+    page.mouse.move(1020, 350)
+    page.mouse.down()
+    page.mouse.move(235, 350, steps=8)
+    page.mouse.up()
+    keyboard.down("Shift")
+    try:
+        keyboard.down("Space")
+        page.wait_for_function("moonCheck.state().position[1] > 15")
+        keyboard.up("Space")
+        keyboard.down("w")
+        page.wait_for_function("moonCheck.state().position[2] > 101.4", timeout=25000)
+    finally:
+        keyboard.up("Space")
+        keyboard.up("w")
+        keyboard.up("Shift")
+    keyboard.press("v")
+    keyboard.down("c")
+    try:
+        page.wait_for_function("moonCheck.state().position[1] < 3.65")
+    finally:
+        keyboard.up("c")
+    frames(page, 24)
+    expect(state(page)["choir"] == 2, "Missed the pair at the Amber Shoals")
+    before = page.evaluate("moonCheck.audio().starts.slice(7)")
+    keyboard.press("e")
+    page.wait_for_function("moonCheck.state().duet_start > 0")
+    page.wait_for_function(
+        "moonCheck.state().tick - moonCheck.state().duet_start >= 84"
+    )
+    page.screenshot(path=OUTPUT / "amber-duet.png")
+    page.wait_for_function("moonCheck.state().duet_start === 0")
+    after = page.evaluate("moonCheck.audio().starts.slice(7)")
+    notes = [b - a for a, b in zip(before, after, strict=True)]
+    expect(notes == [2, 0, 2, 3, 1], f"Incomplete outer duet: {notes}")
+
+
 def capture_scene(
     page: Page, name: str, route: int, tick: int, atlas: bool = False, hud: bool = False
 ) -> float:
@@ -921,6 +963,7 @@ def check_game(
     check_second_story(page)
     check_journal(page)
     check_read_only(page)
+    check_outer_duet(page)
     scenes = {
         "shell": capture_scene(page, "shell", 0, 117, hud=True),
         "mermaids": capture_scene(page, "mermaids", 0, 355, hud=True),
