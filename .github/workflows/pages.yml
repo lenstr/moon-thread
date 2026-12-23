@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, perf/pages-ci]
     # Filter before entering concurrency so docs can't cancel a pending release.
     paths-ignore:
       - 'docs/**'
