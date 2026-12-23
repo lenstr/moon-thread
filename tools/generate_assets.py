@@ -72,7 +72,7 @@ def generate(build: Build) -> None:
         inputs = [*imports(script), *(ASSETS / path for path in DATA.get(name, []))]
         outputs = [ASSETS / f"{part}.mesh" for part in MODELS.get(name, [])]
         if name == "hud":
-            inputs.append(TOOLS / "assets.py")
+            inputs.append(TOOLS / "generate_assets.py")
             outputs.append(ASSETS / "interface.atlas")
 
         def run() -> None:

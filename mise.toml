@@ -13,7 +13,7 @@ ready_output = "http://127.0.0.1:4182/"
 run = "uv run --script tools/prepare.py"
 
 [tasks.assets]
-run = "uv run --script tools/assets.py"
+run = "uv run --script tools/generate_assets.py"
 
 [tasks.dev-build]
 depends = ["setup", "assets"]
@@ -60,19 +60,20 @@ depends = ["build"]
 run = "uv run --script tools/bundle.py --verify"
 
 [tasks.web-assets]
-depends = ["setup", "assets"]
-run = [
-    "uv run --script tools/build.py bake-web",
-    "uv run --script tools/web_assets.py",
-]
+depends = ["setup"]
+run = "uv run --script tools/web_build.py --assets"
 
 [tasks.web-build]
-depends = ["web-assets"]
+depends = ["setup"]
 run = "uv run --script tools/web_build.py"
 
+[tasks.web-release]
+depends = ["setup"]
+run = "uv run --script tools/web_build.py --release"
+
 [tasks.web]
+depends = ["web-build"]
 run = [
-    "uv run --script tools/web_build.py --ensure",
     "mise daemons start web",
     "uv run --script tools/web_server.py --open",
 ]
@@ -84,26 +85,26 @@ run = "mise daemons stop web"
 run = "mise daemons logs web"
 
 [tasks.verify-web]
-depends = ["build", "web-build"]
+depends = ["build", "web-release"]
 run = "uv run --script tools/verify_web.py"
 
 [tasks.profile-web]
-depends = ["web-build"]
+depends = ["web-release"]
 run = "uv run --script tools/verify_web.py --profile"
 
 [tasks.verify-mobile]
-depends = ["web-build"]
+depends = ["web-release"]
 run = "uv run --script tools/verify_mobile.py"
 
 [tasks.verify-fauna]
-depends = ["build", "web-build"]
+depends = ["build", "web-release"]
 run = [
     "uv run --script tools/verify_fauna.py",
     "uv run --script tools/verify_fauna.py --browser",
 ]
 
 [tasks.pages]
-depends = ["web-build"]
+depends = ["web-release"]
 run = "uv run --script tools/pages.py"
 
 [tasks.verify-pwa]
@@ -113,3 +114,15 @@ run = "uv run --script tools/verify_pwa.py"
 [tasks.measure-web]
 depends = ["pages"]
 run = "uv run --script tools/measure_web.py"
+
+[tasks.build-fixtures]
+depends = ["setup"]
+run = "uv run --script tools/web_audio.py"
+
+[tasks.verify-build]
+depends = ["build-fixtures"]
+run = "uv run --script tools/verify_build.py"
+
+[tasks.measure-build]
+depends = ["build-fixtures"]
+run = "uv run --script tools/measure_build.py"
