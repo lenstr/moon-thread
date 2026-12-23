@@ -35,8 +35,8 @@ from web_server import server
 
 
 @contextmanager
-def temporary_site() -> Iterator[str]:
-    with server(0) as http:
+def temporary_site(root: Path = Path("build/web-release")) -> Iterator[str]:
+    with server(0, root) as http:
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
         try:
@@ -954,6 +954,9 @@ def check_game(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dev", action="store_true", help="Test the local development Wasm"
+    )
     parser.add_argument("--window", action="store_true", help="Show the test browser")
     parser.add_argument(
         "--url", help="Check a published game against the local renderer"
@@ -977,7 +980,8 @@ def main() -> None:
     profile = args.profile or args.power
     OUTPUT.mkdir(parents=True, exist_ok=True)
     report = {}
-    site = nullcontext(args.url + "?verify") if args.url else temporary_site()
+    root = Path("build/web" if args.dev else "build/web-release")
+    site = nullcontext(args.url + "?verify") if args.url else temporary_site(root)
     with site as url:
         if args.browser in {"chromium", "all"}:
             with sync_playwright() as pw:

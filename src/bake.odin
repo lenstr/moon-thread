@@ -177,7 +177,7 @@ index_scene_actors :: proc(index: ^gpu.Actor_Index, b: ^Builder, scene: ^gpu.Geo
 
 // Run only in the build tool. The browser uploads these buffers directly,
 // without holding every source mesh or voxelizing the rocks on the main thread.
-bake_web :: proc() -> bool {
+bake_geometry :: proc() -> bool {
 	#assert(ODIN_ENDIAN == .Little)
 	layout: Web_Geometry
 	builder: Builder
@@ -203,12 +203,30 @@ bake_web :: proc() -> bool {
 	   !write_asset("plants", mem.slice_to_bytes(builder.plants)) {
 		return false
 	}
+	return true
+}
+
+bake_web :: proc() -> bool {
+	all := len(os.args) == 1
+	if !all && os.args[1] == "geometry" {
+		return bake_geometry()
+	}
+	if all && !bake_geometry() {
+		return false
+	}
 	for path, i in MATERIAL_PATHS {
+		name := fmt.tprintf("material-%d", i)
+		if !all && os.args[1] != name {
+			continue
+		}
 		data := gpu.bake_material(path)
 		defer delete(data)
-		if len(data) == 0 || !write_asset(fmt.tprintf("material-%d", i), data) {
+		if len(data) == 0 || !write_asset(name, data) {
 			return false
 		}
+		if !all {
+			return true
+		}
 	}
-	return true
+	return all
 }

@@ -8,6 +8,7 @@ import argparse
 import os
 import shutil
 import subprocess
+import tarfile
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,8 +21,18 @@ EDITS = {
 }
 
 
-def checkout(root: Path) -> None:
-    for folder in ("tools", "assets", "src", "web", "pwa", ".deps"):
+def checkout(root: Path, *, baseline: bool = False) -> None:
+    shutil.copytree(".deps", root / ".deps")
+    folders = ["tools", "assets", "src", "web", "pwa"]
+    if baseline:
+        command = ["git", "archive", "e9bf134", "mise.toml", *folders]
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as archive:
+            with tarfile.open(fileobj=archive.stdout, mode="r|") as files:
+                files.extractall(root, filter="data")
+            if archive.wait():
+                raise RuntimeError("Cannot export the original build")
+        return
+    for folder in folders:
         shutil.copytree(
             folder,
             root / folder,
@@ -51,13 +62,17 @@ def run(root: Path, task: str) -> float:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tasks", nargs="*", default=["dev-build", "web-build"])
+    parser.add_argument(
+        "--baseline", action="store_true", help="Measure the original e9bf134 tree"
+    )
+    parser.add_argument("tasks", nargs="*")
     args = parser.parse_args()
+    native = "build" if args.baseline else "dev-build"
     Path("build").mkdir(exist_ok=True)
-    for task in args.tasks:
+    for task in args.tasks or [native, "web-build"]:
         with TemporaryDirectory(dir="build") as directory:
             root = Path(directory).resolve()
-            checkout(root)
+            checkout(root, baseline=args.baseline)
             for label in ("clean", "repeat", *EDITS):
                 if label in EDITS:
                     edit(root, label)

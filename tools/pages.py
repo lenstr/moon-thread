@@ -12,9 +12,10 @@ import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from incremental import locked_build
 from PIL import Image
 
-WEB = Path("build/web")
+WEB = Path("build/web-release")
 PAGES = Path("build/pages")
 PWA = Path("pwa")
 RELEASE_MARKER = "__MOON_RELEASE__"
@@ -137,7 +138,7 @@ def package(root: Path) -> str:
     return seal(root)
 
 
-def main() -> None:
+def publish() -> None:
     with TemporaryDirectory(dir="build") as directory:
         root = Path(directory) / "site"
         root.mkdir()
@@ -147,6 +148,18 @@ def main() -> None:
             shutil.rmtree(PAGES)
         root.rename(PAGES)
         print(f"Pages {version}: {size / 2**20:.2f} MiB in {PAGES}")
+
+
+def main() -> None:
+    with locked_build() as build:
+        inputs = [Path("tools/pages.py"), Path("assets/icon.png")]
+        for root in (WEB, PWA):
+            inputs.extend(path for path in root.rglob("*") if path.is_file())
+
+        def files() -> list[Path]:
+            return [path for path in PAGES.rglob("*") if path.is_file()]
+
+        build.step("pages", inputs, files, publish)
 
 
 if __name__ == "__main__":

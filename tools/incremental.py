@@ -76,13 +76,13 @@ class Build:
             and previous["options"] == options
         ):
             try:
-                expected = (
-                    [Path(path) for path in previous["outputs"]]
-                    if callable(outputs)
-                    else outputs
-                )
-                if self.snapshot(expected) == previous["outputs"]:
-                    return
+                # Check the stored output list before reading a generated
+                # index that may itself be corrupt or missing.
+                known = previous["outputs"]
+                if self.snapshot(Path(path) for path in known) == known:
+                    expected = outputs() if callable(outputs) else outputs
+                    if {str(path) for path in expected} == known.keys():
+                        return
             except FileNotFoundError:
                 pass
         start = time.perf_counter()

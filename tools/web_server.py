@@ -41,12 +41,12 @@ class GameHandler(SimpleHTTPRequestHandler):
             super().log_request(code, size)
 
 
-def server(port: int = PORT) -> ThreadingHTTPServer:
+def server(port: int = PORT, root: Path = WEB) -> ThreadingHTTPServer:
     for name in ("index.html", "game.wasm", "assets.json"):
-        if not (WEB / name).is_file():
+        if not (root / name).is_file():
             raise SystemExit("Run mise run web-build before serving the game.")
     mimetypes.add_type("application/wasm", ".wasm")
-    handler = partial(GameHandler, directory=str(WEB))
+    handler = partial(GameHandler, directory=str(root))
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
