@@ -334,8 +334,10 @@ def check_gestures(page: Page) -> None:
     ticks(page, 28)
     fingers.send("End")
     expect(state(page)["position"][1] < rest["position"][1] - 1, "Could not dive")
-    fingers.send("Start", (160, 310), (220, 310))
-    fingers.send("Move", (128, 310), (256, 310))
+    # Start on open water above the butterflyfish. Its moving Listen
+    # button can take the first pointer before the pinch begins.
+    fingers.send("Start", (160, 184), (220, 184))
+    fingers.send("Move", (128, 184), (256, 184))
     fingers.send("End")
     ticks(page, 4)
     expect(state(page)["zoom"] < rest["zoom"] - 0.5, "Pinch did not zoom")
