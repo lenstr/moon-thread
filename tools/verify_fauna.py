@@ -70,12 +70,17 @@ def gallery(*, touch: bool) -> None:
     (OUTPUT / "index.html").write_text(html)
 
 
-def check_native() -> None:
+def check_native(animals: set[str] | None = None) -> None:
+    # Keep partial captures out of the full gallery, including dives.json.
+    output = OUTPUT if animals is None else Path("build/animal-focus")
+    output.mkdir(parents=True, exist_ok=True)
     portraits = []
     results = []
     for i, entry in enumerate(FAUNA, 1):
-        path = OUTPUT / f"lens-{i}.png"
-        pose = OUTPUT / f"turn-{i}.png"
+        if animals is not None and entry["id"] not in animals:
+            continue
+        path = output / f"lens-{i}.png"
+        pose = output / f"turn-{i}.png"
         subject = entry["name"]
         info = capture(path, f"--lens={i}", "--frame=105")
         expect(info["tick"] == 0, "Lens advanced the dive")
@@ -89,8 +94,8 @@ def check_native() -> None:
                 f"Repeated or empty portrait of {subject}",
             )
         portraits.append(portrait)
-        dive = capture(OUTPUT / f"dive-{i}.png", f"--observe={i}")
-        story = capture(OUTPUT / f"story-{i}.png", f"--story={i}", "--frame=57")
+        dive = capture(output / f"dive-{i}.png", f"--observe={i}")
+        story = capture(output / f"story-{i}.png", f"--story={i}", "--frame=57")
         expect(
             story["speaker"] == i and story["met"] == 1, f"Wrong narrator for {subject}"
         )
@@ -106,10 +111,12 @@ def check_native() -> None:
             }
         )
         print(i, subject, "at", dive["tick"], "ticks", flush=True)
-    (OUTPUT / "dives.json").write_text(
+    (output / "dives.json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2) + "\n"
     )
-    gallery(touch=False)
+    if animals is None:
+        gallery(touch=False)
+    print(f"Checked {len(results)} animals. Captures in {output}.")
 
 
 def play_round(page: Page, index: int, seen: set[str]) -> None:
@@ -175,7 +182,7 @@ def check_recordings(page: Page) -> None:
     compare_recordings(audio, dialogue=True)
 
 
-def check_browser(url: str) -> None:
+def check_browser(url: str, *, voices_only: bool = False) -> None:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=browser_binary(pw), args=["--mute-audio"], headless=True
@@ -196,6 +203,10 @@ def check_browser(url: str) -> None:
         page.goto(url, timeout=60000)
         wait_for_game(page)
         check_recordings(page)
+        if voices_only:
+            expect(not errors, "\n".join(errors))
+            browser.close()
+            return
         memory = page.evaluate("moonCheck.memory()")
         page.tap("#play")
         page.wait_for_function("moonCheck.state().tick>=80")
@@ -223,23 +234,34 @@ def check_browser(url: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--browser", action="store_true", help="Play all rounds by touch in Chromium"
+    )
+    mode.add_argument("--animals", nargs="+", choices=[entry["id"] for entry in FAUNA])
+    mode.add_argument(
+        "--voices-only",
+        action="store_true",
+        help="Compare Opus with WAV without playing the quiz",
     )
     parser.add_argument("--url", help="Check published quiz instead of local build")
     args = parser.parse_args()
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    if args.url and args.animals:
+        parser.error("--animals checks native models and cannot use --url")
     ids = {entry["id"] for entry in FAUNA}
     expect(len(ids) == len(FAUNA) == 50, "Expected 50 distinct animals")
-    if args.browser or args.url:
+    if args.browser or args.url or args.voices_only:
+        OUTPUT.mkdir(parents=True, exist_ok=True)
         site = nullcontext(args.url + "?verify") if args.url else temporary_site()
         with site as url:
-            check_browser(url)
+            check_browser(url, voices_only=args.voices_only)
+        if args.voices_only:
+            return
         if (OUTPUT / "dives.json").exists():
             gallery(touch=True)
+        print(f"Checked {len(FAUNA)} animals. Captures in {OUTPUT}.")
     else:
-        check_native()
-    print(f"Checked {len(FAUNA)} animals. Captures in {OUTPUT}.")
+        check_native(set(args.animals) if args.animals else None)
 
 
 if __name__ == "__main__":

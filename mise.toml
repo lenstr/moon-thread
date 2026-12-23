@@ -47,6 +47,18 @@ run = "uv run --script tools/power.py"
 depends = ["build", "test", "test-gpu"]
 run = "uv run --script tools/verify.py"
 
+[tasks.check]
+description = "Выбрать проверки по изменениям Git (для просмотра добавить --plan)"
+run = "uv run --script tools/check.py"
+
+[tasks.check-rules]
+run = "uv run --script tools/test_check.py"
+
+[tasks.smoke]
+description = "Короткое погружение на Metal, Chromium, Firefox и с касаниями"
+depends = ["build", "web-release"]
+run = "uv run --script tools/smoke.py"
+
 [tasks.film]
 depends = ["build"]
 run = "uv run --script tools/film.py"
@@ -102,6 +114,16 @@ run = [
     "uv run --script tools/verify_fauna.py",
     "uv run --script tools/verify_fauna.py --browser",
 ]
+
+[tasks.verify-animal]
+description = "Проверить выбранные виды по id из fauna.json"
+depends = ["build"]
+run = "uv run --script tools/verify_fauna.py --animals"
+
+[tasks.verify-voices]
+description = "Сверить озвучку без прохождения 50 раундов"
+depends = ["web-release"]
+run = "uv run --script tools/verify_fauna.py --voices-only"
 
 [tasks.pages]
 depends = ["web-release"]
