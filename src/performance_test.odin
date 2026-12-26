@@ -53,15 +53,21 @@ stats_exclude_pauses_and_reset_after_a_display_change :: proc(t: ^testing.T) {
 @(test)
 scene_stats_include_only_submitted_geometry_and_instances :: proc(t: ^testing.T) {
 	r: gpu.Renderer
+	m := new(gpu.Visible_Scene)
+	defer free(m)
+	r.visible = m
 	testing.expect(t, scene_stats(&r) == {})
-	r.world.terrain_count = 75
 	r.world.models[0].count = 12
-	r.world.cells[0] = {view = true, near = true, cutaway = true, terrain = {count = 6}}
-	r.world.cells[0].plants[0].count = 3
-	r.world.cells[1] = {view = true, terrain = {count = 9}}
-	r.world.cells[1].plants[0].count = 100
-	r.world.cells[2] = {sun = true, near = true, terrain = {count = 60}}
-	r.world.cells[2].plants[0].count = 100
+	m.tiles = 2
+	m.reef[.Opaque].count = 2
+	m.reef[.Opaque].ranges[0] = {0, 6}
+	m.reef[.Opaque].ranges[1] = {66, 9}
+	m.reef[.Shadow].count = 1
+	m.reef[.Shadow].ranges[0] = {6, 60}
+	m.plants.spans[.Cutaway][0].count = 3
+	m.plants.spans[.Shadow][0].count = 100
+	m.fish.count = 1
+	m.fish.ranges[0] = {0, 8}
 	r.opaque_count, r.indices = 84, 90
 	r.actors.draws[.Opaque].count = 1
 	r.actors.draws[.Opaque].ranges[0] = {75, 9}
@@ -71,9 +77,13 @@ scene_stats_include_only_submitted_geometry_and_instances :: proc(t: ^testing.T)
 	stats := scene_stats(&r)
 	testing.expect(t, stats.draws == 6 && stats.triangles == 54)
 	testing.expect(t, stats.plants == 3 && stats.tiles == 2)
-	r.world.cells[0].cutaway_count = 3
+	m.reef[.Opaque].ranges[0].count = 3
+	m.reef[.Cutaway].count = 1
+	m.reef[.Cutaway].ranges[0] = {3, 3}
 	stats = scene_stats(&r)
 	testing.expect(t, stats.draws == 7 && stats.triangles == 54 && stats.tiles == 2)
-	r.world.cells[0].cutaway_count = 6
+	m.reef[.Opaque].ranges[0] = {66, 9}
+	m.reef[.Opaque].count = 1
+	m.reef[.Cutaway].ranges[0] = {0, 6}
 	testing.expect(t, scene_stats(&r).draws == 6)
 }

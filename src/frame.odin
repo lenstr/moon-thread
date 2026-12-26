@@ -4,8 +4,7 @@ import "core:mem"
 import "gpu"
 
 OCEAN_BODY :: #load("ocean.wgsl", string) + "\n" + #load("post.wgsl", string)
-OCEAN_SHADER :: "const MOBILE = false;\n" +
-                "@group(0) @binding(6) var depth_tex: texture_depth_multisampled_2d;\n" + OCEAN_BODY
+OCEAN_SHADER :: "@group(0) @binding(6) var depth_tex: texture_depth_multisampled_2d;\n" + OCEAN_BODY
 
 Options :: struct {
 	width, height: u32,
@@ -67,7 +66,7 @@ render :: proc(
 		view = &scratch.title
 		title_camera(&camera, r.width, r.height)
 	}
-	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset, r.mobile != nil, &r.wild)
+	populate_frame(frame, view, r.width, r.height, camera.debug, camera.hud, offset, r.mobile, &r.wild)
 	if opt.menu.from_title {
 		// The close-up on the title card frames only Lumi. The singers
 		// enter the scene with the wide view at the start of the dive.

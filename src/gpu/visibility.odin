@@ -15,16 +15,11 @@ WILD_COUNT :: 45
 Wild_Poses :: [WILD_COUNT]Matrix
 VISIBLE_OFFSET :: GARDEN_BYTES + size_of(Wild_Poses)
 
-// The mobile visibility list follows the immutable positions. A runtime
-// storage array must provide its first element even on the desktop path.
+// The list of visible instance IDs follows the immutable positions.
 GARDEN_MIN :: VISIBLE_OFFSET + 16
 
 garden_capacity :: proc() -> u64 {
-	when ODIN_OS == .JS {
-		return VISIBLE_OFFSET + 2 * PLANT_COUNT * size_of(u32)
-	} else {
-		return GARDEN_MIN
-	}
+	return VISIBLE_OFFSET + 2 * PLANT_COUNT * size_of(u32)
 }
 
 Range :: struct {
@@ -199,45 +194,22 @@ prepare_view :: proc(
 		cell.cutaway = distance_squared < 17 * 17
 	}
 	prepare_actors(&r.actors, models, view, sun, r.wild[:])
-	if r.mobile != nil {
-		prepare_mobile(r.mobile, &r.world, view, sun, eye, school)
-	}
+	prepare_visibility(r.visible, &r.world, view, sun, eye, school, r.mobile)
 }
 
 draw_landscape :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow: bool, cutaway := false) {
-	if r.mobile != nil {
-		layer := Reef_Layer.Shadow if shadow else (Reef_Layer.Cutaway if cutaway else Reef_Layer.Opaque)
-		list := &r.mobile.reef[layer]
-		w.RenderPassEncoderSetPipeline(pass, r.reef[layer])
-		for span in list.ranges[:list.count] {
-			w.RenderPassEncoderDrawIndexed(pass, span.count, 1, span.first, 0, 0)
-		}
-		actors := r.shadow.pipeline if shadow else (r.nearby if cutaway else r.opaque)
-		w.RenderPassEncoderSetPipeline(pass, actors)
-		for span, i in r.mobile.plants.spans[layer] {
-			if span.count != 0 {
-				model := r.world.models[i]
-				w.RenderPassEncoderDrawIndexed(pass, model.count, span.count, model.first, 0, span.first)
-			}
-		}
-		return
+	layer := Reef_Layer.Shadow if shadow else (Reef_Layer.Cutaway if cutaway else Reef_Layer.Opaque)
+	list := &r.visible.reef[layer]
+	w.RenderPassEncoderSetPipeline(pass, r.reef[layer])
+	for span in list.ranges[:list.count] {
+		w.RenderPassEncoderDrawIndexed(pass, span.count, 1, span.first, 0, 0)
 	}
-	for &cell in r.world.cells {
-		if !(cell.sun if shadow else cell.view) || (cutaway && !cell.cutaway) {
-			continue
-		}
-		terrain := cell.terrain if shadow else terrain_span(&cell, cutaway)
-		if terrain.count > 0 {
-			w.RenderPassEncoderDrawIndexed(pass, terrain.count, 1, terrain.first, 0, 0)
-		}
-		if !cell.near || (!shadow && cell.cutaway != cutaway) {
-			continue
-		}
-		for span, i in cell.plants {
-			if span.count != 0 {
-				model := r.world.models[i]
-				w.RenderPassEncoderDrawIndexed(pass, model.count, span.count, model.first, 0, span.first)
-			}
+	actors := r.shadow.pipeline if shadow else (r.nearby if cutaway else r.opaque)
+	w.RenderPassEncoderSetPipeline(pass, actors)
+	for span, i in r.visible.plants.spans[layer] {
+		if span.count != 0 {
+			model := r.world.models[i]
+			w.RenderPassEncoderDrawIndexed(pass, model.count, span.count, model.first, 0, span.first)
 		}
 	}
 }

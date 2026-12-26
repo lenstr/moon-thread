@@ -36,7 +36,8 @@ Renderer :: struct {
 	frame:          Frame_Targets,
 	using geometry: Geometry,
 	actors:         Actor_View,
-	mobile:         ^Mobile_View,
+	mobile:         bool,
+	visible:        ^Visible_Scene,
 
 	uniforms:       w.Buffer,
 	vertex_buffer:  w.Buffer,
@@ -139,6 +140,7 @@ release_scene_pipelines :: proc(r: ^Renderer) {
 destroy :: proc(r: ^Renderer) {
 	when ODIN_OS != .JS {
 		wait_idle(r)
+		free(r.visible)
 	}
 	release_scene_pipelines(r)
 	release_bloom(&r.bloom)

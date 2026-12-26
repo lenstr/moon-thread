@@ -114,49 +114,7 @@ Scene_Stats :: struct {
 // and plants. Shadow casters and full-screen passes are counted separately
 // by the GPU timers, not in this geometry total.
 scene_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
-	stats := mobile_stats(r, r.mobile) if r.mobile != nil else desktop_stats(r)
-	for phase in ([2]gpu.Actor_Pass{.Opaque, .Glass}) {
-		list := &r.actors.draws[phase]
-		stats.draws += list.count
-		for span in list.ranges[:list.count] {
-			stats.triangles += int(span.count / 3)
-		}
-	}
-	return stats
-}
-
-desktop_stats :: proc(r: ^gpu.Renderer) -> Scene_Stats {
-	stats: Scene_Stats
-	for &cell in r.world.cells {
-		if !cell.view {
-			continue
-		}
-		if cell.terrain.count > 0 {
-			stats.tiles += 1
-			stats.draws += 1
-			if cell.cutaway && 0 < cell.cutaway_count && cell.cutaway_count < cell.terrain.count {
-				stats.draws += 1
-			}
-			stats.triangles += int(cell.terrain.count / 3)
-		}
-		if cell.near {
-			for span, i in cell.plants {
-				if span.count != 0 {
-					stats.draws += 1
-					stats.triangles += int(r.world.models[i].count / 3) * int(span.count)
-					stats.plants += int(span.count)
-				}
-			}
-		}
-	}
-	if r.fish_instances > 0 {
-		stats.draws += 1
-		stats.triangles += int(r.fish_index_count / 3) * int(r.fish_instances)
-	}
-	return stats
-}
-
-mobile_stats :: proc(r: ^gpu.Renderer, m: ^gpu.Mobile_View) -> Scene_Stats {
+	m := r.visible
 	stats: Scene_Stats
 	stats.tiles = m.tiles
 	for layer in ([2]gpu.Reef_Layer{.Opaque, .Cutaway}) {
@@ -176,6 +134,13 @@ mobile_stats :: proc(r: ^gpu.Renderer, m: ^gpu.Mobile_View) -> Scene_Stats {
 	stats.draws += m.fish.count
 	for span in m.fish.ranges[:m.fish.count] {
 		stats.triangles += int(r.fish_index_count / 3) * int(span.count)
+	}
+	for phase in ([2]gpu.Actor_Pass{.Opaque, .Glass}) {
+		list := &r.actors.draws[phase]
+		stats.draws += list.count
+		for span in list.ranges[:list.count] {
+			stats.triangles += int(span.count / 3)
+		}
 	}
 	return stats
 }

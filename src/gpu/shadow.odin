@@ -13,7 +13,7 @@ Shadow :: struct {
 }
 
 setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
-	size: u32 = 1024 if r.mobile != nil else SHADOW_SIZE
+	size: u32 = 1024 if r.mobile else SHADOW_SIZE
 	texture := make_texture(
 		r, .Depth32Float, {.RenderAttachment, .TextureBinding},
 		"Sun shadow", size, size,
@@ -59,9 +59,7 @@ setup_shadow :: proc(r: ^Renderer, module: w.ShaderModule, enabled: bool) {
 	layout := make_layout(r.device, group)
 	defer w.PipelineLayoutRelease(layout)
 	r.shadow.pipeline = make_scene_pipeline(r, module, layout, .Shadow)
-	if r.mobile != nil {
-		r.reef[.Shadow] = make_scene_pipeline(r, module, layout, .Shadow, reef = true)
-	}
+	r.reef[.Shadow] = make_scene_pipeline(r, module, layout, .Shadow, reef = true)
 }
 
 release_shadow :: proc(shadow: ^Shadow) {

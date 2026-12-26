@@ -256,7 +256,7 @@ fn wildlife_skin(v: Vertex) -> Vertex {
 }
 
 fn instance_id(v: Vertex, index: u32) -> u32 {
-    if (MOBILE && v.data.w > FISH) {
+    if (v.data.w > FISH) {
         return garden.visible[index];
     }
     return index;
@@ -268,7 +268,7 @@ fn plant_rotation(instance: u32) -> mat3x3f {
 }
 
 // A reef batch only contains model zero. A dedicated entry point keeps
-// skinning and sprite calculations out of the largest mobile vertex pass.
+// skinning and sprite calculations out of the largest vertex pass.
 fn reef_position(v: Vertex) -> vec3f {
     var p = v.p;
     if (v.data.x == 4. && v.data.z < 0. && f.bedtime.w > 0.) {

@@ -4,16 +4,19 @@ import "base:runtime"
 import w "deps:wgpu"
 import "gpu"
 
-MOBILE_SHADER :: "const MOBILE = true;\n" +
-                 "@group(0) @binding(6) var depth_tex: texture_depth_2d;\n" + OCEAN_BODY
+MOBILE_SHADER :: "@group(0) @binding(6) var depth_tex: texture_depth_2d;\n" + OCEAN_BODY
 
 // Only one mesh block crosses the WebAssembly boundary at a time. The
 // decompressed vertex and index buffers live on the GPU, not in the heap.
 Web_Assets :: struct {
 	geometry: Web_Geometry,
-	mobile: gpu.Mobile_View,
 	staging, rocks: []byte,
-	decoded: [MESH_BLOCK_BYTES / size_of(u32)]u32,
+	// The last mesh upload finishes before moon_scene sets up visibility.
+	// A replacement device uploads every mesh again before it can draw.
+	using scratch: struct #raw_union {
+		decoded: [MESH_BLOCK_BYTES / size_of(u32)]u32,
+		visible: gpu.Visible_Scene,
+	},
 	received: [2]u64,
 }
 
@@ -181,26 +184,23 @@ moon_scene :: proc "c" (width, height: u32, plants_size: int, mobile: bool) -> b
 		return false
 	}
 	poses := ([^]V4)(raw_data(assets.staging))[:plants_size / size_of(V4)]
-	copy(assets.mobile.plants.poses[:], poses)
+	r.visible = &assets.visible
+	r.visible.index = assets.geometry.reef
+	copy(r.visible.plants.poses[:], poses)
 	w.QueueWriteBuffer(r.queue, r.instances, 0, raw_data(poses), uint(plants_size))
 	return true
 }
 
 select_shader :: proc(r: ^gpu.Renderer, mobile: bool) -> string {
-	if mobile {
-		assets.mobile.index = &assets.geometry.reef
-		r.mobile = &assets.mobile
-		return MOBILE_SHADER
-	}
-	r.mobile = nil
-	return OCEAN_SHADER
+	r.mobile = mobile
+	return MOBILE_SHADER if mobile else OCEAN_SHADER
 }
 
 @(export)
 moon_quality :: proc "c" (mobile: bool, width, height: u32) -> bool {
 	context = runtime.default_context()
 	r := &web.renderer
-	if mobile == (r.mobile != nil) {
+	if mobile == r.mobile {
 		return true
 	}
 

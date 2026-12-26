@@ -133,14 +133,12 @@ reef_batches_preserve_cutaway_and_index_boundaries :: proc(t: ^testing.T) {
 }
 
 @(test)
-mobile_culling_preserves_indices_and_shadow_casters :: proc(t: ^testing.T) {
+culling_preserves_indices_and_shadow_casters :: proc(t: ^testing.T) {
 	r: gpu.Renderer
-	reef := new(gpu.Reef_Index)
-	defer free(reef)
-	m := new(gpu.Mobile_View)
+	m := new(gpu.Visible_Scene)
 	defer free(m)
-	r.mobile = m
-	m.index = reef
+	r.visible = m
+	reef := &m.index
 	cell := &r.world.cells[0]
 	cell.low, cell.high = {-6, -1, 0}, {18, 1, 1}
 	cell.terrain = {0, 12}
@@ -230,4 +228,28 @@ reef_packet_requires_whole_surfaces :: proc(t: ^testing.T) {
 	}
 	packet[0] = 0xFFFF_FFFF
 	testing.expect(t, unpack_reef(target[:], data) == 0)
+}
+
+@(test)
+plant_lanes_match_scalar_bounds_and_fade_distance :: proc(t: ^testing.T) {
+	poses := [?]V4{
+		{0, 0, 0, 1}, {6, 0, 0, .2}, {66.99, 0, 0, 1}, {67, 0, 0, 1},
+		{-1, 0, 0, .4}, {.1, 0, -4, 1}, {0, 2, 0, .1},
+	}
+	for scale in ([?]f32{1, .01}) {
+		camera: Mat4 = 1
+		camera[0, 0] = scale
+		clip := gpu.planes(camera)
+		for first in 0 ..< len(poses) {
+			group := poses[first:min(first + 4, len(poses))]
+			mask := gpu.visible_plants(group, clip, {})
+			for pose, lane in group {
+				p := pose.xyz
+				extent := V3{2.1, 3.1, 2.1} * pose.w
+				near := p.x * p.x + p.y * p.y + p.z * p.z < 67 * 67
+				expected := near && gpu.intersects(p - extent, p + extent, clip)
+				testing.expect(t, (lane in mask) == expected)
+			}
+		}
+	}
 }

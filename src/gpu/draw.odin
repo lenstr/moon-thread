@@ -13,15 +13,9 @@ draw_actors :: proc(r: ^Renderer, pass: w.RenderPassEncoder, phase: Actor_Pass) 
 draw_solids :: proc(r: ^Renderer, pass: w.RenderPassEncoder, shadow := false) {
 	draw_landscape(r, pass, shadow)
 	draw_actors(r, pass, .Shadow if shadow else .Opaque)
-	if r.mobile != nil {
-		fish := &r.mobile.casters if shadow else &r.mobile.fish
-		for span in fish.ranges[:fish.count] {
-			w.RenderPassEncoderDrawIndexed(pass, r.fish_index_count, span.count, r.fish_first_index, 0, span.first)
-		}
-	} else if r.fish_instances > 0 {
-		w.RenderPassEncoderDrawIndexed(
-			pass, r.fish_index_count, r.fish_instances, r.fish_first_index, 0, 0,
-		)
+	fish := &r.visible.casters if shadow else &r.visible.fish
+	for span in fish.ranges[:fish.count] {
+		w.RenderPassEncoderDrawIndexed(pass, r.fish_index_count, span.count, r.fish_first_index, 0, span.first)
 	}
 }
 
@@ -118,8 +112,8 @@ draw :: proc(
 	}
 	w.QueueWriteBuffer(r.queue, r.uniforms, 0, uniforms, uint(size))
 	w.QueueWriteBuffer(r.queue, r.instances, GARDEN_BYTES, &r.wild[0], size_of(Wild_Poses))
-	if r.mobile != nil && r.mobile.plants.count > 0 {
-		plants := &r.mobile.plants
+	if r.visible.plants.count > 0 {
+		plants := &r.visible.plants
 		w.QueueWriteBuffer(
 			r.queue, r.instances, VISIBLE_OFFSET, &plants.visible[0], uint(plants.count) * size_of(u32),
 		)

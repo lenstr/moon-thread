@@ -172,7 +172,7 @@ draw_gpu :: proc(p: ^gpu.Overlay, m: ^Performance, r: ^gpu.Renderer) {
 
 draw_scene_stats :: proc(p: ^gpu.Overlay, r: ^gpu.Renderer) {
 	geometry := scene_stats(r)
-	grid := gpu.ray_grid(r.width, r.height, r.mobile != nil)
+	grid := gpu.ray_grid(r.width, r.height, r.mobile)
 	buf: [96]u8
 	pixels := fmt.bprintf(buf[:], "%d × %d", r.width, r.height)
 	gpu.panel_text(p, PANEL_PAD, 484, 16, PANEL_INK, pixels)

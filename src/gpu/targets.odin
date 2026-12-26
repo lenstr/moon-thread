@@ -90,7 +90,7 @@ ray_grid :: proc(width, height: u32, mobile := false) -> [2]u32 {
 
 make_shaft_target :: proc(r: ^Renderer) {
 	frame := &r.frame
-	grid := ray_grid(r.width, r.height, r.mobile != nil)
+	grid := ray_grid(r.width, r.height, r.mobile)
 	texture := make_texture(
 		r, .RGBA16Float, {.RenderAttachment, .TextureBinding}, "Water light and ray length",
 		grid.x, grid.y,

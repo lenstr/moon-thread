@@ -124,11 +124,15 @@ lane_vector :: proc(values: Vectors, lane: uint) -> V3 {
 	}
 }
 
-steer_batch :: proc(s: ^School, nearby: []i16, fish: []int) {
-	positions: Vectors
+steer_batch :: proc(s: ^School, nearby: []i16, fish: ^[4]int, used: int) {
+	// Unused IDs are zero-initialized. Only the occupied lanes write back.
+	positions, velocity: Vectors
 	ids, schools: Fish_IDs
-	for i, lane in fish {
-		for value, axis in s.position[i] {
+	#unroll for lane in 0 ..< 4 {
+		i := fish[lane]
+		#unroll for axis in 0 ..< 3 {
+			velocity[axis] = intr.simd_replace(velocity[axis], lane, s.velocity[i][axis])
+			value := s.position[i][axis]
 			positions[axis] = intr.simd_replace(positions[axis], uint(lane), value)
 		}
 		ids = intr.simd_replace(ids, uint(lane), u32(i))
@@ -148,23 +152,24 @@ steer_batch :: proc(s: ^School, nearby: []i16, fish: []int) {
 		other := intr.simd_lanes_ne(ids, Fish_IDs(u32(j)))
 		same := intr.simd_lanes_eq(schools, Fish_IDs(u32(j / SCHOOL_SIZE)))
 		weight := intr.simd_select(close & other & same, Lanes(1), Lanes(0))
-		for velocity, axis in s.velocity[j] {
+		for speed, axis in s.velocity[j] {
 			separate[axis] -= delta[axis] * push
 			cohesion[axis] += delta[axis] * weight
-			alignment[axis] += Lanes(velocity) * weight
+			alignment[axis] += Lanes(speed) * weight
 		}
 		count += weight
 	}
-	for i, lane in fish {
-		k := uint(lane)
-		force := lane_vector(separate, k) * .83
-		n := intr.simd_extract(count, k)
-		if n > 0 {
-			center := lane_vector(cohesion, k)
-			velocity := lane_vector(alignment, k)
-			force += .76 * center / n + 1.52 * (velocity / n - s.velocity[i])
-		}
-		s.steering[i] = force
+	// Fish without neighbours have zero cohesion and alignment. Keep the divisor valid
+	// and mask off their velocity term.
+	weight := intr.simd_select(intr.simd_lanes_gt(count, Lanes(0)), Lanes(1), Lanes(0))
+	n := intr.simd_max(count, Lanes(1))
+	for &component, axis in separate {
+		center := Lanes(.76) * cohesion[axis] / n
+		turn := Lanes(1.52) * (alignment[axis] / n - velocity[axis])
+		component = component * Lanes(.83) + (center + turn) * weight
+	}
+	for i, lane in fish[:used] {
+		s.steering[i] = lane_vector(separate, uint(lane))
 	}
 }
 
@@ -217,7 +222,7 @@ steer_school :: proc(s: ^School) {
 				entry = s.next[i]
 				count += 1
 			}
-			steer_batch(s, nearby, fish[:count])
+			steer_batch(s, nearby, &fish, count)
 		}
 	}
 }

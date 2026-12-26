@@ -187,10 +187,8 @@ setup_pipelines :: proc(r: ^Renderer, shader: string, textures: [3]w.TextureView
 	if intrinsics.atomic_load(&r.failed) {
 		return false
 	}
-	if r.mobile != nil {
-		r.reef[.Opaque] = make_scene_pipeline(r, module, scene_layout, .Opaque, reef = true)
-		r.reef[.Cutaway] = make_scene_pipeline(r, module, scene_layout, .Nearby, reef = true)
-	}
+	r.reef[.Opaque] = make_scene_pipeline(r, module, scene_layout, .Opaque, reef = true)
+	r.reef[.Cutaway] = make_scene_pipeline(r, module, scene_layout, .Nearby, reef = true)
 	r.nearby = make_scene_pipeline(r, module, scene_layout, .Nearby)
 	r.translucent = make_scene_pipeline(r, module, scene_layout, .Translucent)
 	setup_shadow(r, module, strings.contains(shader, "fn vs_shadow"))

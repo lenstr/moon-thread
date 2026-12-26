@@ -357,8 +357,9 @@ load_world :: proc(r: ^gpu.Renderer) -> bool {
 	   r.fish_index_count > scene.indices - r.indices {
 		return false
 	}
-	plants := make([]V4, scene.plants)
-	defer delete(plants)
+	r.visible = new(gpu.Visible_Scene)
+	r.visible.index = scene.layout.reef
+	plants := r.visible.plants.poses[:scene.plants]
 	if !gpu.read_exact("build/scene/plants", mem.slice_to_bytes(plants)) {
 		return false
 	}

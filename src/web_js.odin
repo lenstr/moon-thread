@@ -141,7 +141,7 @@ moon_state :: proc "c" () -> cstring {
 		dash = g.dash, sonar = g.sonar,
 		zoom = g.radius, yaw = g.yaw, pitch = g.pitch,
 		width = r.width, height = r.height, samples = r.samples,
-		mobile = r.mobile != nil, submitted = r.submitted,
+		mobile = r.mobile, submitted = r.submitted,
 		frame_arena_peak = web.scratch.arena.peak_used,
 		gpu_samples = m.gpu_samples, gpu_ms = m.timings, frames = m.summary,
 		intervals = m.count, period_ms = f64(m.period) * 1.0e-6,

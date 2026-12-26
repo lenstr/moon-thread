@@ -1,6 +1,8 @@
 package gpu
 
-// The web baker splits the existing index ranges without duplicating any
+import intr "base:intrinsics"
+
+// The scene baker splits the existing index ranges without duplicating any
 // vertices. The two sides of a cutaway boundary must never share a batch.
 BATCH_TRIANGLES :: 1024
 // Match the triangle budget in tools/reef.py. A cell can also end
@@ -62,8 +64,8 @@ Run_List :: struct($capacity: int) {
 
 Reef_Layer :: enum {Opaque, Cutaway, Shadow}
 
-Mobile_View :: struct {
-	index: ^Reef_Index,
+Visible_Scene :: struct {
+	index: Reef_Index,
 	plants: Plant_View,
 	reef: [Reef_Layer]Run_List(MAX_BATCHES),
 	fish, casters: Run_List(MAX_FISH),
@@ -84,9 +86,9 @@ push_run :: proc(list: ^Run_List($N), span: Range) {
 	list.count += 1
 }
 
-prepare_mobile :: proc(
-	m: ^Mobile_View, world: ^Landscape, view, sun: [6]Vec4, eye: Vec3,
-	school: []Vec4,
+prepare_visibility :: proc(
+	m: ^Visible_Scene, world: ^Landscape, view, sun: [6]Vec4, eye: Vec3,
+	school: []Vec4, mobile: bool,
 ) {
 	prepare_plants(&m.plants, world, view, sun, eye)
 	m.tiles = 0
@@ -97,7 +99,7 @@ prepare_mobile :: proc(
 		if !cell.view && !cell.sun {
 			continue
 		}
-		cut := cell.terrain.first + cell.terrain.count - cell.cutaway_count
+		cut := terrain_span(&cell, true).first
 		parts := m.index.cells[i]
 		visible := false
 		for &batch in m.index.batches[parts.first:parts.first + parts.count] {
@@ -110,7 +112,7 @@ prepare_mobile :: proc(
 			dx := max(0, batch.low.x - eye.x, eye.x - batch.high.x)
 			dz := max(0, batch.low.z - eye.z, eye.z - batch.high.z)
 			// Ocean fog has fully converged to the background by 219 m.
-			if dx * dx + dz * dz > 220 * 220 {
+			if mobile && dx * dx + dz * dz > 220 * 220 {
 				continue
 			}
 			layer := Reef_Layer.Cutaway if cell.cutaway && batch.span.first >= cut else Reef_Layer.Opaque
@@ -146,6 +148,41 @@ Plant_View :: struct {
 	count: u32,
 }
 
+Plant_Lanes :: #simd[4]f32
+
+// One lane per instance, preserving the scalar plane test and draw order.
+// Repeat the last pose in short groups and consume only the live lanes.
+visible_plants :: proc(group: []Vec4, clip: [6]Vec4, eye: Vec3) -> bit_set[0 ..< 4] {
+	last := len(group) - 1
+	a, b := group[0], group[min(1, last)]
+	c, d := group[min(2, last)], group[last]
+	x := Plant_Lanes{a.x, b.x, c.x, d.x}
+	y := Plant_Lanes{a.y, b.y, c.y, d.y}
+	z := Plant_Lanes{a.z, b.z, c.z, d.z}
+	scale := Plant_Lanes{a.w, b.w, c.w, d.w}
+
+	dx := x - Plant_Lanes(eye.x)
+	dy := y - Plant_Lanes(eye.y)
+	dz := z - Plant_Lanes(eye.z)
+	distance := dx * dx + dy * dy + dz * dz
+	// At 67 m the shader has already shrunk the plant to zero.
+	inside := intr.simd_lanes_lt(distance, Plant_Lanes(67 * 67))
+	if intr.simd_reduce_or(inside) == 0 {
+		return {}
+	}
+	width, height := Plant_Lanes(2.1) * scale, Plant_Lanes(3.1) * scale
+	padding := Plant_Lanes(.42)
+	for plane in clip {
+		px := x + width + padding if plane.x >= 0 else x - width - padding
+		py := y + height + padding if plane.y >= 0 else y - height - padding
+		pz := z + width + padding if plane.z >= 0 else z - width - padding
+		side := Plant_Lanes(plane.w) + Plant_Lanes(plane.x) * px +
+		        Plant_Lanes(plane.y) * py + Plant_Lanes(plane.z) * pz
+		inside &= intr.simd_lanes_ge(side, Plant_Lanes(0))
+	}
+	return intr.simd_extract_lsbs(inside)
+}
+
 prepare_plants :: proc(
 	plants: ^Plant_View, world: ^Landscape, view, sun: [6]Vec4, eye: Vec3,
 ) {
@@ -153,27 +190,31 @@ prepare_plants :: proc(
 	for &models, layer in plants.spans {
 		shadow := layer == .Shadow
 		clip := sun if shadow else view
+		active: [CELL_COUNT]int
+		count := 0
+		for &cell, i in world.cells {
+			if !cell.near || !(cell.sun if shadow else cell.view) {
+				continue
+			}
+			if !shadow && cell.cutaway != (layer == .Cutaway) {
+				continue
+			}
+			active[count] = i
+			count += 1
+		}
 		for &span, species in models {
 			span.first = plants.count
-			for &cell in world.cells {
-				if !cell.near || !(cell.sun if shadow else cell.view) {
-					continue
-				}
-				if !shadow && cell.cutaway != (layer == .Cutaway) {
-					continue
-				}
-				group := cell.plants[species]
-				for i in group.first ..< group.first + group.count {
-					pose := plants.poses[i]
-					d := pose.xyz - eye
-					// At 67 m the shader has already shrunk the plant to zero.
-					if d.x * d.x + d.y * d.y + d.z * d.z >= 67 * 67 {
-						continue
-					}
-					extent := Vec3{2.1, 3.1, 2.1} * pose.w
-					if intersects(pose.xyz - extent, pose.xyz + extent, clip) {
-						plants.visible[plants.count] = i
-						plants.count += 1
+			for i in active[:count] {
+				group := world.cells[i].plants[species]
+				end := group.first + group.count
+				for at := group.first; at < end; at += 4 {
+					poses := plants.poses[at:min(at + 4, end)]
+					inside := visible_plants(poses, clip, eye)
+					for lane in 0 ..< len(poses) {
+						if lane in inside {
+							plants.visible[plants.count] = at + u32(lane)
+							plants.count += 1
+						}
 					}
 				}
 			}
