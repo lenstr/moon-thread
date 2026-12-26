@@ -136,7 +136,6 @@ init :: proc(
 	window: ^sdl.Window,
 	width, height: u32,
 	shader: string,
-	textures: [3]cstring,
 ) -> (ok: bool) {
 	r^ = {backend = {window = window}, bloom_enabled = true, shadow_enabled = true}
 	defer if !ok {
@@ -146,9 +145,9 @@ init :: proc(
 		return false
 	}
 	views: [3]w.TextureView
-	for path, i in textures {
-		views[i] = load_material(r, path)
-		if views[i] == nil {
+	for &view, i in views {
+		view = load_material(r, fmt.tprintf("build/scene/material-%d", i))
+		if view == nil {
 			release_materials(views)
 			return false
 		}
@@ -157,19 +156,51 @@ init :: proc(
 	return setup_scene(r, width, height, shader, views)
 }
 
-upload :: proc(r: ^Renderer, vertices: []Vertex, indices: []u32, plants: []Vec4) {
-	assert(len(vertices) > 0 && len(indices) > 0)
-	assert(r.opaque_count <= r.indices && r.indices <= u32(len(indices)))
-	release_mesh(r)
-	r.vertex_bytes = u64(len(vertices) * size_of(Vertex))
-	r.index_bytes = u64(len(indices) * size_of(u32))
-	r.vertex_buffer = w.DeviceCreateBufferWithDataSlice(
-		r.device, &{label = "Scene vertices", usage = {.Vertex}}, vertices,
-	)
-	r.index_buffer = w.DeviceCreateBufferWithDataSlice(
-		r.device, &{label = "Scene indices", usage = {.Index}}, indices,
-	)
+read_exact :: proc(path: string, dst: []byte) -> bool {
+	file, err := os.open(path)
+	if err != nil {
+		fmt.eprintln("Could not open", path, err)
+		return false
+	}
+	defer os.close(file)
+	size, size_err := os.file_size(file)
+	if size_err != nil || size != i64(len(dst)) {
+		fmt.eprintln("Wrong file size", path, size, len(dst))
+		return false
+	}
+	n, read_err := os.read_full(file, dst)
+	return read_err == nil && n == len(dst)
+}
+
+// Read straight into WebGPU's initial mapping. Only the GPU buffer survives
+// the read, even for the full-resolution desktop mesh.
+load_buffer :: proc(r: ^Renderer, path: string, usage: w.BufferUsageFlags, size: u64) -> w.Buffer {
+	buffer := w.DeviceCreateBuffer(r.device, &{
+		label = path, usage = usage, size = size, mappedAtCreation = true,
+	})
+	if buffer == nil {
+		return nil
+	}
+	mapping := w.BufferGetMappedRange(buffer, 0, uint(size))
+	ok := raw_data(mapping) != nil && read_exact(path, mapping)
+	w.BufferUnmap(buffer)
+	if !ok {
+		w.BufferRelease(buffer)
+		return nil
+	}
+	return buffer
+}
+
+load_buffers :: proc(r: ^Renderer, vertices, indices: u32, plants: []Vec4) -> bool {
+	r.vertex_bytes = u64(vertices) * size_of(Vertex)
+	r.index_bytes = u64(indices) * size_of(u32)
+	r.vertex_buffer = load_buffer(r, "build/scene/vertices", {.Vertex}, r.vertex_bytes)
+	r.index_buffer = load_buffer(r, "build/scene/indices", {.Index}, r.index_bytes)
+	if r.vertex_buffer == nil || r.index_buffer == nil {
+		return false
+	}
 	w.QueueWriteBuffer(r.queue, r.instances, 0, raw_data(plants), uint(len(plants) * size_of(Vec4)))
+	return true
 }
 
 wait_idle :: proc(r: ^Renderer) {

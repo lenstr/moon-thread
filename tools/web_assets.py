@@ -19,7 +19,7 @@ from typing import NotRequired, TypedDict
 from incremental import Build, locked_build
 from prepare import install
 from web_audio import encode, prepare_encoder
-from web_bake import MATERIALS, RAW, SCENE
+from web_bake import MATERIALS, NATIVE, RAW, SCENE
 from web_images import Region, pack_image
 
 WEB = Path("build/web-shared")
@@ -110,7 +110,7 @@ def package_all(build: Build) -> None:
     # Preserve the existing manifest order, including the narrator indices.
     sources = [RAW / part["name"] for part in parts]
     sources.extend(RAW / name for name in SCENE)
-    sources.extend(RAW / f"material-{i}" for i in range(len(MATERIALS)))
+    sources.extend(NATIVE / f"material-{i}" for i in range(len(MATERIALS)))
     sources.append(Path("assets/interface.atlas"))
     audio = Path("assets/audio")
     clips = json.loads((audio / "production.json").read_text())

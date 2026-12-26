@@ -1,4 +1,4 @@
-"""Compile the native scene baker separately from the browser game."""
+"""Bake full-precision native buffers and compact web assets with the same Odin tool."""
 
 import json
 import sys
@@ -10,6 +10,7 @@ from incremental import Build
 from odin_build import compile_odin, native_command
 from prepare import install
 
+NATIVE = Path("build/scene")
 RAW = Path("build/web-raw")
 BAKER = Path("build/bake-web")
 
@@ -75,31 +76,48 @@ def compile_baker(build: Build) -> None:
     compile_odin(build, command, BAKER, inputs)
 
 
-def bake(build: Build) -> None:
+def bake(build: Build, *, native: bool = False) -> None:
+    NATIVE.mkdir(parents=True, exist_ok=True)
+    directory = NATIVE if native else RAW
+    name = "native" if native else "geometry"
+
+    def outputs(root: Path) -> list[Path]:
+        if native:
+            return [root / part for part in (*SCENE, "vertices")]
+        return geometry_files(root)
+
     def geometry() -> None:
         # The baker writes relative to its working directory. Publish only
         # complete, validated buffers and retain unchanged files byte-for-byte.
-        with TemporaryDirectory(dir="build") as directory:
-            work = Path(directory)
+        with TemporaryDirectory(dir="build") as temporary:
+            work = Path(temporary)
             (work / "assets").symlink_to(Path("assets").resolve())
-            output = work / RAW
+            output = work / directory
             output.mkdir(parents=True)
-            (work / "build/reef").symlink_to(Path("build/reef").resolve())
-            build.run([str(BAKER.resolve()), "geometry"], cwd=work)
-            for path in geometry_files(output):
-                install(RAW / path.name, path.read_bytes())
+            if not native:
+                (work / "build/reef").symlink_to(Path("build/reef").resolve())
+            build.run([str(BAKER.resolve()), name], cwd=work)
+            for path in outputs(output):
+                target = directory / path.name
+                if native:
+                    path.replace(target)
+                else:
+                    install(target, path.read_bytes())
 
+    inputs = [BAKER, *meshes()]
+    if not native:
+        inputs.extend(reef_files())
     build.step(
-        "geometry",
-        [BAKER, *meshes(), *reef_files()],
-        lambda: geometry_files(RAW),
+        name,
+        inputs,
+        lambda: outputs(directory),
         geometry,
     )
-    for index, name in enumerate(MATERIALS):
-        target = RAW / f"material-{index}"
+    for index, material in enumerate(MATERIALS):
+        target = NATIVE / f"material-{index}"
         build.step(
             target.name,
-            [BAKER, Path(f"assets/textures/{name}.png")],
+            [BAKER, Path(f"assets/textures/{material}.png")],
             [target],
             lambda target=target: build.run([str(BAKER), target.name]),
         )

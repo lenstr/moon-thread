@@ -550,7 +550,7 @@ run :: proc(opt: Options) -> bool {
 		sdl.DestroyWindow(window)
 	}
 	renderer: gpu.Renderer
-	if !gpu.init(&renderer, window, opt.width, opt.height, OCEAN_SHADER, MATERIAL_PATHS) {
+	if !gpu.init(&renderer, window, opt.width, opt.height, OCEAN_SHADER) {
 		return false
 	}
 	defer gpu.destroy(&renderer)
@@ -559,9 +559,10 @@ run :: proc(opt: Options) -> bool {
 		return false
 	}
 	if !load_world(&renderer) {
-		fmt.eprintln("Invalid or missing scene. Run mise run assets.")
+		fmt.eprintln("Invalid or missing scene. Run mise run build.")
 		return false
 	}
+	defer unload_world()
 	scratch: Scratch
 	mem.arena_init(&scratch.arena, scratch.bytes[:])
 	if opt.record > 0 {

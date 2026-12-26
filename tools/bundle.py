@@ -79,20 +79,17 @@ def build_app(binary: Path, scratch: Path) -> Path:
     resources = contents / "Resources"
     assets = ROOT / "assets"
     patterns = (
-        "*.mesh",
         "interface.atlas",
         "audio/*.wav",
         "audio/voices/*.wav",
-        "textures/*.png",
         "fonts/OFL.txt",
     )
     for pattern in patterns:
         for asset in assets.glob(pattern):
-            if asset.name == "hud.mesh":
-                continue
             target = resources / "assets" / asset.relative_to(assets)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(asset, target)
+    shutil.copytree(BUILD / "scene", resources / "build/scene")
     shutil.copyfile(ROOT / ".deps/sdl3/LICENSE.txt", resources / "SDL3-LICENSE.txt")
 
     info = {

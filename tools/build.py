@@ -35,13 +35,14 @@ def main() -> None:
     if profile and platform.system() != "Darwin":
         parser.error("The Metal profiling suite requires macOS.")
     action = "test" if gpu_test or profile else args.command
-    if args.command == "bake-web":
+    if args.command in ("bake-web", "build", "dev-build", "profile"):
         from web_bake import bake, compile_baker
 
         with locked_build() as build:
             compile_baker(build)
-            bake(build)
-        return
+            bake(build, native=args.command != "bake-web")
+        if args.command == "bake-web":
+            return
     if args.command == "dev-build":
         action = "build"
     package = "src/gpu" if gpu_test else "src"

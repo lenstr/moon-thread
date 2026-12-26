@@ -5,6 +5,7 @@ package gpu
 import "core:c"
 import "core:fmt"
 import "core:mem"
+import "core:os"
 import stbi "vendor:stb/image"
 import w "deps:wgpu"
 
@@ -40,8 +41,12 @@ bake_material :: proc(path: cstring) -> []byte {
 	return output
 }
 
-load_material :: proc(r: ^Renderer, path: cstring) -> w.TextureView {
-	data := bake_material(path)
+load_material :: proc(r: ^Renderer, path: string) -> w.TextureView {
+	data, err := os.read_entire_file(path, context.allocator)
+	if err != nil {
+		fmt.eprintln("Could not load", path, err)
+		return nil
+	}
 	defer delete(data)
 	if len(data) < 8 {
 		return nil

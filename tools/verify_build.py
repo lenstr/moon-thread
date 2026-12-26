@@ -43,6 +43,7 @@ def digest(path: Path) -> str:
 def snapshot(root: Path) -> dict[str, str]:
     files = list((root / "assets").glob("*.mesh"))
     files.append(root / "assets/interface.atlas")
+    files.extend((root / "build/scene").glob("material-*"))
     for folder in ("reef", "web-raw", "web"):
         files.extend(
             path for path in (root / "build" / folder).rglob("*") if path.is_file()
@@ -80,7 +81,15 @@ def check_edits(root: Path) -> None:
     os.utime(fish, ns=(modified, modified))
     assert set(run(root, "web-build")) == {"fish", "geometry", "pack/grove"}
     assert not (site / obsolete.name).exists()
+    scene = root / "build/scene"
+    previous = digest(scene / "vertices")
+    assert run(root, "dev-build") == ["native"]
+    assert digest(scene / "vertices") != previous
     assert not run(root, "dev-build")
+    expected = digest(scene / "indices")
+    (scene / "indices").write_bytes(b"partial")
+    assert run(root, "dev-build") == ["native"]
+    assert digest(scene / "indices") == expected
 
 
 def check_recovery(root: Path) -> None:

@@ -114,19 +114,15 @@ measure_route :: proc(r: ^gpu.Renderer, route: Profile_Route, fps: int) -> bool 
 }
 
 run_profiles :: proc(t: ^testing.T) {
-	paths := [3]cstring{
-		"assets/textures/knit.png",
-		"assets/textures/basalt.png",
-		"assets/textures/sand.png",
-	}
 	r: gpu.Renderer
-	if !testing.expect(t, gpu.init(&r, nil, 3840, 2160, OCEAN_SHADER, paths)) {
+	if !testing.expect(t, gpu.init(&r, nil, 3840, 2160, OCEAN_SHADER)) {
 		return
 	}
 	defer gpu.destroy(&r)
 	if !testing.expect(t, gpu.setup_overlay(&r) && load_world(&r)) {
 		return
 	}
+	defer unload_world()
 	routes := [?]Profile_Route{
 		{"lagoon", {}, 490},
 		{"trench", {deep = true}, 3000},

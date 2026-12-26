@@ -16,8 +16,8 @@ MATERIAL_PATHS := [3]cstring{
 	"assets/textures/sand.png",
 }
 
-write_asset :: proc(name: string, bytes: []byte) -> bool {
-	path := fmt.tprintf("build/web-raw/%s", name)
+write_asset :: proc(name: string, bytes: []byte, directory := "build/web-raw") -> bool {
+	path := fmt.tprintf("%s/%s", directory, name)
 	if err := os.write_entire_file(path, bytes); err != nil {
 		fmt.eprintln("Could not write", path, err)
 		return false
@@ -177,7 +177,7 @@ index_scene_actors :: proc(index: ^gpu.Actor_Index, b: ^Builder, scene: ^gpu.Geo
 
 // Run only in the build tool. The browser uploads these buffers directly,
 // without holding every source mesh or voxelizing the rocks on the main thread.
-bake_geometry :: proc() -> bool {
+bake_geometry :: proc(native := false) -> bool {
 	#assert(ODIN_ENDIAN == .Little)
 	layout: Web_Geometry
 	builder: Builder
@@ -196,7 +196,22 @@ bake_geometry :: proc() -> bool {
 	// pages it actually references are needed here, including page zero.
 	start :: int(offset_of(Terrain, pages))
 	used := int(offset_of(Terrain, bits)) + (terrain.used + 1) * size_of(terrain.bits[0])
-	if !write_asset("terrain", mem.ptr_to_bytes(&terrain)[start:used]) ||
+	if native {
+		// Save the full-precision mesh before web quantization rewrites it.
+		scene := Native_Scene{
+			layout = layout,
+			vertices = u32(len(builder.verts)),
+			indices = u32(len(builder.solid)),
+			plants = u32(len(builder.plants)),
+			rock_pages = u32(terrain.used + 1),
+		}
+		return write_asset("geometry", mem.ptr_to_bytes(&scene), "build/scene") &&
+		       write_asset("terrain", mem.ptr_to_bytes(&baked)[:used], "build/scene") &&
+		       write_asset("vertices", mem.slice_to_bytes(builder.verts[:]), "build/scene") &&
+		       write_asset("indices", mem.slice_to_bytes(builder.solid[:]), "build/scene") &&
+		       write_asset("plants", mem.slice_to_bytes(builder.plants), "build/scene")
+	}
+	if !write_asset("terrain", mem.ptr_to_bytes(&baked)[start:used]) ||
 	   !write_asset("geometry", mem.ptr_to_bytes(&layout)) ||
 	   !write_vertices(builder.verts[:]) ||
 	   !write_mesh("indices", builder.solid[:]) ||
@@ -208,6 +223,9 @@ bake_geometry :: proc() -> bool {
 
 bake_web :: proc() -> bool {
 	all := len(os.args) == 1
+	if !all && os.args[1] == "native" {
+		return bake_geometry(native = true)
+	}
 	if !all && os.args[1] == "geometry" {
 		return bake_geometry()
 	}
@@ -221,7 +239,7 @@ bake_web :: proc() -> bool {
 		}
 		data := gpu.bake_material(path)
 		defer delete(data)
-		if len(data) == 0 || !write_asset(name, data) {
+		if len(data) == 0 || !write_asset(name, data, "build/scene") {
 			return false
 		}
 		if !all {

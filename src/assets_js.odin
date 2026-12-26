@@ -12,7 +12,7 @@ MOBILE_SHADER :: "const MOBILE = true;\n" +
 Web_Assets :: struct {
 	geometry: Web_Geometry,
 	mobile: gpu.Mobile_View,
-	staging: []byte,
+	staging, rocks: []byte,
 	decoded: [MESH_BLOCK_BYTES / size_of(u32)]u32,
 	received: [2]u64,
 }
@@ -54,13 +54,21 @@ moon_device :: proc "c" (
 
 @(export)
 moon_terrain :: proc "c" (size: int) -> rawptr {
-	page_bytes :: size_of(terrain.bits[0])
-	used := size - int(offset_of(Terrain, bits) - offset_of(Terrain, pages))
-	if used <= page_bytes || used > size_of(terrain.bits) || used % page_bytes != 0 {
+	context = runtime.default_context()
+	// Keep the same alignment as the native layout without reserving sand
+	// twice. This allocation belongs to the game, across GPU device resets.
+	start :: int(offset_of(Terrain, pages))
+	padding :: start % align_of(Rock_Page)
+	if size <= 0 || size > size_of(Terrain) - start {
 		return nil
 	}
-	terrain.used = used / page_bytes - 1
-	return &terrain.pages
+	if len(assets.rocks) == 0 {
+		assets.rocks = runtime.make_aligned([]byte, size + padding, align_of(Rock_Page))
+	}
+	if len(assets.rocks) != size + padding || !bind_terrain(assets.rocks[padding:]) {
+		return nil
+	}
+	return terrain.pages
 }
 
 @(export)

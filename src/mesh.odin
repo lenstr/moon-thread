@@ -4,6 +4,8 @@ package main
 
 import "core:fmt"
 import "core:math"
+import "core:mem"
+import vmem "core:mem/virtual"
 import la "core:math/linalg"
 import "core:os"
 import "gpu"
@@ -52,7 +54,7 @@ read_mesh :: proc(bytes: ^[]byte) -> (mesh: Mesh, ok: bool) {
 	return mesh, true
 }
 
-// Only used while baking the static GPU buffers on scene load.
+// Only used while baking the static GPU buffers at build time.
 Builder :: struct {
 	verts: [dynamic]gpu.Vertex,
 	solid, glass: [dynamic]u32,
@@ -325,15 +327,55 @@ build_geometry :: proc(b: ^Builder, layout: ^gpu.Geometry) -> bool {
 	return true
 }
 
+// Fixed-width sizes are recorded by the same baker that writes the buffers.
+// No pointers, handles or platform-sized fields cross the file boundary.
+Native_Scene :: struct {
+	layout: Web_Geometry,
+	vertices, indices, plants, rock_pages: u32,
+}
+
+terrain_mapping: []byte
+
+unload_world :: proc() {
+	terrain = {sand = &baked.sand, pages = &baked.pages, bits = baked.bits[:]}
+	vmem.unmap_file(terrain_mapping)
+	terrain_mapping = nil
+}
+
 load_world :: proc(r: ^gpu.Renderer) -> bool {
-	builder: Builder
-	defer release_builder(&builder)
-	if !build_geometry(&builder, &r.geometry) {
+	scene: Native_Scene
+	if !gpu.read_exact("build/scene/geometry", mem.ptr_to_bytes(&scene)) {
 		return false
 	}
-	if !index_scene_actors(&r.actors.index, &builder, &r.geometry) {
+	r.geometry = scene.layout.base
+	r.actors.index = scene.layout.actors
+	if scene.vertices == 0 || scene.indices % 3 != 0 || scene.indices < r.indices ||
+	   scene.plants == 0 || scene.plants > gpu.PLANT_COUNT ||
+	   scene.rock_pages <= 1 || scene.rock_pages > len(Rock_Masks) ||
+	   r.indices <= r.opaque_count || r.world.terrain_count > r.opaque_count ||
+	   r.fish_instances != FISH || r.fish_first_index != r.indices ||
+	   r.fish_index_count > scene.indices - r.indices {
 		return false
 	}
-	gpu.upload(r, builder.verts[:], builder.solid[:], builder.plants)
+	plants := make([]V4, scene.plants)
+	defer delete(plants)
+	if !gpu.read_exact("build/scene/plants", mem.slice_to_bytes(plants)) {
+		return false
+	}
+	if !gpu.load_buffers(r, scene.vertices, scene.indices, plants) {
+		return false
+	}
+	// A mapped field faults in only the collision pages visited on this route.
+	data, err := vmem.map_file("build/scene/terrain", {.Read})
+	if err != .None {
+		return false
+	}
+	end := int(offset_of(Terrain, bits)) + int(scene.rock_pages) * size_of(Rock_Page)
+	if len(data) != end || !bind_terrain(data[offset_of(Terrain, pages):]) {
+		vmem.unmap_file(data)
+		return false
+	}
+	terrain_mapping = data
+	terrain.sand = (^Sand)(raw_data(data))
 	return true
 }

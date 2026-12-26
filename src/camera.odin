@@ -14,13 +14,49 @@ GRID_ORIGIN :: V3{SEA_CENTER.x - ROCK_HALF, -92, SEA_CENTER.y - ROCK_HALF}
 GRID_SCALE :: f32(4)
 #assert(SEA_RADIUS + 17 <= ROCK_HALF)
 #assert(SEA_RADIUS < 200)
+
+Sand :: [401][401]f32
+Page_Index :: [ROCK_PAGES][32][ROCK_PAGES]u16
+Rock_Page :: [64]u64
+Rock_Masks :: [65536]Rock_Page
+
+// The baker can address 65,536 pages. The files end immediately after the
+// last occupied page. Web packets omit sand but retain the alignment padding.
 Terrain :: struct {
-	sand:  [401][401]f32,
-	pages: [ROCK_PAGES][32][ROCK_PAGES]u16,
-	bits:  [65536][64]u64,
+	sand:  Sand,
+	pages: Page_Index,
+	bits:  Rock_Masks,
+}
+
+Terrain_View :: struct {
+	sand:  ^Sand,
+	pages: ^Page_Index,
+	bits:  []Rock_Page,
 	used:  int,
 }
-terrain: Terrain
+
+when ODIN_OS == .JS {
+	sand_heights: Sand
+	terrain := Terrain_View{sand = &sand_heights}
+} else {
+	// Writable storage for the baker and the CPU tests.
+	baked: Terrain
+	terrain := Terrain_View{sand = &baked.sand, pages = &baked.pages, bits = baked.bits[:]}
+}
+
+bind_terrain :: proc(data: []byte) -> bool {
+	start :: int(offset_of(Terrain, pages))
+	masks :: int(offset_of(Terrain, bits)) - start
+	size := len(data) - masks
+	if size <= size_of(Rock_Page) || size > size_of(Rock_Masks) || size % size_of(Rock_Page) != 0 {
+		return false
+	}
+	count := size / size_of(Rock_Page)
+	terrain.pages = (^Page_Index)(raw_data(data))
+	terrain.bits = ([^]Rock_Page)(&data[masks])[:count]
+	terrain.used = count - 1
+	return true
+}
 
 floor_y :: proc(p: V3) -> f32 {
 	u := clamp(p.x + 200, 0, 399.999)
