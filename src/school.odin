@@ -1,5 +1,6 @@
 package main
 
+import intr "base:intrinsics"
 import "core:math"
 import la "core:math/linalg"
 
@@ -109,55 +110,116 @@ school_cell :: proc(p: V3) -> int {
 	return x + GRID_X * (y + GRID_Y * z)
 }
 
-rebuild_grid :: proc(s: ^School) {
-	s.start = {}
-	for p, i in s.position {
-		cell := school_cell(p)
-		s.next[i] = s.start[cell]
-		s.start[cell] = i16(i + 1)
+// Neighbours are visited in grid order for every fish. Vector lanes are
+// independent swimmers, so no horizontal reduction changes the rounding.
+Lanes :: #simd[4]f32
+Fish_IDs :: #simd[4]u32
+Vectors :: [3]Lanes
+
+lane_vector :: proc(values: Vectors, lane: uint) -> V3 {
+	return {
+		intr.simd_extract(values.x, lane),
+		intr.simd_extract(values.y, lane),
+		intr.simd_extract(values.z, lane),
 	}
 }
 
-neighbour_force :: proc(s: ^School, i: int) -> V3 {
-	p := s.position[i]
-	cell := school_cell(p)
+steer_batch :: proc(s: ^School, nearby: []i16, fish: []int) {
+	positions: Vectors
+	ids, schools: Fish_IDs
+	for i, lane in fish {
+		for value, axis in s.position[i] {
+			positions[axis] = intr.simd_replace(positions[axis], uint(lane), value)
+		}
+		ids = intr.simd_replace(ids, uint(lane), u32(i))
+		schools = intr.simd_replace(schools, uint(lane), u32(i / SCHOOL_SIZE))
+	}
+
+	separate, cohesion, alignment: Vectors
+	count: Lanes
+	for entry in nearby {
+		j := int(entry)
+		p := s.position[j]
+		delta := Vectors{Lanes(p.x), Lanes(p.y), Lanes(p.z)} - positions
+		d2 := delta.x * delta.x + delta.y * delta.y + delta.z * delta.z
+		// Self contributes zero displacement, but must be excluded from the mean.
+		push := intr.simd_max(Lanes(.33) - d2, Lanes(0)) / intr.simd_max(d2, Lanes(.012))
+		close := intr.simd_lanes_lt(d2, Lanes(CELL_SIZE * CELL_SIZE))
+		other := intr.simd_lanes_ne(ids, Fish_IDs(u32(j)))
+		same := intr.simd_lanes_eq(schools, Fish_IDs(u32(j / SCHOOL_SIZE)))
+		weight := intr.simd_select(close & other & same, Lanes(1), Lanes(0))
+		for velocity, axis in s.velocity[j] {
+			separate[axis] -= delta[axis] * push
+			cohesion[axis] += delta[axis] * weight
+			alignment[axis] += Lanes(velocity) * weight
+		}
+		count += weight
+	}
+	for i, lane in fish {
+		k := uint(lane)
+		force := lane_vector(separate, k) * .83
+		n := intr.simd_extract(count, k)
+		if n > 0 {
+			center := lane_vector(cohesion, k)
+			velocity := lane_vector(alignment, k)
+			force += .76 * center / n + 1.52 * (velocity / n - s.velocity[i])
+		}
+		s.steering[i] = force
+	}
+}
+
+collect_neighbours :: proc(s: ^School, cell: int, nearby: ^[FISH]i16) -> []i16 {
 	cell_x := cell % GRID_X
 	cell_y := cell / GRID_X % GRID_Y
 	cell_z := cell / (GRID_X * GRID_Y)
-	separate, cohesion, alignment: V3
-	count: f32
+	count := 0
 	for z in -1 ..= 1 {
+		plane := (cell_z + z) & (GRID_Z - 1)
 		for y in -1 ..= 1 {
-			plane := (cell_z + z) & (GRID_Z - 1)
 			row := ((cell_y + y) & (GRID_Y - 1)) + GRID_Y * plane
 			for x in -1 ..= 1 {
 				column := (cell_x + x) & (GRID_X - 1)
 				entry := s.start[column + GRID_X * row]
 				for entry != 0 {
-					j := int(entry) - 1
-					entry = s.next[j]
-					if j == i {
-						continue
-					}
-					q := s.position[j] - p
-					d2 := la.dot(q, q)
-					if d2 < .33 {
-						separate -= q * ((.33 - d2) / max(.012, d2))
-					}
-					if d2 < CELL_SIZE * CELL_SIZE && i / SCHOOL_SIZE == j / SCHOOL_SIZE {
-						cohesion += q
-						alignment += s.velocity[j]
-						count += 1
-					}
+					nearby[count] = entry - 1
+					count += 1
+					entry = s.next[entry - 1]
 				}
 			}
 		}
 	}
-	force := separate * .83
-	if count > 0 {
-		force += .76 * cohesion / count + 1.52 * (alignment / count - s.velocity[i])
+	return nearby[:count]
+}
+
+steer_school :: proc(s: ^School) {
+	s.start = {}
+	occupied: [FISH]int
+	used := 0
+	for p, i in s.position {
+		cell := school_cell(p)
+		if s.start[cell] == 0 {
+			occupied[used] = cell
+			used += 1
+		}
+		s.next[i] = s.start[cell]
+		s.start[cell] = i16(i + 1)
 	}
-	return force
+	scratch: [FISH]i16
+	for cell in occupied[:used] {
+		nearby := collect_neighbours(s, cell, &scratch)
+		entry := s.start[cell]
+		for entry != 0 {
+			fish: [4]int
+			count := 0
+			for count < len(fish) && entry != 0 {
+				i := int(entry) - 1
+				fish[count] = i
+				entry = s.next[i]
+				count += 1
+			}
+			steer_batch(s, nearby, fish[:count])
+		}
+	}
 }
 
 avoid :: proc(delta: V3, radius, force: f32) -> V3 {
@@ -181,20 +243,20 @@ whale_position :: proc(t: f32) -> V3 {
 swim_school :: proc(g: ^Game) {
 	s := &g.school
 	position_schools(g)
-	rebuild_grid(s)
+	steer_school(s)
 	t := f32(g.tick) * TICK
 	whale := whale_position(t)
 	for route, group in ROUTES {
 		anchor, route_velocity := route_sample(route, t)
 		anchor += s.tile[group]
 		first := group * SCHOOL_SIZE
-		for &fish, j in s.fish[first:first + SCHOOL_SIZE] {
+		for &fish in s.fish[first:first + SCHOOL_SIZE] {
 			position := fish.position
 			flow := t * 1.75 + fish.phase
 			eddy := V3{math.sin(flow), math.cos(flow * .54), math.cos(flow)}
 			to_anchor := anchor - position
 			velocity_delta := route_velocity - fish.velocity
-			force := neighbour_force(s, first + j)
+			force := fish.steering
 			force += to_anchor * 1.16 + velocity_delta * 1.49 + eddy * .51
 			force += avoid(position - g.player, 1.85, 10.4)
 			force += avoid(position - whale, 2.8, 5.6)

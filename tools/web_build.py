@@ -40,6 +40,9 @@ def linker_path() -> str:
 
 
 def compile_game(build: Build, output: Path, release: bool) -> None:
+    linker = "--export-table"
+    if release:
+        linker += " --strip-all"
     compile_odin(
         build,
         [
@@ -53,7 +56,8 @@ def compile_game(build: Build, output: Path, release: bool) -> None:
             "-source-code-locations:filename",
             "-o:speed" if release else "-o:minimal",
             "-webkit-switch-workaround",
-            "-extra-linker-flags:--export-table",
+            "-target-features:simd128",
+            f"-extra-linker-flags:{linker}",
         ],
         output,
         sources(web=True),
